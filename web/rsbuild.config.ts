@@ -15,13 +15,30 @@ export default defineConfig(({ envMode }) => {
     env.rawPublicVars.VITE_REACT_APP_SERVER_URL ||
     'http://localhost:3000'
 
+  const guardianServicesProxyTarget =
+    process.env.GUARDIAN_SERVICES_PROXY_TARGET ||
+    env.rawPublicVars.VITE_GUARDIAN_SERVICES_PROXY_TARGET
+
   const isProd = envMode === 'production'
-  const devProxy = Object.fromEntries(
-    (['/api', '/v1', '/mj', '/pg'] as const).map((key) => [
-      key,
-      { target: serverUrl, changeOrigin: true },
-    ])
-  ) as Record<string, { target: string; changeOrigin: boolean }>
+  const devProxy: Record<
+    string,
+    { target: string; changeOrigin: boolean; secure?: boolean }
+  > = {
+    ...(guardianServicesProxyTarget
+      ? {
+          '/api/guardian/services': {
+            target: guardianServicesProxyTarget,
+            changeOrigin: true,
+          },
+        }
+      : {}),
+    ...Object.fromEntries(
+      (['/api', '/v1', '/mj', '/pg'] as const).map((key) => [
+        key,
+        { target: serverUrl, changeOrigin: true },
+      ])
+    ),
+  }
 
   return {
     plugins: [pluginReact(), pluginTailwindcss({ optimize: false })],

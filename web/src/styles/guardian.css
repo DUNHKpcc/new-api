@@ -568,3 +568,64 @@ html
     transform: translateY(0);
   }
 }
+
+.g-card-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.g-card-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+@property --g-ambient-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.g-featured-ambient {
+  border-color: color-mix(in srgb, var(--g-accent) 26%, var(--g-rule));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--g-accent) 14%, transparent),
+    0 0 26px -6px color-mix(in srgb, var(--g-accent) 22%, transparent),
+    0 10px 28px -14px color-mix(in srgb, var(--g-accent) 16%, transparent);
+}
+
+.g-featured-ambient::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--g-ambient-angle),
+    transparent 0deg,
+    color-mix(in srgb, var(--g-accent) 50%, transparent) 45deg,
+    color-mix(in srgb, var(--g-button) 80%, transparent) 85deg,
+    color-mix(in srgb, var(--g-accent) 45%, transparent) 125deg,
+    transparent 180deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: guardian-ambient-sweep 9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .g-featured-ambient::before {
+    animation: none;
+  }
+}
+
+@keyframes guardian-ambient-sweep {
+  to {
+    --g-ambient-angle: 360deg;
+  }
+}

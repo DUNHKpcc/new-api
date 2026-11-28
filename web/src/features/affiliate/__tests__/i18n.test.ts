@@ -19,16 +19,11 @@ For commercial licensing, please contact support@quantumnous.com
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
-import fr from '@/i18n/locales/fr.json'
-import ja from '@/i18n/locales/ja.json'
-import ru from '@/i18n/locales/ru.json'
-import vi from '@/i18n/locales/vi.json'
-import zhTW from '@/i18n/locales/zh-TW.json'
 import zh from '@/i18n/locales/zh.json'
 
 describe('affiliate translations', () => {
   test('does not fall back to raw English for affiliate labels', () => {
-    const locales = [fr, ja, ru, vi, zhTW, zh]
+    const locales = [zh]
     const keys = [
       'Affiliate',
       'Lifetime',

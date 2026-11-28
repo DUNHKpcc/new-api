@@ -108,7 +108,7 @@ it('keeps the reseller in desktop and mobile storefront navigation', async () =>
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })
   renderPanel(<RouterProvider router={router} />)
-  const pricing = await screen.findByRole('link', { name: 'Pricing' })
+  const pricing = await screen.findByRole('link', { name: 'Claude Suite' })
   const mac = screen.getByRole('link', { name: 'Overseas Mac mini' })
   expect(pricing).toHaveAttribute(
     'href',

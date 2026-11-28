@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ArrowUpRight, Clock } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
 import { AnimateInView } from '@/components/animate-in-view'
@@ -47,10 +47,115 @@ import { GuardianPeriodSelector } from './period-selector'
  * stays on the page's centre line and a short last row stays centred too.
  */
 const SERVICE_CARD_WIDTH = 'w-full max-w-[22rem] sm:w-[20rem]'
+const SERVICE_GRID_FOUR_CLASS =
+  'grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4'
+const SERVICE_GRID_FALLBACK_CLASS =
+  'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
 const MAC_CARD_WIDTH = 'w-full max-w-[30rem] sm:w-[30rem]'
+
+type ServiceCardVariant = 'featured' | 'grid' | 'mac_mini'
+
+const CARD_VARIANT_STYLES: Record<
+  ServiceCardVariant,
+  {
+    headerRow: string
+    priceRow: string
+    priceText: string
+    featureList: string
+    button: string
+  }
+> = {
+  featured: {
+    headerRow: 'flex-wrap items-center',
+    priceRow: 'flex-wrap gap-x-3',
+    priceText: 'text-3xl',
+    featureList:
+      'grid grid-cols-1 gap-x-5 gap-y-1.5 text-[0.8125rem] leading-5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2',
+    button: 'h-9 w-full sm:w-auto sm:min-w-[11.5rem]',
+  },
+  grid: {
+    headerRow: 'h-5 items-center',
+    priceRow: 'mt-3 h-8 justify-between gap-x-2',
+    priceText: 'text-[1.625rem]',
+    featureList: 'space-y-1.5 pb-1 text-[0.8125rem] leading-5',
+    button: 'h-9 w-full',
+  },
+  mac_mini: {
+    headerRow: 'items-start gap-3',
+    priceRow: 'mt-5 flex-wrap justify-between gap-x-3',
+    priceText: 'text-4xl',
+    featureList: 'space-y-2 text-[0.9375rem]',
+    button: 'h-10 w-full',
+  },
+}
+
+function ScrollFadeBox(props: {
+  className?: string
+  contentClassName?: string
+  fadeHeightClass?: string
+  ariaLabel?: string
+  title?: string
+  children: ReactNode
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [overflow, setOverflow] = useState({ top: false, bottom: false })
+
+  const syncOverflow = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const top = el.scrollTop > 2
+    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight > 2
+    setOverflow((prev) =>
+      prev.top === top && prev.bottom === bottom ? prev : { top, bottom }
+    )
+  }, [])
+
+  useEffect(() => {
+    syncOverflow()
+    const el = scrollRef.current
+    if (!el) return
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(syncOverflow)
+    observer.observe(el)
+    if (el.firstElementChild) observer.observe(el.firstElementChild)
+    return () => observer.disconnect()
+  }, [syncOverflow, props.children])
+
+  return (
+    <div className={cn('relative', props.className)} title={props.title}>
+      <div
+        ref={scrollRef}
+        onScroll={syncOverflow}
+        aria-label={props.ariaLabel}
+        className={cn(
+          'g-card-scroll h-full overflow-y-auto',
+          props.contentClassName
+        )}
+      >
+        {props.children}
+      </div>
+      {overflow.top && (
+        <div
+          aria-hidden='true'
+          className='pointer-events-none absolute inset-x-0 top-0 h-3 bg-gradient-to-b from-[var(--g-paper-raised)] to-transparent'
+        />
+      )}
+      {overflow.bottom && (
+        <div
+          aria-hidden='true'
+          className={cn(
+            'pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[var(--g-paper-raised)] via-[var(--g-paper-raised)]/85 to-transparent',
+            props.fadeHeightClass ?? 'h-6'
+          )}
+        />
+      )}
+    </div>
+  )
+}
 
 function ServiceCard(props: {
   resellerSale?: boolean
+  featured?: boolean
   service: GuardianService
   purchaseEnabled: boolean
   onBook: (
@@ -70,6 +175,16 @@ function ServiceCard(props: {
   const [period, setPeriod] = useState<GuardianBillingPeriod>('monthly')
   const pricing = guardianPeriodPrice(props.service, period)
   const macMini = props.service.route === 'mac_mini'
+  let variant: ServiceCardVariant = 'grid'
+  if (macMini) {
+    variant = 'mac_mini'
+  } else if (props.featured) {
+    variant = 'featured'
+  }
+  const isFeatured = variant === 'featured'
+  const isCompactGrid = variant === 'grid'
+  const styles = CARD_VARIANT_STYLES[variant]
+
   let bookingLabel = props.purchaseEnabled
     ? t('Book this service')
     : t('Ordering unavailable')
@@ -77,232 +192,421 @@ function ServiceCard(props: {
     bookingLabel = t('Temporarily out of stock')
   }
 
-  return (
-    <article className='g-rule relative flex h-full flex-col rounded-2xl border bg-[var(--g-paper-raised)] p-6'>
-      <div className='flex items-start justify-between gap-4'>
-        <p className='g-mono shrink-0 text-xs text-[var(--g-ink-soft)]'>
-          {labels.serviceRoute[props.service.route]}
-        </p>
-        <div className='flex flex-wrap justify-end gap-1.5'>
-          {props.service.out_of_stock && (
-            <Badge variant='outline'>{t('Temporarily out of stock')}</Badge>
-          )}
-          {props.service.invoice_enabled && (
-            <Badge
-              variant='outline'
-              className='border-[var(--g-rule)] text-[var(--g-ink-soft)]'
-            >
-              {t('Supports invoicing')}
-            </Badge>
-          )}
-          {props.service.badge && (
-            <Badge className='bg-[var(--g-accent-wash)] text-[var(--g-accent)]'>
-              {props.service.badge}
-            </Badge>
-          )}
-        </div>
+  const bookingDisabled =
+    !props.purchaseEnabled ||
+    (!macMini &&
+      !!props.service.ip_enabled &&
+      !(props.service.ip_options ?? []).some((option) => option.enabled)) ||
+    props.service.out_of_stock ||
+    (addClaudePro && props.service.claude_pro_out_of_stock) ||
+    (addClaudeMax && props.service.claude_max_out_of_stock) ||
+    (addClaudeUltra && props.service.claude_ultra_out_of_stock)
+
+  const handleBook = () =>
+    props.onBook(
+      props.service,
+      period,
+      addClaudeMax,
+      addClaudeUltra,
+      addClaudePro
+    )
+
+  const showStockNote =
+    (props.service.out_of_stock ||
+      props.service.claude_pro_out_of_stock ||
+      props.service.claude_max_out_of_stock ||
+      props.service.claude_ultra_out_of_stock) &&
+    !!props.service.stock_note
+
+  const headerRow = (
+    <div className={cn('flex justify-between gap-2', styles.headerRow)}>
+      <p
+        className={cn(
+          'g-mono text-xs text-[var(--g-ink-soft)]',
+          isCompactGrid ? 'min-w-0 truncate' : 'shrink-0'
+        )}
+      >
+        {labels.serviceRoute[props.service.route]}
+      </p>
+      <div
+        className={cn(
+          'flex justify-end',
+          isCompactGrid ? 'shrink-0 items-center gap-1' : 'flex-wrap gap-1.5'
+        )}
+      >
+        {props.service.out_of_stock && (
+          <Badge
+            variant='outline'
+            className={isCompactGrid ? 'px-1.5 py-0 text-[11px]' : undefined}
+          >
+            {t('Temporarily out of stock')}
+          </Badge>
+        )}
+        {props.service.invoice_enabled && (
+          <Badge
+            variant='outline'
+            className={cn(
+              'border-[var(--g-rule)] text-[var(--g-ink-soft)]',
+              isCompactGrid && 'px-1.5 py-0 text-[11px]'
+            )}
+          >
+            {t('Supports invoicing')}
+          </Badge>
+        )}
+        {props.service.badge && (
+          <Badge
+            className={cn(
+              'bg-[var(--g-accent-wash)] text-[var(--g-accent)]',
+              isCompactGrid && 'px-2 py-0 text-[11px]'
+            )}
+          >
+            {props.service.badge}
+          </Badge>
+        )}
       </div>
-      <div className='mt-3 flex items-start justify-between gap-3'>
-        <div className='min-w-0 flex-1'>
-          <h3 className='g-heading text-2xl'>{props.service.title}</h3>
-          {props.service.subtitle && (
-            <p className='mt-2 text-[0.9375rem] leading-7 text-[var(--g-ink-soft)]'>
+    </div>
+  )
+
+  const headingBlock = (
+    <div
+      className={cn(
+        'flex items-start justify-between gap-3',
+        macMini ? 'mt-3' : 'mt-2'
+      )}
+    >
+      <div className='min-w-0 flex-1'>
+        <h3
+          className={cn(
+            'g-heading',
+            isCompactGrid ? 'h-6 truncate text-lg leading-6' : 'text-2xl'
+          )}
+          title={isCompactGrid ? props.service.title : undefined}
+        >
+          {props.service.title}
+        </h3>
+        {isCompactGrid ? (
+          <ScrollFadeBox
+            className='mt-1 h-9'
+            fadeHeightClass='h-3.5'
+            contentClassName='text-xs leading-[1.125rem] text-[var(--g-ink-soft)]'
+            title={props.service.subtitle || undefined}
+          >
+            {props.service.subtitle && <p>{props.service.subtitle}</p>}
+          </ScrollFadeBox>
+        ) : (
+          props.service.subtitle && (
+            <p
+              className={cn(
+                'text-[var(--g-ink-soft)]',
+                macMini
+                  ? 'mt-2 text-[0.9375rem] leading-7'
+                  : 'mt-1 text-sm leading-5'
+              )}
+            >
               {props.service.subtitle}
             </p>
+          )
+        )}
+      </div>
+      {macMini && props.service.chip && (
+        <MacChipIcon chip={props.service.chip} className='size-16' />
+      )}
+    </div>
+  )
+
+  const tagBadges = !!props.service.tags?.length && (
+    <div
+      className={cn(
+        'flex flex-wrap content-start',
+        macMini ? 'gap-2' : 'gap-1.5',
+        isCompactGrid && 'pb-1'
+      )}
+      aria-label={!isCompactGrid ? t('Display tags') : undefined}
+    >
+      {props.service.tags.map((tag) => (
+        <Badge
+          key={tag}
+          variant='outline'
+          className={cn(
+            'max-w-full gap-1.5 rounded-md border-[var(--g-rule)] bg-[var(--g-accent-wash)] font-medium whitespace-normal text-[var(--g-ink)]',
+            macMini
+              ? 'px-2.5 py-1 text-xs leading-5'
+              : 'px-2 py-0.5 text-[11px] leading-4'
           )}
-        </div>
-        {props.service.route === 'mac_mini' && props.service.chip && (
-          <MacChipIcon chip={props.service.chip} className='size-16' />
-        )}
-      </div>
-      {!!props.service.tags?.length && (
-        <div
-          className='mt-4 flex flex-wrap gap-2'
-          aria-label={t('Display tags')}
         >
-          {props.service.tags.map((tag) => (
-            <Badge
-              key={tag}
-              variant='outline'
-              className='max-w-full gap-1.5 rounded-md border-[var(--g-rule)] bg-[var(--g-accent-wash)] px-2.5 py-1 text-xs leading-5 font-medium whitespace-normal text-[var(--g-ink)]'
-            >
-              <span
-                aria-hidden='true'
-                className='size-1 shrink-0 rounded-full bg-[var(--g-accent)]'
-              />
-              <span className='min-w-0 break-words'>{tag}</span>
-            </Badge>
-          ))}
-        </div>
-      )}
-      {props.service.route === 'mac_mini' &&
-        (props.service.region || props.service.hardware_config) && (
-          <dl className='mt-4 space-y-2 text-sm text-[var(--g-ink-soft)]'>
-            {props.service.region && (
-              <div className='flex flex-wrap justify-between gap-x-3 gap-y-1'>
-                <dt>{t('Hosting region')}</dt>
-                <dd className='text-[var(--g-ink)]'>
-                  {labels.macRegion[props.service.region]}
-                </dd>
-              </div>
-            )}
-            {props.service.hardware_config && (
-              <div className='flex flex-wrap justify-between gap-x-3 gap-y-1'>
-                <dt>{t('Hardware configuration')}</dt>
-                <dd className='text-[var(--g-ink)]'>
-                  {labels.macConfig[props.service.hardware_config]}
-                </dd>
-              </div>
-            )}
-          </dl>
+          <span
+            aria-hidden='true'
+            className='size-1 shrink-0 rounded-full bg-[var(--g-accent)]'
+          />
+          <span className='min-w-0 break-words'>{tag}</span>
+        </Badge>
+      ))}
+    </div>
+  )
+
+  const tagsBlock = isCompactGrid ? (
+    <ScrollFadeBox
+      className='mt-2.5 h-[3.5rem]'
+      fadeHeightClass='h-5'
+      ariaLabel={props.service.tags?.length ? t('Display tags') : undefined}
+    >
+      {tagBadges}
+    </ScrollFadeBox>
+  ) : (
+    tagBadges && <div className={macMini ? 'mt-4' : 'mt-2.5'}>{tagBadges}</div>
+  )
+
+  const priceRow = (
+    <div className={cn('flex items-baseline gap-y-1', styles.priceRow)}>
+      <p
+        className={cn(
+          'g-display leading-none whitespace-nowrap',
+          styles.priceText
         )}
-      <div className='mt-5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1'>
-        <p className='g-display text-4xl'>{formatCny(pricing.total, locale)}</p>
-        {props.service.sold_count != null && (
-          <p className='text-sm text-[var(--g-ink-soft)]'>
-            <Trans
-              t={t}
-              i18nKey='Sold: {{total}}'
-              defaults='Sold: <highlight>{{total}}</highlight>'
-              values={{ total: formatNumber(props.service.sold_count, locale) }}
-              components={{
-                highlight: (
-                  <span className='font-semibold text-[var(--g-accent)]' />
-                ),
-              }}
-            />
-          </p>
-        )}
-      </div>
-      {macMini && (
-        <GuardianPeriodSelector
-          prices={props.service}
-          value={period}
-          onChange={setPeriod}
-          label={t('Billing period')}
-        />
-      )}
-      {props.service.delivery_note && (
-        <p className='mt-2 flex items-center gap-1.5 text-sm text-[var(--g-ink-soft)]'>
-          <Clock className='size-3.5' aria-hidden='true' />
-          {props.service.delivery_note}
+      >
+        {formatCny(pricing.total, locale)}
+      </p>
+      {props.service.sold_count != null && (
+        <p
+          className={cn(
+            'shrink-0 whitespace-nowrap text-[var(--g-ink-soft)]',
+            isCompactGrid ? 'text-xs' : 'text-sm'
+          )}
+        >
+          <Trans
+            t={t}
+            i18nKey='Sold: {{total}}'
+            defaults='Sold: <highlight>{{total}}</highlight>'
+            values={{ total: formatNumber(props.service.sold_count, locale) }}
+            components={{
+              highlight: (
+                <span className='font-semibold text-[var(--g-accent)]' />
+              ),
+            }}
+          />
         </p>
       )}
-      {props.service.features.length > 0 && (
-        <ul className='g-rule mt-5 space-y-2 border-t pt-4 text-[0.9375rem]'>
-          {props.service.features.map((feature) => (
-            <li key={feature} className='flex gap-3'>
-              <span
-                aria-hidden='true'
-                className='mt-[0.7em] w-3 shrink-0 border-t border-[var(--g-accent)]'
-              />
-              {feature}
-            </li>
-          ))}
-        </ul>
+    </div>
+  )
+
+  const deliveryNote = isCompactGrid ? (
+    <div className='mt-1 flex h-4 items-center'>
+      {props.service.delivery_note && (
+        <p
+          className='flex min-w-0 items-center gap-1.5 truncate text-xs text-[var(--g-ink-soft)]'
+          title={props.service.delivery_note}
+        >
+          <Clock className='size-3 shrink-0' aria-hidden='true' />
+          <span className='truncate'>{props.service.delivery_note}</span>
+        </p>
       )}
-      {(props.service.out_of_stock ||
-        props.service.claude_pro_out_of_stock ||
-        props.service.claude_max_out_of_stock ||
-        props.service.claude_ultra_out_of_stock) &&
-        props.service.stock_note && (
-          <p className='mt-4 text-sm text-[var(--g-ink-soft)]'>
-            {props.service.stock_note}
-          </p>
+    </div>
+  ) : (
+    props.service.delivery_note && (
+      <p
+        className={cn(
+          'flex items-center gap-1.5 text-[var(--g-ink-soft)]',
+          macMini ? 'mt-2 text-sm' : 'mt-1 text-xs'
         )}
-      <div className='mt-auto space-y-4 pt-6'>
-        {macMini && (
-          <div className='grid auto-rows-fr grid-cols-3 gap-2 sm:gap-3'>
-            <ClaudeSubscriptionAddon
-              variant='pro'
-              outOfStock={props.service.claude_pro_out_of_stock}
-              disabled={props.service.out_of_stock}
-              priceCents={props.service.claude_pro_price_cents ?? 0}
-              checked={addClaudePro}
-              onCheckedChange={(checked) => {
-                setAddClaudePro(checked)
-                if (checked) {
-                  setAddClaudeMax(false)
-                  setAddClaudeUltra(false)
-                }
-              }}
-            />
-            <ClaudeSubscriptionAddon
-              variant='max'
-              outOfStock={props.service.claude_max_out_of_stock}
-              disabled={props.service.out_of_stock}
-              priceCents={props.service.claude_max_price_cents ?? 0}
-              checked={addClaudeMax}
-              onCheckedChange={(checked) => {
-                setAddClaudeMax(checked)
-                if (checked) {
-                  setAddClaudeUltra(false)
-                  setAddClaudePro(false)
-                }
-              }}
-            />
-            <ClaudeSubscriptionAddon
-              variant='ultra'
-              outOfStock={props.service.claude_ultra_out_of_stock}
-              disabled={props.service.out_of_stock}
-              priceCents={props.service.claude_ultra_price_cents ?? 0}
-              checked={addClaudeUltra}
-              onCheckedChange={(checked) => {
-                setAddClaudeUltra(checked)
-                if (checked) {
-                  setAddClaudeMax(false)
-                  setAddClaudePro(false)
-                }
-              }}
-            />
+      >
+        <Clock className='size-3.5 shrink-0' aria-hidden='true' />
+        {props.service.delivery_note}
+      </p>
+    )
+  )
+
+  const featureItems = props.service.features.length > 0 && (
+    <ul className={styles.featureList}>
+      {props.service.features.map((feature) => (
+        <li key={feature} className={cn('flex', macMini ? 'gap-2.5' : 'gap-2')}>
+          <span
+            aria-hidden='true'
+            className={cn(
+              'shrink-0 border-t border-[var(--g-accent)]',
+              macMini ? 'mt-[0.7em] w-3' : 'mt-[0.65em] w-2.5'
+            )}
+          />
+          <span>{feature}</span>
+        </li>
+      ))}
+    </ul>
+  )
+
+  const stockNoteEl = showStockNote && (
+    <p
+      className={cn(
+        'text-[var(--g-ink-soft)]',
+        macMini ? 'mt-4 text-sm' : 'mt-2.5 text-xs'
+      )}
+    >
+      {props.service.stock_note}
+    </p>
+  )
+
+  const bookButton = (
+    <Button
+      className={styles.button}
+      disabled={bookingDisabled}
+      onClick={handleBook}
+    >
+      {bookingLabel}
+    </Button>
+  )
+
+  const macMiniSpecs = macMini &&
+    (props.service.region || props.service.hardware_config) && (
+      <dl className='mt-4 space-y-2 text-sm text-[var(--g-ink-soft)]'>
+        {props.service.region && (
+          <div className='flex flex-wrap justify-between gap-x-3 gap-y-1'>
+            <dt>{t('Hosting region')}</dt>
+            <dd className='text-[var(--g-ink)]'>
+              {labels.macRegion[props.service.region]}
+            </dd>
           </div>
         )}
-        {macMini && (
-          <p className='text-sm font-semibold'>
-            {t('Total: {{price}}', {
-              price: formatCny(
-                pricing.total +
-                  (addClaudePro
-                    ? (props.service.claude_pro_price_cents ?? 0)
-                    : 0) +
-                  (addClaudeUltra
-                    ? (props.service.claude_ultra_price_cents ?? 0)
-                    : 0) +
-                  (addClaudeMax
-                    ? (props.service.claude_max_price_cents ?? 0)
-                    : 0),
-                locale
-              ),
-            })}
-          </p>
+        {props.service.hardware_config && (
+          <div className='flex flex-wrap justify-between gap-x-3 gap-y-1'>
+            <dt>{t('Hardware configuration')}</dt>
+            <dd className='text-[var(--g-ink)]'>
+              {labels.macConfig[props.service.hardware_config]}
+            </dd>
+          </div>
         )}
-        <Button
-          className='h-10 w-full'
-          disabled={
-            !props.purchaseEnabled ||
-            (!macMini &&
-              !!props.service.ip_enabled &&
-              !(props.service.ip_options ?? []).some(
-                (option) => option.enabled
-              )) ||
-            props.service.out_of_stock ||
-            (addClaudePro && props.service.claude_pro_out_of_stock) ||
-            (addClaudeMax && props.service.claude_max_out_of_stock) ||
-            (addClaudeUltra && props.service.claude_ultra_out_of_stock)
-          }
-          onClick={() =>
-            props.onBook(
-              props.service,
-              period,
-              addClaudeMax,
-              addClaudeUltra,
-              addClaudePro
-            )
-          }
-        >
-          {bookingLabel}
-        </Button>
+      </dl>
+    )
+
+  const macMiniFooterExtras = macMini && (
+    <>
+      <div className='grid auto-rows-fr grid-cols-3 gap-2 sm:gap-3'>
+        <ClaudeSubscriptionAddon
+          variant='pro'
+          outOfStock={props.service.claude_pro_out_of_stock}
+          disabled={props.service.out_of_stock}
+          priceCents={props.service.claude_pro_price_cents ?? 0}
+          checked={addClaudePro}
+          onCheckedChange={(checked) => {
+            setAddClaudePro(checked)
+            if (checked) {
+              setAddClaudeMax(false)
+              setAddClaudeUltra(false)
+            }
+          }}
+        />
+        <ClaudeSubscriptionAddon
+          variant='max'
+          outOfStock={props.service.claude_max_out_of_stock}
+          disabled={props.service.out_of_stock}
+          priceCents={props.service.claude_max_price_cents ?? 0}
+          checked={addClaudeMax}
+          onCheckedChange={(checked) => {
+            setAddClaudeMax(checked)
+            if (checked) {
+              setAddClaudeUltra(false)
+              setAddClaudePro(false)
+            }
+          }}
+        />
+        <ClaudeSubscriptionAddon
+          variant='ultra'
+          outOfStock={props.service.claude_ultra_out_of_stock}
+          disabled={props.service.out_of_stock}
+          priceCents={props.service.claude_ultra_price_cents ?? 0}
+          checked={addClaudeUltra}
+          onCheckedChange={(checked) => {
+            setAddClaudeUltra(checked)
+            if (checked) {
+              setAddClaudeMax(false)
+              setAddClaudePro(false)
+            }
+          }}
+        />
       </div>
+      <p className='text-sm font-semibold'>
+        {t('Total: {{price}}', {
+          price: formatCny(
+            pricing.total +
+              (addClaudePro ? (props.service.claude_pro_price_cents ?? 0) : 0) +
+              (addClaudeUltra
+                ? (props.service.claude_ultra_price_cents ?? 0)
+                : 0) +
+              (addClaudeMax ? (props.service.claude_max_price_cents ?? 0) : 0),
+            locale
+          ),
+        })}
+      </p>
+    </>
+  )
+
+  return (
+    <article
+      className={cn(
+        'relative rounded-2xl border bg-[var(--g-paper-raised)] transition-colors',
+        isFeatured
+          ? 'g-featured-ambient p-5'
+          : cn(
+              'g-rule flex h-full flex-col hover:border-[var(--g-rule-strong)]',
+              macMini ? 'p-6' : 'p-4'
+            )
+      )}
+    >
+      {isFeatured ? (
+        <div className='grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-center lg:gap-6'>
+          <div className='flex min-w-0 flex-col'>
+            {headerRow}
+            {headingBlock}
+            {tagsBlock}
+            <div className='mt-4 flex flex-wrap items-end justify-between gap-3'>
+              <div>
+                {priceRow}
+                {deliveryNote}
+              </div>
+              {bookButton}
+            </div>
+          </div>
+          {(featureItems || stockNoteEl) && (
+            <div className='g-rule border-t pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6'>
+              {featureItems}
+              {stockNoteEl}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          {headerRow}
+          {headingBlock}
+          {tagsBlock}
+          {macMiniSpecs}
+          {priceRow}
+          {macMini && (
+            <GuardianPeriodSelector
+              prices={props.service}
+              value={period}
+              onChange={setPeriod}
+              label={t('Billing period')}
+            />
+          )}
+          {deliveryNote}
+          {isCompactGrid ? (
+            <div className='g-rule mt-3 border-t pt-2.5'>
+              <ScrollFadeBox className='h-[10.5rem]' fadeHeightClass='h-7'>
+                {featureItems}
+                {stockNoteEl}
+              </ScrollFadeBox>
+            </div>
+          ) : (
+            <>
+              {featureItems && (
+                <div className='g-rule mt-5 border-t pt-4'>{featureItems}</div>
+              )}
+              {stockNoteEl}
+            </>
+          )}
+          <div className={cn('mt-auto', macMini ? 'space-y-4 pt-6' : 'pt-3')}>
+            {macMiniFooterExtras}
+            {bookButton}
+          </div>
+        </>
+      )}
     </article>
   )
 }
@@ -443,21 +747,53 @@ export function ServicesSection(props: {
     setSelected(service)
   }
 
+  const isMacMiniCategory = props.category === 'mac_mini'
+  const hasFeatured =
+    !isMacMiniCategory && services.length >= 5 && services.length % 4 === 1
+  const featuredService = hasFeatured ? services[0] : null
+  const gridServices = hasFeatured ? services.slice(1) : services
+  const useCenteredFlex = isMacMiniCategory || gridServices.length <= 3
+  const gridClass =
+    gridServices.length % 4 === 0
+      ? SERVICE_GRID_FOUR_CLASS
+      : SERVICE_GRID_FALLBACK_CLASS
+  let gridItemClass = 'h-full'
+  if (isMacMiniCategory) {
+    gridItemClass = MAC_CARD_WIDTH
+  } else if (useCenteredFlex) {
+    gridItemClass = SERVICE_CARD_WIDTH
+  }
+
   return (
     <div id='catalog' className='scroll-mt-24'>
       {catalog.isPending && (
-        <div className='flex flex-wrap justify-center gap-5'>
-          {[0, 1, 2].map((key) => (
-            <Skeleton
-              key={key}
-              className={cn(
-                'h-96 rounded-2xl',
-                props.category === 'mac_mini'
-                  ? MAC_CARD_WIDTH
-                  : SERVICE_CARD_WIDTH
-              )}
-            />
-          ))}
+        <div
+          className={
+            isMacMiniCategory
+              ? 'flex flex-wrap justify-center gap-5'
+              : 'space-y-5'
+          }
+        >
+          {!isMacMiniCategory && (
+            <Skeleton className='h-56 w-full rounded-2xl' />
+          )}
+          <div
+            className={
+              isMacMiniCategory
+                ? 'flex flex-wrap justify-center gap-5'
+                : SERVICE_GRID_FOUR_CLASS
+            }
+          >
+            {(isMacMiniCategory ? [0, 1, 2] : [0, 1, 2, 3]).map((key) => (
+              <Skeleton
+                key={key}
+                className={cn(
+                  'h-96 rounded-2xl',
+                  isMacMiniCategory ? MAC_CARD_WIDTH : 'w-full'
+                )}
+              />
+            ))}
+          </div>
         </div>
       )}
 
@@ -482,25 +818,40 @@ export function ServicesSection(props: {
               )}
             </p>
           )}
-          <div className='flex flex-wrap justify-center gap-5'>
-            {services.map((service, index) => (
-              <AnimateInView
-                key={service.id}
-                delay={index * 80}
-                className={
-                  service.route === 'mac_mini'
-                    ? MAC_CARD_WIDTH
-                    : SERVICE_CARD_WIDTH
-                }
-              >
+          <div className='space-y-4'>
+            {featuredService && (
+              <AnimateInView key={featuredService.id} delay={0}>
                 <ServiceCard
+                  featured
                   resellerSale={!!props.resellerCode}
-                  service={service}
+                  service={featuredService}
                   purchaseEnabled={purchaseEnabled}
                   onBook={book}
                 />
               </AnimateInView>
-            ))}
+            )}
+            <div
+              className={
+                useCenteredFlex
+                  ? 'flex flex-wrap justify-center gap-5'
+                  : gridClass
+              }
+            >
+              {gridServices.map((service, index) => (
+                <AnimateInView
+                  key={service.id}
+                  delay={(index + (featuredService ? 1 : 0)) * 70}
+                  className={gridItemClass}
+                >
+                  <ServiceCard
+                    resellerSale={!!props.resellerCode}
+                    service={service}
+                    purchaseEnabled={purchaseEnabled}
+                    onBook={book}
+                  />
+                </AnimateInView>
+              ))}
+            </div>
           </div>
           <p className='mt-6 text-center text-sm text-[var(--g-ink-soft)]'>
             {t(

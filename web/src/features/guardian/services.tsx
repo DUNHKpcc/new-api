@@ -178,7 +178,7 @@ export function GuardianServices(props: {
     <GuardianShell resellerCode={props.resellerCode}>
       <section
         aria-labelledby='services-title'
-        className='mx-auto flex max-w-6xl flex-col gap-10 px-4 py-14 sm:px-6 lg:min-h-[calc(100svh-4rem)] lg:py-10 2xl:max-w-7xl'
+        className='mx-auto flex max-w-7xl flex-col gap-10 px-4 py-14 sm:px-6 lg:min-h-[calc(100svh-4rem)] lg:py-10 2xl:max-w-[88rem]'
       >
         <Tabs
           className='gap-10'
@@ -202,7 +202,7 @@ export function GuardianServices(props: {
             <TabsTrigger value='account_status'>
               {t('Account status')}
             </TabsTrigger>
-            <TabsTrigger value='setup'>{t('Environment setup')}</TabsTrigger>
+            <TabsTrigger value='setup'>{t('Claude Suite')}</TabsTrigger>
             <TabsTrigger value='mac_mini'>{t('Overseas Mac mini')}</TabsTrigger>
           </TabsList>
           <TabsContent className='g-service-panel' value='account_status'>

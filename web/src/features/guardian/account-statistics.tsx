@@ -81,11 +81,6 @@ export function GuardianAccountStatisticsPanel() {
   const cellCount = Math.max(280, Math.ceil(cells.length / 7) * 7)
   return (
     <div>
-      <p className='max-w-3xl text-[var(--g-ink-soft)]'>
-        {t(
-          'Base sales default to no ban, no phone verification and no KYC. Purchased user statuses are recorded by administrators. Refreshes every 30 seconds.'
-        )}
-      </p>
       {statistics.isPending && <LoadingState />}
       {statistics.isError && (
         <ErrorState

@@ -132,13 +132,14 @@ it('redirects the old URL into the pricing tabs and switches statistics in place
     })
   ).not.toBeInTheDocument()
   await screen.findByRole('region', { name: 'Account status matrix' })
-  await userEvent.click(screen.getByRole('tab', { name: 'Environment setup' }))
+  await userEvent.click(screen.getByRole('tab', { name: 'Claude Suite' }))
   expect(
     screen.queryByRole('region', { name: 'Account status matrix' })
   ).not.toBeInTheDocument()
-  expect(
-    screen.getByRole('tab', { name: 'Environment setup' })
-  ).toHaveAttribute('aria-selected', 'true')
+  expect(screen.getByRole('tab', { name: 'Claude Suite' })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
   await userEvent.click(statusTab)
   expect(
     await screen.findByRole('region', { name: 'Account status matrix' })

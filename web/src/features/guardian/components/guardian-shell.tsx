@@ -46,7 +46,7 @@ function useSectionLinks(resellerCode?: string) {
     {
       to: '/guardian/services',
       search: { reseller: resellerCode },
-      label: t('Pricing'),
+      label: t('Claude Suite'),
     },
     {
       to: '/guardian/services',
