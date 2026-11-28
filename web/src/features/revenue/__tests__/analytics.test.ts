@@ -20,13 +20,16 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
 import {
+  buildRevenueChannelBreakdown,
   buildRevenueFlowGraph,
   buildRevenueTimeline,
   calculateRevenueProfit,
+  calculateSharePercent,
   combineRevenueTotals,
   decimalAmountToMinor,
   minorAmountToDecimal,
   nonNegativeDecimalAmountToMinor,
+  summarizeRevenueTimeline,
   sumMinorAmounts,
 } from '../lib/analytics'
 import type { ExternalRevenueSummary, PlatformRevenueSummary } from '../types'
@@ -259,5 +262,47 @@ describe('revenue analytics', () => {
       )?.value,
       0
     )
+
+    const amountSummary = summarizeRevenueTimeline(amountTimeline, 'amount')
+    assert.equal(amountSummary.totalDays, 3)
+    assert.equal(amountSummary.activeDays, 2)
+    assert.equal(amountSummary.dailyAverageAmountMinor, '583')
+    assert.equal(amountSummary.peakDay?.date, '2026-08-01')
+    assert.equal(amountSummary.peakDay?.amountMinor, '1250')
+    assert.deepEqual(amountSummary.dailyTotals['2026-08-01'], {
+      amountMinor: '1250',
+      count: 3,
+    })
+
+    const countSummary = summarizeRevenueTimeline(countTimeline, 'count')
+    assert.equal(countSummary.peakDay?.date, '2026-08-01')
+    assert.equal(countSummary.peakDay?.count, 3)
+    assert.equal(countSummary.activeDays, 2)
+  })
+
+  test('computes bounded share percentages and ranked channel breakdowns', () => {
+    assert.equal(calculateSharePercent('2500', '10000'), 25)
+    assert.equal(calculateSharePercent('100', '0'), 0)
+
+    const breakdown = buildRevenueChannelBreakdown(
+      platform,
+      external,
+      'CNY',
+      'amount',
+      {
+        formatPaymentMethod: (method) =>
+          method === 'wxpay' ? 'WeChat Pay' : method,
+        formatExternalSource: (item) =>
+          item.source === 'xianyu' ? 'Xianyu' : item.source_label,
+      }
+    )
+
+    assert.equal(breakdown.length, 2)
+    assert.equal(breakdown[0].label, 'WeChat Pay')
+    assert.equal(breakdown[0].group, 'platform')
+    assert.equal(breakdown[0].amountMinor, '12000')
+    assert.equal(breakdown[1].label, 'Xianyu')
+    assert.equal(breakdown[1].group, 'external')
+    assert.ok(Math.abs(breakdown[0].share + breakdown[1].share - 100) < 0.001)
   })
 })

@@ -963,4 +963,9 @@ export const STATIC_I18N_KEYS = [
   'Provider ID',
   'Claude Ultra first-month add-on (CNY)',
   'Ultra add-on price (CNY)',
+  // Revenue platform orders dynamic search placeholders and payment method labels.
+  'Search by order number or username...',
+  'Search by username, display name, or ID...',
+  'Waffo Pancake',
+  'Creem',
 ] as const

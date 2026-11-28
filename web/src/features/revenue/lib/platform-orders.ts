@@ -24,11 +24,19 @@ import type {
   PlanRecord,
   UserSubscriptionRecord,
 } from '@/features/subscriptions/types'
-import { getUser } from '@/features/users/api'
+import { getUser, searchUsers } from '@/features/users/api'
 import type { User } from '@/features/users/types'
+import { getAllBillingHistory } from '@/features/wallet/api'
+import { getPaymentMethodName } from '@/features/wallet/lib/billing'
 import type { TopupRecord } from '@/features/wallet/types'
 
-export type RevenueUserSummary = Pick<User, 'id' | 'username' | 'display_name'>
+import type {
+  PlatformOrderFilters,
+  PlatformOrderQueryResult,
+  RevenueUserSummary,
+} from '../types'
+
+export type { RevenueUserSummary }
 
 export interface PlatformOrderContext {
   users: Record<string, RevenueUserSummary>
@@ -42,10 +50,38 @@ export interface ResolvedOrderSubscription {
   matched: boolean
 }
 
+export const DEFAULT_PLATFORM_ORDER_FILTERS: PlatformOrderFilters = {
+  keyword: '',
+  searchField: 'all',
+  status: 'all',
+  orderType: 'all',
+  paymentMethod: 'all',
+  planId: 'all',
+}
+
+export const KNOWN_PLATFORM_PAYMENT_METHODS = [
+  'alipay',
+  'wxpay',
+  'stripe',
+  'waffo',
+  'waffo_pancake',
+  'creem',
+  'balance',
+] as const
+
+const EXTRA_PAYMENT_METHOD_LABELS: Record<string, string> = {
+  waffo_pancake: 'Waffo Pancake',
+  creem: 'Creem',
+  balance: 'Balance',
+}
+
 const SUBSCRIPTION_ORDER_PATTERN =
   /^(sub_ref_|subusr|subbalusr|waffo_pancake_sub-)/i
 const SUBSCRIPTION_MATCH_WINDOW_SECONDS = 7 * 24 * 60 * 60
 const NON_ORDER_SUBSCRIPTION_SOURCES = new Set(['admin', 'pcc_agent_gift'])
+const SCAN_PAGE_SIZE = 100
+const MAX_SCAN_PAGES = 10
+const SCAN_BATCH_CONCURRENCY = 4
 
 function trimmedString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
@@ -60,6 +96,36 @@ export function isSubscriptionOrderTradeNo(tradeNo: string): boolean {
   return (
     typeof tradeNo === 'string' &&
     SUBSCRIPTION_ORDER_PATTERN.test(tradeNo.trim())
+  )
+}
+
+export function isSubscriptionOrder(record: TopupRecord): boolean {
+  return (
+    isSubscriptionOrderTradeNo(record.trade_no) ||
+    positiveInteger(record.subscription_plan_id ?? record.plan_id) !== undefined
+  )
+}
+
+export function getPlatformPaymentMethodLabel(
+  method: string,
+  t: (key: string) => string
+): string {
+  const normalized = trimmedString(method)
+  if (!normalized) return '-'
+  const extraLabel = EXTRA_PAYMENT_METHOD_LABELS[normalized.toLowerCase()]
+  if (extraLabel) return t(extraLabel)
+  return getPaymentMethodName(normalized, t)
+}
+
+export function hasActivePlatformOrderFilters(
+  filters: PlatformOrderFilters
+): boolean {
+  return (
+    trimmedString(filters.keyword).length > 0 ||
+    filters.status !== 'all' ||
+    filters.orderType !== 'all' ||
+    filters.paymentMethod !== 'all' ||
+    filters.planId !== 'all'
   )
 }
 
@@ -91,26 +157,23 @@ function planTitleMap(records: PlanRecord[]): Record<string, string> {
 
 /** Fetches only the existing admin resources needed to decorate the visible rows. */
 export async function loadPlatformOrderContext(
-  records: TopupRecord[]
+  records: TopupRecord[],
+  preloadedUsers?: Record<string, RevenueUserSummary>
 ): Promise<PlatformOrderContext> {
-  const userIds = uniquePositiveUserIds(records)
+  const missingUserIds = uniquePositiveUserIds(records).filter(
+    (userId) => !preloadedUsers?.[String(userId)]
+  )
   const subscriptionUserIds = [
     ...new Set(
       records
-        .filter(
-          (record) =>
-            isSubscriptionOrderTradeNo(record.trade_no) ||
-            positiveInteger(record.subscription_plan_id ?? record.plan_id) !==
-              undefined
-        )
-        .map((record) => record.user_id)
-        .map((userId) => positiveInteger(userId))
+        .filter((record) => isSubscriptionOrder(record))
+        .map((record) => positiveInteger(record.user_id))
         .filter((userId): userId is number => userId !== undefined)
     ),
   ]
   const [userResults, planResult, subscriptionResults] = await Promise.all([
     Promise.all(
-      userIds.map(async (userId) => {
+      missingUserIds.map(async (userId) => {
         try {
           const response = await getUser(userId)
           return response.success && response.data
@@ -138,7 +201,7 @@ export async function loadPlatformOrderContext(
     ),
   ])
 
-  const users = Object.fromEntries(
+  const fetchedUsers = Object.fromEntries(
     userResults
       .filter(
         (result): result is { userId: number; user: User } => result !== null
@@ -152,6 +215,10 @@ export async function loadPlatformOrderContext(
         },
       ])
   )
+  const users: Record<string, RevenueUserSummary> = {
+    ...preloadedUsers,
+    ...fetchedUsers,
+  }
   const subscriptions = Object.fromEntries(
     subscriptionResults
       .filter(
@@ -263,4 +330,313 @@ export function resolveOrderSubscription(
     }
   }
   return { title: 'Subscription order', matched: false }
+}
+
+function matchesUserText(
+  record: TopupRecord,
+  normalizedKeyword: string,
+  matchedUserIds: Set<number> | undefined,
+  context: PlatformOrderContext | undefined
+): boolean {
+  if (matchedUserIds?.has(record.user_id)) return true
+  const numericKeyword = positiveInteger(normalizedKeyword)
+  if (numericKeyword !== undefined && record.user_id === numericKeyword) {
+    return true
+  }
+  const user = getOrderUser(record, context)
+  if (!user) return false
+  const username = trimmedString(user.username).toLowerCase()
+  const displayName = trimmedString(user.display_name).toLowerCase()
+  return (
+    username.includes(normalizedKeyword) ||
+    displayName.includes(normalizedKeyword)
+  )
+}
+
+export function filterPlatformOrders(
+  records: TopupRecord[],
+  filters: PlatformOrderFilters,
+  options?: {
+    matchedUserIds?: Set<number>
+    context?: PlatformOrderContext
+    applyPlanFilter?: boolean
+  }
+): TopupRecord[] {
+  const normalizedKeyword = trimmedString(filters.keyword).toLowerCase()
+  const applyPlanFilter = options?.applyPlanFilter ?? true
+  const targetPlanId =
+    filters.planId !== 'all' ? positiveInteger(filters.planId) : undefined
+
+  return records.filter((record) => {
+    if (filters.status !== 'all' && record.status !== filters.status) {
+      return false
+    }
+    if (filters.orderType === 'subscription' && !isSubscriptionOrder(record)) {
+      return false
+    }
+    if (filters.orderType === 'recharge' && isSubscriptionOrder(record)) {
+      return false
+    }
+    if (
+      filters.paymentMethod !== 'all' &&
+      trimmedString(record.payment_method).toLowerCase() !==
+        filters.paymentMethod.toLowerCase()
+    ) {
+      return false
+    }
+    if (normalizedKeyword) {
+      const tradeMatches = trimmedString(record.trade_no)
+        .toLowerCase()
+        .includes(normalizedKeyword)
+      if (filters.searchField === 'trade_no' && !tradeMatches) {
+        return false
+      }
+      if (filters.searchField === 'username') {
+        if (
+          !matchesUserText(
+            record,
+            normalizedKeyword,
+            options?.matchedUserIds,
+            options?.context
+          )
+        ) {
+          return false
+        }
+      }
+      if (
+        filters.searchField === 'all' &&
+        !tradeMatches &&
+        !matchesUserText(
+          record,
+          normalizedKeyword,
+          options?.matchedUserIds,
+          options?.context
+        )
+      ) {
+        return false
+      }
+    }
+    if (applyPlanFilter && targetPlanId !== undefined) {
+      const resolved = resolveOrderSubscription(record, options?.context)
+      if (resolved?.planId !== targetPlanId) {
+        return false
+      }
+    }
+    return true
+  })
+}
+
+export interface PlatformOrderQueryDeps {
+  fetchOrdersPage?: typeof getAllBillingHistory
+  fetchMatchingUsers?: typeof searchUsers
+  fetchOrderContext?: typeof loadPlatformOrderContext
+}
+
+export async function queryPlatformOrders(
+  params: {
+    page: number
+    pageSize: number
+    range: { startTime: number; endTime: number }
+    filters: PlatformOrderFilters
+  },
+  deps?: PlatformOrderQueryDeps
+): Promise<PlatformOrderQueryResult> {
+  const fetchOrdersPage = deps?.fetchOrdersPage ?? getAllBillingHistory
+  const fetchMatchingUsers = deps?.fetchMatchingUsers ?? searchUsers
+  const fetchOrderContext = deps?.fetchOrderContext ?? loadPlatformOrderContext
+
+  const keyword = trimmedString(params.filters.keyword)
+  const hasDetailFieldFilter =
+    params.filters.status !== 'all' ||
+    params.filters.orderType !== 'all' ||
+    params.filters.paymentMethod !== 'all' ||
+    params.filters.planId !== 'all'
+
+  // Fast path: server-side pagination when no detail/username filtering is needed
+  if (
+    !hasDetailFieldFilter &&
+    (!keyword || params.filters.searchField === 'trade_no')
+  ) {
+    const response = await fetchOrdersPage(
+      params.page,
+      params.pageSize,
+      keyword || undefined,
+      params.range
+    )
+    const items = response.data?.items ?? []
+    const total = response.data?.total ?? 0
+    return {
+      items,
+      total,
+      truncated: false,
+      scannedCount: items.length,
+      totalInRange: total,
+      preloadedUsers: {},
+      availablePaymentMethods: collectPaymentMethods(items),
+    }
+  }
+
+  const needsUserLookup =
+    keyword.length > 0 &&
+    (params.filters.searchField === 'username' ||
+      params.filters.searchField === 'all')
+
+  const matchedUserIds = new Set<number>()
+  const preloadedUsers: Record<string, RevenueUserSummary> = {}
+
+  if (needsUserLookup) {
+    const numericId = positiveInteger(keyword)
+    if (numericId !== undefined) {
+      matchedUserIds.add(numericId)
+    }
+    const userSearchResponse = await fetchMatchingUsers({
+      keyword,
+      p: 1,
+      page_size: SCAN_PAGE_SIZE,
+    }).catch(() => null)
+    const matchedUsers = userSearchResponse?.data?.items ?? []
+    for (const user of matchedUsers) {
+      if (!positiveInteger(user.id)) continue
+      matchedUserIds.add(user.id)
+      preloadedUsers[String(user.id)] = {
+        id: user.id,
+        username: user.username,
+        display_name: user.display_name,
+      }
+    }
+  }
+
+  // Fast exit: explicit username search matched zero users
+  if (
+    params.filters.searchField === 'username' &&
+    keyword.length > 0 &&
+    matchedUserIds.size === 0
+  ) {
+    return {
+      items: [],
+      total: 0,
+      truncated: false,
+      scannedCount: 0,
+      totalInRange: 0,
+      preloadedUsers,
+      availablePaymentMethods: [],
+    }
+  }
+
+  // Fast path: unified search matched zero users and no other detail filters exist
+  if (
+    !hasDetailFieldFilter &&
+    params.filters.searchField === 'all' &&
+    keyword.length > 0 &&
+    matchedUserIds.size === 0
+  ) {
+    const response = await fetchOrdersPage(
+      params.page,
+      params.pageSize,
+      keyword,
+      params.range
+    )
+    const items = response.data?.items ?? []
+    const total = response.data?.total ?? 0
+    return {
+      items,
+      total,
+      truncated: false,
+      scannedCount: items.length,
+      totalInRange: total,
+      preloadedUsers,
+      availablePaymentMethods: collectPaymentMethods(items),
+    }
+  }
+
+  const serverKeyword =
+    params.filters.searchField === 'trade_no' && keyword ? keyword : undefined
+  const firstPage = await fetchOrdersPage(
+    1,
+    SCAN_PAGE_SIZE,
+    serverKeyword,
+    params.range
+  )
+  const firstItems = firstPage.data?.items ?? []
+  const totalInRange = firstPage.data?.total ?? firstItems.length
+  const totalPagesToScan = Math.min(
+    MAX_SCAN_PAGES,
+    Math.max(1, Math.ceil(totalInRange / SCAN_PAGE_SIZE))
+  )
+
+  const allRecords: TopupRecord[] = [...firstItems]
+  const seenIds = new Set(firstItems.map((item) => item.id))
+
+  for (
+    let startPage = 2;
+    startPage <= totalPagesToScan;
+    startPage += SCAN_BATCH_CONCURRENCY
+  ) {
+    const batchPages: number[] = []
+    for (
+      let current = startPage;
+      current < startPage + SCAN_BATCH_CONCURRENCY &&
+      current <= totalPagesToScan;
+      current += 1
+    ) {
+      batchPages.push(current)
+    }
+    const batchResponses = await Promise.all(
+      batchPages.map((targetPage) =>
+        fetchOrdersPage(targetPage, SCAN_PAGE_SIZE, serverKeyword, params.range)
+      )
+    )
+    for (const response of batchResponses) {
+      for (const item of response.data?.items ?? []) {
+        if (seenIds.has(item.id)) continue
+        seenIds.add(item.id)
+        allRecords.push(item)
+      }
+    }
+  }
+
+  const availablePaymentMethods = collectPaymentMethods(allRecords)
+  const needsPlanFilter = params.filters.planId !== 'all'
+
+  let filtered = filterPlatformOrders(allRecords, params.filters, {
+    matchedUserIds: needsUserLookup ? matchedUserIds : undefined,
+    applyPlanFilter: false,
+  })
+
+  if (needsPlanFilter) {
+    const subscriptionCandidates = filtered.filter((record) =>
+      isSubscriptionOrder(record)
+    )
+    const context =
+      subscriptionCandidates.length > 0
+        ? await fetchOrderContext(subscriptionCandidates, preloadedUsers)
+        : { users: preloadedUsers, subscriptions: {}, planTitles: {} }
+    filtered = filterPlatformOrders(subscriptionCandidates, params.filters, {
+      matchedUserIds: needsUserLookup ? matchedUserIds : undefined,
+      context,
+      applyPlanFilter: true,
+    })
+  }
+
+  const startIndex = Math.max(0, (params.page - 1) * params.pageSize)
+  const pagedItems = filtered.slice(startIndex, startIndex + params.pageSize)
+
+  return {
+    items: pagedItems,
+    total: filtered.length,
+    truncated: totalInRange > MAX_SCAN_PAGES * SCAN_PAGE_SIZE,
+    scannedCount: allRecords.length,
+    totalInRange,
+    preloadedUsers,
+    availablePaymentMethods,
+  }
+}
+
+function collectPaymentMethods(records: TopupRecord[]): string[] {
+  const methods = new Set<string>()
+  for (const record of records) {
+    const method = trimmedString(record.payment_method).toLowerCase()
+    if (method) methods.add(method)
+  }
+  return [...methods].sort()
 }

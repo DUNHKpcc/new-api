@@ -32,6 +32,9 @@ await i18n.use(initReactI18next).init({
   resources: { en: { translation: {} } },
 })
 
+const startTime = Math.floor(Date.parse('2026-08-01T00:00:00Z') / 1000)
+const endTime = Math.floor(Date.parse('2026-08-04T00:00:00Z') / 1000)
+
 const platform: PlatformRevenueSummary = {
   totals: [
     { currency: 'CNY', amount_minor: '5600', count: 3, verified_count: 3 },
@@ -44,16 +47,24 @@ const platform: PlatformRevenueSummary = {
       count: 3,
     },
   ],
-  timeline: [],
+  timeline: [
+    {
+      date: '2026-08-02',
+      payment_method: 'alipay',
+      currency: 'CNY',
+      amount_minor: '5600',
+      count: 3,
+    },
+  ],
   default_currency: 'CNY',
-  start_time: 1,
-  end_time: 2,
-  timezone_offset: 480,
+  start_time: startTime,
+  end_time: endTime,
+  timezone_offset: 0,
   normalization_basis: 'verified_settlement_or_recorded_order_amount',
 }
 
 describe('revenue visualization controls', () => {
-  test('gives both segmented controls a lighter border and room around buttons', () => {
+  test('renders labeled segmented controls, timeline insights, and channel breakdown', () => {
     const markup = renderToStaticMarkup(
       <I18nextProvider i18n={i18n}>
         <RevenueVisualization
@@ -78,5 +89,16 @@ describe('revenue visualization controls', () => {
     assert.match(markup, /aria-label="Area Chart"/)
     assert.match(markup, /aria-label="Flow chart"/)
     assert.match(markup, /aria-pressed="true"[^>]*title="Bar Chart"/)
+
+    assert.match(markup, /data-revenue-insights="true"/)
+    assert.match(markup, /Daily average/)
+    assert.match(markup, /Peak day/)
+    assert.match(markup, /2026-08-02/)
+    assert.match(markup, /Active days/)
+
+    assert.match(markup, /data-revenue-channel-breakdown="true"/)
+    assert.match(markup, /Channel breakdown/)
+    assert.match(markup, /Alipay/)
+    assert.match(markup, /CNY 56\.00/)
   })
 })

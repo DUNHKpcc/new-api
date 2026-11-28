@@ -25,6 +25,8 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { I18nextProvider, initReactI18next } from 'react-i18next'
 
+import type { PlatformOrderQueryResult } from '../types'
+
 const order = {
   id: 1,
   user_id: 42,
@@ -41,7 +43,7 @@ const order = {
 const pendingOrder = {
   ...order,
   id: 2,
-  trade_no: 'wallet-pending-42',
+  trade_no: 'SUBUSR42NOpending',
   status: 'pending' as const,
   complete_time: 0,
 }
@@ -54,15 +56,32 @@ await i18n.use(initReactI18next).init({
   resources: { en: { translation: {} } },
 })
 
-function renderPlatformOrders() {
+function renderPlatformOrders(overrides?: Partial<PlatformOrderQueryResult>) {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity } },
   })
+  const queryData: PlatformOrderQueryResult = {
+    items: [order, pendingOrder],
+    total: 2,
+    truncated: false,
+    scannedCount: 2,
+    totalInRange: 2,
+    preloadedUsers: {},
+    availablePaymentMethods: ['stripe'],
+    ...overrides,
+  }
   client.setQueryDefaults(['revenue', 'platform-orders'], {
-    initialData: { data: { items: [order, pendingOrder], total: 2 } },
+    initialData: queryData,
   })
   client.setQueryDefaults(['revenue', 'platform-order-context'], {
-    initialData: { users: {}, subscriptions: {}, planTitles: {} },
+    initialData: {
+      users: { '42': { id: 42, username: 'alice', display_name: 'Alice' } },
+      subscriptions: {},
+      planTitles: {},
+    },
+  })
+  client.setQueryDefaults(['revenue', 'platform-order-plans'], {
+    initialData: [],
   })
   const markup = renderToStaticMarkup(
     createElement(
@@ -76,20 +95,49 @@ function renderPlatformOrders() {
 }
 
 describe('platform order display', () => {
-  test('shows the credited amount separately from the payment amount', () => {
+  test('shows the credited amount separately from the payment amount without duplicate user id column', () => {
     const markup = renderPlatformOrders()
 
     assert.match(markup, />Amount<\/th>/)
     assert.match(markup, />Payment<\/th>/)
+    assert.doesNotMatch(markup, />User ID<\/th>/)
+    assert.match(markup, /alice/)
+    assert.match(markup, /#42/)
     assert.match(markup, />\$100<\/td>/)
     assert.match(markup, />99<\/td>/)
   })
 
-  test('shows pending status and the manual completion action', () => {
+  test('renders username search and detail field filters', () => {
+    const markup = renderPlatformOrders()
+
+    assert.match(markup, /data-platform-orders-filters="true"/)
+    assert.match(markup, /aria-label="Search field"/)
+    assert.match(
+      markup,
+      /placeholder="Search by order number or username\.\.\."/
+    )
+    assert.match(markup, /aria-label="Status"/)
+    assert.match(markup, /aria-label="Order type"/)
+    assert.match(markup, /aria-label="Payment Method"/)
+  })
+
+  test('shows pending status, subscription badge, and manual completion action', () => {
     const markup = renderPlatformOrders()
 
     assert.match(markup, />Pending<\/span>/)
     assert.match(markup, />Complete Order<\/button>/)
-    assert.match(markup, /wallet-pending-42/)
+    assert.match(markup, /SUBUSR42NOpending/)
+    assert.match(markup, />Recharge<\/span>/)
+    assert.match(markup, />Subscription<\/span>/)
+  })
+
+  test('shows a range notice when detail filtering hits the scan cap', () => {
+    const markup = renderPlatformOrders({
+      truncated: true,
+      scannedCount: 1000,
+      totalInRange: 1450,
+    })
+
+    assert.match(markup, /Detail filters scanned the latest 1,000 of 1,450/)
   })
 })

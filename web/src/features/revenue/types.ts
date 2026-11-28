@@ -16,7 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { ApiResponse, TopupRecord } from '@/features/wallet/types'
+import type { User } from '@/features/users/types'
+import type {
+  ApiResponse,
+  TopupRecord,
+  TopupStatus,
+} from '@/features/wallet/types'
 
 export type RevenueSource = 'xianyu' | 'wechat' | 'alipay' | 'other'
 export type ExternalRevenueStatus = 'active' | 'voided'
@@ -189,4 +194,56 @@ export interface RevenueProfitSummary {
   costAmountMinor: string
   netAmountMinor: string
   marginPercent: number | null
+}
+
+export interface RevenueChannelShare {
+  id: string
+  group: 'platform' | 'external'
+  label: string
+  amountMinor: string
+  count: number
+  value: number
+  share: number
+  color: string
+}
+
+export interface RevenueTimelinePeak {
+  date: string
+  amountMinor: string
+  count: number
+  value: number
+}
+
+export interface RevenueTimelineSummary {
+  totalDays: number
+  activeDays: number
+  dailyAverageAmountMinor: string
+  dailyAverageCount: number
+  peakDay: RevenueTimelinePeak | null
+  dailyTotals: Record<string, { amountMinor: string; count: number }>
+}
+
+export type RevenueUserSummary = Pick<User, 'id' | 'username' | 'display_name'>
+
+export type PlatformOrderSearchField = 'all' | 'trade_no' | 'username'
+export type PlatformOrderTypeFilter = 'all' | 'recharge' | 'subscription'
+export type PlatformOrderStatusFilter = 'all' | TopupStatus
+
+export interface PlatformOrderFilters {
+  keyword: string
+  searchField: PlatformOrderSearchField
+  status: PlatformOrderStatusFilter
+  orderType: PlatformOrderTypeFilter
+  paymentMethod: string
+  planId: string
+}
+
+export interface PlatformOrderQueryResult {
+  items: TopupRecord[]
+  total: number
+  truncated: boolean
+  scannedCount: number
+  totalInRange: number
+  preloadedUsers: Record<string, RevenueUserSummary>
+  availablePaymentMethods: string[]
 }

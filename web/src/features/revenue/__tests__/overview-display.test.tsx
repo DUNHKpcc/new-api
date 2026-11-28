@@ -31,7 +31,7 @@ await i18n
   .use(initReactI18next)
   .init({ lng: 'en', resources: { en: { translation: {} } } })
 
-test('shows complete large revenue amounts and allows wrapping instead of ellipsis', () => {
+test('renders unified revenue ledger without card duplication and wraps large amounts', () => {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity } },
   })
@@ -81,12 +81,23 @@ test('shows complete large revenue amounts and allows wrapping instead of ellips
     </QueryClientProvider>
   )
   client.clear()
-  assert.match(markup, /Guardian revenue<\/p><p[^>]*>CNY 1,000,000\.00<\/p>/)
+
+  assert.match(markup, /data-revenue-summary-panel="true"/)
+  assert.match(markup, /Revenue structure/)
+  assert.match(markup, /Guardian revenue[\s\S]*?CNY 1,000,000\.00/)
   assert.match(
     markup,
-    /Recharge and subscription revenue<\/p><p[^>]*>CNY 234,567\.89<\/p>/
+    /Recharge and subscription revenue[\s\S]*?CNY 234,567\.89/
   )
+  assert.match(markup, /Profit margin/)
   assert.doesNotMatch(markup, /USD 543\.21/)
+
+  // Summary panel appears before the operating cost editor to avoid top-of-page cost duplication
+  assert.ok(
+    markup.indexOf('data-revenue-summary-panel="true"') <
+      markup.indexOf('data-revenue-cost-editor="true"')
+  )
+
   const values = [
     ...markup.matchAll(/<p class="([^"]*)">CNY 1,234,567\.89<\/p>/g),
   ]

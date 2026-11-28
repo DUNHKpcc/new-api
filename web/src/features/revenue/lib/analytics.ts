@@ -25,12 +25,15 @@ import type {
 
 import type {
   CombinedRevenueTotal,
+  ExternalRevenueSourceTotal,
   ExternalRevenueSummary,
   PlatformRevenueSummary,
+  RevenueChannelShare,
   RevenueChartMetric,
   RevenueMonthRange,
   RevenueProfitSummary,
   RevenueTimelineDatum,
+  RevenueTimelineSummary,
 } from '../types'
 
 const COLORS = ['#2563eb', '#0f766e', '#d97706', '#9333ea', '#dc2626']
@@ -101,6 +104,18 @@ export function sumMinorAmounts(values: string[]): string {
   return values
     .reduce((total, value) => total + bigintValue(value), 0n)
     .toString()
+}
+
+export function calculateSharePercent(
+  partMinor: string,
+  totalMinor: string
+): number {
+  const part = bigintValue(partMinor)
+  const total = bigintValue(totalMinor)
+  if (total <= 0n || part <= 0n) return 0
+  const share = (Number(part) / Number(total)) * 100
+  if (!Number.isFinite(share)) return 0
+  return Math.min(100, Math.max(0, share))
 }
 
 export function combineRevenueTotals(
@@ -296,12 +311,125 @@ function addGraphNode(
   })
 }
 
+export function summarizeRevenueTimeline(
+  timeline: RevenueTimelineDatum[],
+  metric: RevenueChartMetric = 'amount'
+): RevenueTimelineSummary {
+  const byDate = new Map<string, TimelineAccumulator>()
+  for (const item of timeline) {
+    addTimelinePoint(byDate, item.date, item.amountMinor, item.count)
+  }
+
+  let totalAmount = 0n
+  let totalCount = 0
+  let activeDays = 0
+  let peakDay: RevenueTimelineSummary['peakDay'] = null
+  const dailyTotals: RevenueTimelineSummary['dailyTotals'] = {}
+
+  for (const [date, entry] of byDate.entries()) {
+    totalAmount += entry.amount
+    totalCount += entry.count
+    const value = timelineValue(entry.amount, entry.count, metric)
+    dailyTotals[date] = {
+      amountMinor: entry.amount.toString(),
+      count: entry.count,
+    }
+    if (value > 0) {
+      activeDays += 1
+      if (!peakDay || value > peakDay.value) {
+        peakDay = {
+          date,
+          amountMinor: entry.amount.toString(),
+          count: entry.count,
+          value,
+        }
+      }
+    }
+  }
+
+  const totalDays = byDate.size
+  return {
+    totalDays,
+    activeDays,
+    dailyAverageAmountMinor:
+      totalDays > 0 ? (totalAmount / BigInt(totalDays)).toString() : '0',
+    dailyAverageCount: totalDays > 0 ? totalCount / totalDays : 0,
+    peakDay,
+    dailyTotals,
+  }
+}
+
+export function buildRevenueChannelBreakdown(
+  platform: PlatformRevenueSummary | undefined,
+  external: ExternalRevenueSummary | undefined,
+  currency: string,
+  metric: RevenueChartMetric = 'amount',
+  formatters?: {
+    formatPaymentMethod?: (method: string) => string
+    formatExternalSource?: (item: ExternalRevenueSourceTotal) => string
+  }
+): RevenueChannelShare[] {
+  const rawItems: Array<Omit<RevenueChannelShare, 'share' | 'color'>> = []
+
+  for (const item of platform?.by_payment_method ?? []) {
+    if (item.currency !== currency) continue
+    const amount = bigintValue(item.amount_minor)
+    const value = timelineValue(amount, item.count, metric)
+    if (value <= 0) continue
+    const label = formatters?.formatPaymentMethod
+      ? formatters.formatPaymentMethod(item.payment_method)
+      : item.payment_method
+    rawItems.push({
+      id: `platform:${item.payment_method}`,
+      group: 'platform',
+      label,
+      amountMinor: amount.toString(),
+      count: item.count,
+      value,
+    })
+  }
+
+  for (const item of external?.by_source ?? []) {
+    if (item.currency !== currency) continue
+    const amount = bigintValue(item.amount_minor)
+    const value = timelineValue(amount, item.count, metric)
+    if (value <= 0) continue
+    const label = formatters?.formatExternalSource
+      ? formatters.formatExternalSource(item)
+      : item.source_label || item.source
+    rawItems.push({
+      id: `external:${item.source}:${item.source_label || item.source}`,
+      group: 'external',
+      label,
+      amountMinor: amount.toString(),
+      count: item.count,
+      value,
+    })
+  }
+
+  rawItems.sort(
+    (left, right) =>
+      right.value - left.value || left.label.localeCompare(right.label)
+  )
+  const totalValue = rawItems.reduce((sum, item) => sum + item.value, 0)
+
+  return rawItems.map((item, index) => ({
+    ...item,
+    share: totalValue > 0 ? (item.value / totalValue) * 100 : 0,
+    color: COLORS[index % COLORS.length],
+  }))
+}
+
 export function buildRevenueFlowGraph(
   platform: PlatformRevenueSummary | undefined,
   external: ExternalRevenueSummary | undefined,
   currency: string,
   labels: { platform: string; external: string },
-  metric: RevenueChartMetric = 'amount'
+  metric: RevenueChartMetric = 'amount',
+  formatters?: {
+    formatPaymentMethod?: (method: string) => string
+    formatExternalSource?: (item: ExternalRevenueSourceTotal) => string
+  }
 ): DashboardFlowGraph {
   const paths: RevenuePath[] = []
   const platformMethods = platform?.by_payment_method ?? []
@@ -309,13 +437,16 @@ export function buildRevenueFlowGraph(
   platformMethods
     .filter((item) => item.currency === currency)
     .forEach((item, index) => {
+      const methodLabel = formatters?.formatPaymentMethod
+        ? formatters.formatPaymentMethod(item.payment_method)
+        : item.payment_method
       paths.push({
         ids: [
           'root:platform',
           `platform:${item.payment_method}`,
           `currency:${currency}`,
         ],
-        labels: [labels.platform, item.payment_method, currency],
+        labels: [labels.platform, methodLabel, currency],
         value:
           metric === 'count'
             ? item.count
@@ -327,11 +458,13 @@ export function buildRevenueFlowGraph(
   externalSources
     .filter((item) => item.currency === currency)
     .forEach((item, index) => {
-      const sourceLabel = item.source_label || item.source
+      const sourceLabel = formatters?.formatExternalSource
+        ? formatters.formatExternalSource(item)
+        : item.source_label || item.source
       paths.push({
         ids: [
           'root:external',
-          `external:${item.source}:${sourceLabel}`,
+          `external:${item.source}:${item.source_label || item.source}`,
           `currency:${currency}`,
         ],
         labels: [labels.external, sourceLabel, currency],
