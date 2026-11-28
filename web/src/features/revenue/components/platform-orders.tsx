@@ -23,8 +23,6 @@ import {
   Info,
   Loader2,
   RotateCcw,
-  Search,
-  X,
 } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -35,6 +33,10 @@ import { CopyButton } from '@/components/copy-button'
 import { StaticDataTable } from '@/components/data-table'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
+import {
+  OrderFilterBar,
+  type OrderSelectFilterConfig,
+} from '@/components/order-filter-bar'
 import { StatusBadge } from '@/components/status-badge'
 import {
   TimeRangeFilterDialog,
@@ -43,14 +45,6 @@ import {
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   TableBody,
@@ -264,41 +258,87 @@ export function PlatformOrders() {
     ],
     [t]
   )
-  const statusItems = useMemo(
-    () => [
-      { value: 'all', label: t('All statuses') },
-      { value: 'success', label: t('Success') },
-      { value: 'pending', label: t('Pending') },
-      { value: 'expired', label: t('Expired') },
-      { value: 'failed', label: t('Failed') },
-    ],
-    [t]
-  )
-  const orderTypeItems = useMemo(
-    () => [
-      { value: 'all', label: t('All order types') },
-      { value: 'recharge', label: t('Recharge') },
-      { value: 'subscription', label: t('Subscription') },
-    ],
-    [t]
-  )
-  const paymentMethodItems = useMemo(
-    () => [
-      { value: 'all', label: t('All payment methods') },
-      ...paymentMethodOptions.map((method) => ({
-        value: method,
-        label: getPlatformPaymentMethodLabel(method, t),
-      })),
-    ],
-    [paymentMethodOptions, t]
-  )
-  const planItems = useMemo(
-    () => [
-      { value: 'all', label: t('All plans') },
-      ...planOptions.map((plan) => ({ value: plan.id, label: plan.title })),
-    ],
-    [planOptions, t]
-  )
+
+  const selectFilters = useMemo<OrderSelectFilterConfig[]>(() => {
+    const filters: OrderSelectFilterConfig[] = [
+      {
+        id: 'status',
+        ariaLabel: t('Status'),
+        value: orderFilters.status,
+        options: [
+          { value: 'all', label: t('All statuses') },
+          { value: 'success', label: t('Success') },
+          { value: 'pending', label: t('Pending') },
+          { value: 'expired', label: t('Expired') },
+          { value: 'failed', label: t('Failed') },
+        ],
+        onChange: (value) =>
+          updateOrderFilters({
+            status: value as PlatformOrderStatusFilter,
+          }),
+      },
+      {
+        id: 'orderType',
+        ariaLabel: t('Order type'),
+        value: orderFilters.orderType,
+        options: [
+          { value: 'all', label: t('All order types') },
+          { value: 'recharge', label: t('Recharge') },
+          { value: 'subscription', label: t('Subscription') },
+        ],
+        onChange: (value) => {
+          const nextType = value as PlatformOrderTypeFilter
+          updateOrderFilters({
+            orderType: nextType,
+            planId: nextType === 'recharge' ? 'all' : orderFilters.planId,
+          })
+        },
+      },
+      {
+        id: 'paymentMethod',
+        ariaLabel: t('Payment Method'),
+        value: orderFilters.paymentMethod,
+        triggerClassName: 'w-40',
+        options: [
+          { value: 'all', label: t('All payment methods') },
+          ...paymentMethodOptions.map((method) => ({
+            value: method,
+            label: getPlatformPaymentMethodLabel(method, t),
+          })),
+        ],
+        onChange: (value) => updateOrderFilters({ paymentMethod: value }),
+      },
+    ]
+
+    if (planOptions.length > 0) {
+      filters.push({
+        id: 'planId',
+        ariaLabel: t('Subscription plan'),
+        value: orderFilters.planId,
+        triggerClassName: 'w-44',
+        options: [
+          { value: 'all', label: t('All plans') },
+          ...planOptions.map((plan) => ({ value: plan.id, label: plan.title })),
+        ],
+        onChange: (value) =>
+          updateOrderFilters({
+            planId: value,
+            orderType:
+              value !== 'all' ? 'subscription' : orderFilters.orderType,
+          }),
+      })
+    }
+
+    return filters
+  }, [
+    orderFilters.orderType,
+    orderFilters.paymentMethod,
+    orderFilters.planId,
+    orderFilters.status,
+    paymentMethodOptions,
+    planOptions,
+    t,
+  ])
 
   let tableContent: ReactNode
   if (query.isLoading) {
@@ -500,75 +540,35 @@ export function PlatformOrders() {
 
   return (
     <div className='space-y-4'>
-      <div
-        data-platform-orders-filters='true'
-        className='bg-card space-y-3 rounded-xl border p-3.5 sm:p-4'
-      >
-        <div className='flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between'>
-          <form
-            className='flex flex-1 flex-wrap items-center gap-2'
-            onSubmit={(event) => {
-              event.preventDefault()
-              updateOrderFilters({ keyword: searchInput.trim() })
-            }}
-          >
-            <Select
-              items={searchFieldItems}
-              value={orderFilters.searchField}
-              onValueChange={(value) => {
-                if (!value) return
-                updateOrderFilters({
-                  searchField: value as PlatformOrderSearchField,
-                })
-              }}
-            >
-              <SelectTrigger
-                className='w-36 shrink-0'
-                aria-label={t('Search field')}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false}>
-                {searchFieldItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <div className='relative min-w-56 flex-1 sm:max-w-md'>
-              <Search className='text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2' />
-              <Input
-                className='pr-8 pl-9'
-                value={searchInput}
-                onChange={(event) => setSearchInput(event.currentTarget.value)}
-                placeholder={t(searchPlaceholderKey(orderFilters.searchField))}
-                aria-label={t(searchPlaceholderKey(orderFilters.searchField))}
-              />
-              {searchInput ? (
-                <button
-                  type='button'
-                  className='text-muted-foreground hover:text-foreground absolute top-1/2 right-2.5 -translate-y-1/2'
-                  onClick={() => {
-                    setSearchInput('')
-                    if (orderFilters.keyword) {
-                      updateOrderFilters({ keyword: '' })
-                    }
-                  }}
-                  aria-label={t('Clear search')}
-                >
-                  <X className='size-3.5' />
-                </button>
-              ) : null}
-            </div>
-
-            <Button type='submit' variant='outline' size='sm'>
-              {t('Search')}
-            </Button>
-          </form>
-
-          <div className='flex flex-wrap items-center gap-2'>
+      <OrderFilterBar
+        containerProps={
+          { 'data-platform-orders-filters': 'true' } as Record<string, string>
+        }
+        searchValue={searchInput}
+        onSearchValueChange={setSearchInput}
+        onSearchSubmit={(trimmedKeyword) =>
+          updateOrderFilters({ keyword: trimmedKeyword })
+        }
+        onSearchClear={() => {
+          if (orderFilters.keyword) {
+            updateOrderFilters({ keyword: '' })
+          }
+        }}
+        searchPlaceholder={t(searchPlaceholderKey(orderFilters.searchField))}
+        searchField={{
+          value: orderFilters.searchField,
+          ariaLabel: t('Search field'),
+          options: searchFieldItems,
+          onChange: (value) =>
+            updateOrderFilters({
+              searchField: value as PlatformOrderSearchField,
+            }),
+        }}
+        selectFilters={selectFilters}
+        hasActiveFilters={activeFilters}
+        onResetFilters={handleResetFilters}
+        trailing={
+          <>
             <span className='text-muted-foreground text-xs tabular-nums'>
               {rangeLabel}
             </span>
@@ -595,118 +595,9 @@ export function PlatformOrders() {
               descriptionKey='Filter platform orders by time range.'
               showGranularity={false}
             />
-          </div>
-        </div>
-
-        <div className='border-border/60 flex flex-wrap items-center gap-2 border-t pt-3'>
-          <Select
-            items={statusItems}
-            value={orderFilters.status}
-            onValueChange={(value) => {
-              if (!value) return
-              updateOrderFilters({
-                status: value as PlatformOrderStatusFilter,
-              })
-            }}
-          >
-            <SelectTrigger className='w-36' aria-label={t('Status')}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              {statusItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select
-            items={orderTypeItems}
-            value={orderFilters.orderType}
-            onValueChange={(value) => {
-              if (!value) return
-              const nextType = value as PlatformOrderTypeFilter
-              updateOrderFilters({
-                orderType: nextType,
-                planId: nextType === 'recharge' ? 'all' : orderFilters.planId,
-              })
-            }}
-          >
-            <SelectTrigger className='w-36' aria-label={t('Order type')}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              {orderTypeItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select
-            items={paymentMethodItems}
-            value={orderFilters.paymentMethod}
-            onValueChange={(value) => {
-              if (!value) return
-              updateOrderFilters({ paymentMethod: value })
-            }}
-          >
-            <SelectTrigger className='w-40' aria-label={t('Payment Method')}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              {paymentMethodItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          {planOptions.length > 0 ? (
-            <Select
-              items={planItems}
-              value={orderFilters.planId}
-              onValueChange={(value) => {
-                if (!value) return
-                updateOrderFilters({
-                  planId: value,
-                  orderType:
-                    value !== 'all' ? 'subscription' : orderFilters.orderType,
-                })
-              }}
-            >
-              <SelectTrigger
-                className='w-44'
-                aria-label={t('Subscription plan')}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false}>
-                {planItems.map((plan) => (
-                  <SelectItem key={plan.value} value={plan.value}>
-                    {plan.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
-
-          {activeFilters ? (
-            <Button
-              type='button'
-              variant='ghost'
-              size='sm'
-              onClick={handleResetFilters}
-            >
-              <RotateCcw className='size-3.5' />
-              {t('Reset filters')}
-            </Button>
-          ) : null}
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {query.data?.truncated ? (
         <Alert>

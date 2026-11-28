@@ -83,8 +83,16 @@ export function useGuardianLabels() {
       quarterly: t('Quarterly'),
       yearly: t('Yearly'),
     }
+    const discoveryOptions = [
+      { value: 'linuxdo', label: 'Linux DO' },
+      { value: 'github', label: 'GitHub' },
+      { value: 'bilibili', label: t('Bilibili') },
+      { value: 'qq', label: 'QQ' },
+      { value: 'other', label: t('Other') },
+    ]
     return {
       billingPeriod,
+      discoveryOptions,
       orderRoute,
       serviceRoute,
       os,

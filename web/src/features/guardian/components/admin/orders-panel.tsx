@@ -17,9 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { RotateCcw } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import {
   DataTablePagination,
   StaticDataTable,
@@ -28,10 +30,13 @@ import {
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
+import {
+  OrderFilterBar,
+  type OrderSelectFilterConfig,
+  type OrderToggleFilterConfig,
+} from '@/components/order-filter-bar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   TableBody,
   TableCell,
@@ -48,11 +53,12 @@ import { GUARDIAN_QUERY_KEYS } from '../../constants'
 import { useGuardianLabels } from '../../hooks/use-guardian-labels'
 import { formatCny } from '../../lib/price'
 import type { AdminGuardianOrder, GuardianOrderStatus } from '../../types'
-import { DiscoveryOptions, DiscoveryLabel } from '../discovery-options'
+import { DiscoveryLabel } from '../discovery-options'
 import { OrderStatusBadge } from '../order-status-badge'
 import { GuardianOrderDialog } from './order-dialog'
 
 const EMPTY_ORDERS: AdminGuardianOrder[] = []
+const ALL_VALUE = 'all'
 
 export function GuardianOrdersPanel() {
   const { t, i18n } = useTranslation()
@@ -98,6 +104,72 @@ export function GuardianOrdersPanel() {
   })
   const resetPage = () => setPagination((value) => ({ ...value, pageIndex: 0 }))
 
+  const hasActiveFilters = Boolean(
+    status || discovery || anomaliesOnly || keyword
+  )
+
+  const handleResetFilters = () => {
+    setStatus('')
+    setDiscovery('')
+    setAnomaliesOnly(false)
+    setKeywordInput('')
+    setKeyword('')
+    resetPage()
+  }
+
+  const selectFilters = useMemo<OrderSelectFilterConfig[]>(
+    () => [
+      {
+        id: 'status',
+        ariaLabel: t('Status'),
+        value: status || ALL_VALUE,
+        triggerClassName: 'w-40',
+        options: [
+          { value: ALL_VALUE, label: t('All statuses') },
+          ...Object.entries(labels.status).map(([value, label]) => ({
+            value,
+            label,
+          })),
+        ],
+        onChange: (value) => {
+          setStatus(value === ALL_VALUE ? '' : (value as GuardianOrderStatus))
+          resetPage()
+        },
+      },
+      {
+        id: 'discovery',
+        ariaLabel: t('How did you hear about us?'),
+        value: discovery || ALL_VALUE,
+        triggerClassName: 'w-40',
+        options: [
+          { value: ALL_VALUE, label: t('All sources') },
+          { value: 'unrecorded', label: t('Not recorded') },
+          ...labels.discoveryOptions,
+        ],
+        onChange: (value) => {
+          setDiscovery(value === ALL_VALUE ? '' : value)
+          resetPage()
+        },
+      },
+    ],
+    [discovery, labels.discoveryOptions, labels.status, status, t]
+  )
+
+  const toggleFilters = useMemo<OrderToggleFilterConfig[]>(
+    () => [
+      {
+        id: 'payment_anomaly',
+        label: t('Payment anomalies'),
+        pressed: anomaliesOnly,
+        onToggle: () => {
+          setAnomaliesOnly((previous) => !previous)
+          resetPage()
+        },
+      },
+    ],
+    [anomaliesOnly, t]
+  )
+
   return (
     <TitledCard
       title={t('Service orders')}
@@ -106,66 +178,31 @@ export function GuardianOrdersPanel() {
       )}
       disableHoverEffect
     >
-      <form
-        className='mb-4 flex flex-wrap gap-2'
-        onSubmit={(event) => {
-          event.preventDefault()
-          setKeyword(keywordInput.trim())
+      <OrderFilterBar
+        embedded
+        className='mb-4'
+        containerProps={
+          { 'data-guardian-orders-filters': 'true' } as Record<string, string>
+        }
+        searchValue={keywordInput}
+        onSearchValueChange={setKeywordInput}
+        onSearchSubmit={(trimmedKeyword) => {
+          setKeyword(trimmedKeyword)
           resetPage()
         }}
-      >
-        <NativeSelect
-          aria-label={t('Status')}
-          className='w-40'
-          value={status}
-          onChange={(event) => {
-            setStatus(event.target.value as GuardianOrderStatus | '')
+        onSearchClear={() => {
+          if (keyword) {
+            setKeyword('')
             resetPage()
-          }}
-        >
-          <NativeSelectOption value=''>{t('All statuses')}</NativeSelectOption>
-          {Object.entries(labels.status).map(([value, label]) => (
-            <NativeSelectOption key={value} value={value}>
-              {label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-        <NativeSelect
-          aria-label={t('How did you hear about us?')}
-          value={discovery}
-          onChange={(e) => {
-            setDiscovery(e.target.value)
-            resetPage()
-          }}
-        >
-          <NativeSelectOption value=''>{t('All sources')}</NativeSelectOption>
-          <NativeSelectOption value='unrecorded'>
-            {t('Not recorded')}
-          </NativeSelectOption>
-          <DiscoveryOptions />
-        </NativeSelect>
-        <Button
-          type='button'
-          variant={anomaliesOnly ? 'default' : 'outline'}
-          aria-pressed={anomaliesOnly}
-          onClick={() => {
-            setAnomaliesOnly(!anomaliesOnly)
-            resetPage()
-          }}
-        >
-          {t('Payment anomalies')}
-        </Button>
-        <Input
-          aria-label={t('Search orders')}
-          placeholder={t('Order number, username or contact')}
-          className='w-64'
-          value={keywordInput}
-          onChange={(event) => setKeywordInput(event.target.value)}
-        />
-        <Button type='submit' variant='outline'>
-          {t('Search')}
-        </Button>
-      </form>
+          }
+        }}
+        searchPlaceholder={t('Order number, username or contact')}
+        searchAriaLabel={t('Search orders')}
+        selectFilters={selectFilters}
+        toggleFilters={toggleFilters}
+        hasActiveFilters={hasActiveFilters}
+        onResetFilters={handleResetFilters}
+      />
 
       <div className='space-y-3' aria-busy={orders.isFetching}>
         {orders.isPending && <LoadingState />}
@@ -176,7 +213,27 @@ export function GuardianOrdersPanel() {
           />
         )}
         {orders.isSuccess && orders.data.items.length === 0 && (
-          <EmptyState title={t('No orders found')} className='min-h-40' />
+          <EmptyState
+            title={t('No orders found')}
+            description={
+              hasActiveFilters
+                ? t('Try adjusting your search keyword or detail filters.')
+                : undefined
+            }
+            action={
+              hasActiveFilters ? (
+                <Button
+                  variant='outline'
+                  size='sm'
+                  onClick={handleResetFilters}
+                >
+                  <RotateCcw className='size-3.5' />
+                  {t('Reset filters')}
+                </Button>
+              ) : undefined
+            }
+            className='min-h-40'
+          />
         )}
         {orders.isSuccess && orders.data.items.length > 0 && (
           <StaticDataTable tableClassName='min-w-[860px]'>
@@ -196,8 +253,22 @@ export function GuardianOrdersPanel() {
             <TableBody>
               {orders.data.items.map((order) => (
                 <TableRow key={order.id}>
-                  <TableCell className='font-mono text-xs'>
-                    {order.trade_no}
+                  <TableCell>
+                    <div className='flex items-center gap-1'>
+                      <span
+                        className='max-w-44 truncate font-mono text-xs'
+                        title={order.trade_no}
+                      >
+                        {order.trade_no}
+                      </span>
+                      <CopyButton
+                        value={order.trade_no}
+                        size='icon'
+                        className='text-muted-foreground size-6'
+                        iconClassName='size-3'
+                        aria-label={t('Copy order number')}
+                      />
+                    </div>
                   </TableCell>
                   <TableCell>
                     <Badge

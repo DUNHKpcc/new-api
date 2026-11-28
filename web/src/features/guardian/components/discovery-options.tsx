@@ -20,15 +20,17 @@ import { useTranslation } from 'react-i18next'
 
 import { NativeSelectOption } from '@/components/ui/native-select'
 
+import { useGuardianLabels } from '../hooks/use-guardian-labels'
+
 export function DiscoveryOptions() {
-  const { t } = useTranslation()
+  const { discoveryOptions } = useGuardianLabels()
   return (
     <>
-      <NativeSelectOption value='linuxdo'>Linux DO</NativeSelectOption>
-      <NativeSelectOption value='github'>GitHub</NativeSelectOption>
-      <NativeSelectOption value='bilibili'>{t('Bilibili')}</NativeSelectOption>
-      <NativeSelectOption value='qq'>QQ</NativeSelectOption>
-      <NativeSelectOption value='other'>{t('Other')}</NativeSelectOption>
+      {discoveryOptions.map((option) => (
+        <NativeSelectOption key={option.value} value={option.value}>
+          {option.label}
+        </NativeSelectOption>
+      ))}
     </>
   )
 }

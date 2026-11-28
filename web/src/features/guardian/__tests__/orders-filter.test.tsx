@@ -29,6 +29,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 
+import { GuardianOrdersPanel } from '../components/admin/orders-panel'
 import { GuardianOrders } from '../orders'
 
 let client: QueryClient
@@ -77,4 +78,70 @@ it('submits the order filter to the server and resets the search', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
   expect(screen.getByRole('textbox', { name: 'Order number' })).toHaveValue('')
   expect(await screen.findByText('No orders yet')).toBeVisible()
+})
+
+it('uses the shared OrderFilterBar in GuardianOrdersPanel to search, toggle anomalies, and reset filters', async () => {
+  const get = vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      data: { items: [], total: 0 },
+    },
+  })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <GuardianOrdersPanel />
+    </QueryClientProvider>
+  )
+
+  const searchInput = await screen.findByRole('textbox', {
+    name: 'Search orders',
+  })
+  await userEvent.type(searchInput, '  alice  ')
+  await userEvent.click(screen.getByRole('button', { name: 'Search' }))
+
+  await waitFor(() =>
+    expect(get).toHaveBeenCalledWith('/api/guardian/admin/orders', {
+      params: {
+        p: 1,
+        page_size: 20,
+        status: '',
+        keyword: 'alice',
+        payment_anomaly: false,
+        discovery_channel: '',
+      },
+    })
+  )
+
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Payment anomalies' })
+  )
+  await waitFor(() =>
+    expect(get).toHaveBeenCalledWith('/api/guardian/admin/orders', {
+      params: {
+        p: 1,
+        page_size: 20,
+        status: '',
+        keyword: 'alice',
+        payment_anomaly: true,
+        discovery_channel: '',
+      },
+    })
+  )
+
+  const resetButtons = screen.getAllByRole('button', { name: 'Reset filters' })
+  await userEvent.click(resetButtons[0])
+  expect(searchInput).toHaveValue('')
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith('/api/guardian/admin/orders', {
+      params: {
+        p: 1,
+        page_size: 20,
+        status: '',
+        keyword: '',
+        payment_anomaly: false,
+        discovery_channel: '',
+      },
+    })
+  )
 })
