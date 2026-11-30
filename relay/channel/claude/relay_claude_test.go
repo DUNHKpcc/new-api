@@ -1,15 +1,19 @@
 package claude
 
 import (
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/relayconvert"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -399,4 +403,159 @@ func TestOpenAIChatRequestToClaudeMessages_ClaudeOpus48ThinkingUsesAdaptiveHighE
 	require.Nil(t, claudeRequest.Temperature)
 	require.Nil(t, claudeRequest.TopP)
 	require.Nil(t, claudeRequest.TopK)
+}
+
+func TestClaudeStreamFinalUsageEstimatesOnlyUncountedUsage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name, startUsage, deltaUsage, stopReason string // empty deltaUsage: stream broke before message_delta
+		streamText                               bool
+		wantInput, wantOutput                    int
+		wantLocalCount                           bool
+	}{
+		{name: "cache-only refusal keeps zeros", startUsage: `{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":20000,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":20000}}`, deltaUsage: `{"output_tokens":0}`, stopReason: "refusal"},
+		{name: "broken stream keeps cache-only input", startUsage: `{"input_tokens":0,"output_tokens":1,"cache_read_input_tokens":50000}`, streamText: true, wantOutput: 2, wantLocalCount: true},
+		{name: "zeros after streamed text are estimated", startUsage: `{"input_tokens":0,"output_tokens":0}`, deltaUsage: `{"output_tokens":0}`, stopReason: "end_turn", streamText: true, wantInput: 1200, wantOutput: 2, wantLocalCount: true},
+		{name: "zero delta input keeps start input", startUsage: `{"input_tokens":1000,"output_tokens":1}`, deltaUsage: `{"input_tokens":0,"output_tokens":50}`, stopReason: "end_turn", streamText: true, wantInput: 1000, wantOutput: 50},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+			info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatClaude, ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "claude-opus-4-8"}}
+			info.SetEstimatePromptTokens(1200)
+			state := &ClaudeResponseInfo{Usage: &dto.Usage{}}
+			start := fmt.Sprintf(`{"type":"message_start","message":{"id":"msg_1","model":"claude-opus-4-8","usage":%s}}`, tc.startUsage)
+			require.Nil(t, HandleStreamResponseData(c, info, state, start))
+			if tc.streamText {
+				require.Nil(t, HandleStreamResponseData(c, info, state, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}`))
+			}
+			if tc.deltaUsage != "" {
+				delta := fmt.Sprintf(`{"type":"message_delta","delta":{"stop_reason":%q},"usage":%s}`, tc.stopReason, tc.deltaUsage)
+				require.Nil(t, HandleStreamResponseData(c, info, state, delta))
+				require.Nil(t, HandleStreamResponseData(c, info, state, `{"type":"message_stop"}`))
+			}
+			HandleStreamFinalResponse(c, info, state)
+			assert.Equal(t, tc.wantInput, state.Usage.PromptTokens)
+			assert.Equal(t, tc.wantOutput, state.Usage.CompletionTokens)
+			assert.Equal(t, tc.wantLocalCount, common.GetContextKeyBool(c, constant.ContextKeyLocalCountTokens))
+			canonical, ok := state.Usage.BillingUsage.CanonicalUsage()
+			require.True(t, ok)
+			assert.Equal(t, tc.wantInput, canonical.PromptTokens, "settlement must bill the same input")
+			assert.Equal(t, tc.wantOutput, canonical.CompletionTokens)
+		})
+	}
+}
+
+func TestHandleStreamFinalResponse_AbnormalZeroFrameAbort(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	t.Run("zero-frame client_gone without usage keeps zero usage", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		info := &relaycommon.RelayInfo{
+			ReceivedResponseCount: 0,
+			RelayFormat:           types.RelayFormatClaude,
+			StreamStatus:          relaycommon.NewStreamStatus(),
+			ChannelMeta:           &relaycommon.ChannelMeta{UpstreamModelName: "claude-opus-4-6"},
+		}
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, nil)
+		info.SetEstimatePromptTokens(1234)
+		claudeInfo := &ClaudeResponseInfo{Usage: &dto.Usage{}}
+
+		HandleStreamFinalResponse(c, info, claudeInfo)
+
+		assert.Zero(t, claudeInfo.Usage.PromptTokens)
+		assert.Zero(t, claudeInfo.Usage.CompletionTokens)
+		assert.Zero(t, claudeInfo.Usage.TotalTokens)
+		assert.Nil(t, claudeInfo.Usage.BillingUsage)
+		assert.False(t, common.GetContextKeyBool(c, constant.ContextKeyLocalCountTokens))
+	})
+
+	t.Run("zero-frame timeout without usage keeps zero usage", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		info := &relaycommon.RelayInfo{
+			ReceivedResponseCount: 0,
+			RelayFormat:           types.RelayFormatClaude,
+			StreamStatus:          relaycommon.NewStreamStatus(),
+			ChannelMeta:           &relaycommon.ChannelMeta{UpstreamModelName: "claude-opus-4-6"},
+		}
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonTimeout, nil)
+		info.SetEstimatePromptTokens(1234)
+		claudeInfo := &ClaudeResponseInfo{Usage: &dto.Usage{}}
+
+		HandleStreamFinalResponse(c, info, claudeInfo)
+
+		assert.Zero(t, claudeInfo.Usage.PromptTokens)
+		assert.Zero(t, claudeInfo.Usage.CompletionTokens)
+		assert.Zero(t, claudeInfo.Usage.TotalTokens)
+		assert.Nil(t, claudeInfo.Usage.BillingUsage)
+		assert.False(t, common.GetContextKeyBool(c, constant.ContextKeyLocalCountTokens))
+	})
+
+	t.Run("abnormal abort with message_start cache-only usage preserves upstream evidence", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		info := &relaycommon.RelayInfo{
+			ReceivedResponseCount: 0,
+			RelayFormat:           types.RelayFormatClaude,
+			StreamStatus:          relaycommon.NewStreamStatus(),
+			ChannelMeta:           &relaycommon.ChannelMeta{UpstreamModelName: "claude-opus-4-6"},
+		}
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, nil)
+		info.SetEstimatePromptTokens(1234)
+		claudeInfo := &ClaudeResponseInfo{Usage: &dto.Usage{}}
+		require.True(t, FormatClaudeResponseInfo(&dto.ClaudeResponse{
+			Type: "message_start",
+			Message: &dto.ClaudeMediaMessage{
+				Usage: &dto.ClaudeUsage{
+					InputTokens:              0,
+					CacheReadInputTokens:     300,
+					CacheCreationInputTokens: 500,
+				},
+			},
+		}, nil, claudeInfo))
+
+		HandleStreamFinalResponse(c, info, claudeInfo)
+
+		assert.Zero(t, claudeInfo.Usage.PromptTokens)
+		assert.Equal(t, 300, claudeInfo.Usage.PromptTokensDetails.CachedTokens)
+		assert.Equal(t, 500, claudeInfo.Usage.PromptTokensDetails.CachedCreationTokens)
+		assert.NotNil(t, claudeInfo.Usage.BillingUsage)
+	})
+
+	t.Run("abnormal abort after received frame still estimates prompt", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		info := &relaycommon.RelayInfo{
+			ReceivedResponseCount: 1,
+			RelayFormat:           types.RelayFormatClaude,
+			StreamStatus:          relaycommon.NewStreamStatus(),
+			ChannelMeta:           &relaycommon.ChannelMeta{UpstreamModelName: "claude-opus-4-6"},
+		}
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, nil)
+		info.SetEstimatePromptTokens(1234)
+		claudeInfo := &ClaudeResponseInfo{Usage: &dto.Usage{}}
+		claudeInfo.ResponseText.WriteString("hello")
+
+		HandleStreamFinalResponse(c, info, claudeInfo)
+
+		assert.Equal(t, 1234, claudeInfo.Usage.PromptTokens)
+		assert.Greater(t, claudeInfo.Usage.CompletionTokens, 0)
+		assert.True(t, common.GetContextKeyBool(c, constant.ContextKeyLocalCountTokens))
+	})
+
+	t.Run("normal eof without usage keeps fallback estimate", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		info := &relaycommon.RelayInfo{
+			ReceivedResponseCount: 0,
+			RelayFormat:           types.RelayFormatClaude,
+			StreamStatus:          relaycommon.NewStreamStatus(),
+			ChannelMeta:           &relaycommon.ChannelMeta{UpstreamModelName: "claude-opus-4-6"},
+		}
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonEOF, nil)
+		info.SetEstimatePromptTokens(1234)
+		claudeInfo := &ClaudeResponseInfo{Usage: &dto.Usage{}}
+
+		HandleStreamFinalResponse(c, info, claudeInfo)
+
+		assert.Equal(t, 1234, claudeInfo.Usage.PromptTokens)
+		assert.True(t, common.GetContextKeyBool(c, constant.ContextKeyLocalCountTokens))
+	})
 }

@@ -1504,3 +1504,128 @@ func TestAppendToolSurchargeLogInfoWritesOnlyStructuredFields(t *testing.T) {
 	assert.NotContains(t, fields, "image_generation_call")
 	assert.NotContains(t, fields, "image_generation_call_price")
 }
+
+func TestClaudeCacheOnlyUsageRemainsBillable(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name      string
+		usage     dto.ClaudeUsage
+		wantQuota int
+	}{
+		{name: "one-hour cache write", usage: dto.ClaudeUsage{CacheCreationInputTokens: 20000, CacheCreation: &dto.ClaudeCacheCreationUsage{Ephemeral1hInputTokens: 20000}}, wantQuota: 100000},
+		{name: "five-minute cache write", usage: dto.ClaudeUsage{CacheCreationInputTokens: 100, CacheCreation: &dto.ClaudeCacheCreationUsage{Ephemeral5mInputTokens: 100}}, wantQuota: 313},
+		{name: "cache read", usage: dto.ClaudeUsage{CacheReadInputTokens: 100}, wantQuota: 25},
+		{name: "no usage", usage: dto.ClaudeUsage{}, wantQuota: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			info := &relaycommon.RelayInfo{
+				RelayFormat:     types.RelayFormatClaude,
+				OriginModelName: "claude-opus-4-8",
+				PriceData: hosttypes.PriceData{
+					ModelRatio: 2.5, CompletionRatio: 5, CacheRatio: 0.1,
+					CacheCreationRatio: 1.25, CacheCreation5mRatio: 1.25, CacheCreation1hRatio: 2,
+					GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1},
+				},
+			}
+			usage := &dto.Usage{UsageSemantic: dto.BillingUsageSemanticAnthropic, BillingUsage: dto.NewClaudeMessagesBillingUsage(&tc.usage)}
+			summary := calculateTextQuotaSummary(ctx, info, effectiveBillingUsage(usage))
+			assert.Zero(t, summary.PromptTokens)
+			assert.Zero(t, summary.CompletionTokens)
+			assert.Equal(t, tc.wantQuota, summary.Quota)
+			assert.Equal(t, tc.wantQuota > 0, summary.hasBillableUsage())
+		})
+	}
+}
+
+func TestCalculateTextQuotaSummaryNilUsageAbnormalStreamChargesZero(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tests := []struct {
+		name             string
+		isStream         bool
+		endReason        relaycommon.StreamEndReason
+		nilStreamStatus  bool
+		wantPromptTokens int
+		wantBillable     bool
+	}{
+		{
+			name:             "stream client_gone with nil usage charges zero",
+			isStream:         true,
+			endReason:        relaycommon.StreamEndReasonClientGone,
+			wantPromptTokens: 0,
+			wantBillable:     false,
+		},
+		{
+			name:             "stream timeout with nil usage charges zero",
+			isStream:         true,
+			endReason:        relaycommon.StreamEndReasonTimeout,
+			wantPromptTokens: 0,
+			wantBillable:     false,
+		},
+		{
+			name:             "stream scanner_error with nil usage charges zero",
+			isStream:         true,
+			endReason:        relaycommon.StreamEndReasonScannerErr,
+			wantPromptTokens: 0,
+			wantBillable:     false,
+		},
+		{
+			name:             "stream normal done with nil usage keeps prompt estimate",
+			isStream:         true,
+			endReason:        relaycommon.StreamEndReasonDone,
+			wantPromptTokens: 1200,
+			wantBillable:     true,
+		},
+		{
+			name:             "stream normal eof with nil usage keeps prompt estimate",
+			isStream:         true,
+			endReason:        relaycommon.StreamEndReasonEOF,
+			wantPromptTokens: 1200,
+			wantBillable:     true,
+		},
+		{
+			name:             "stream nil StreamStatus keeps prompt estimate",
+			isStream:         true,
+			nilStreamStatus:  true,
+			wantPromptTokens: 1200,
+			wantBillable:     true,
+		},
+		{
+			name:             "non-stream nil usage keeps prompt estimate",
+			isStream:         false,
+			nilStreamStatus:  true,
+			wantPromptTokens: 1200,
+			wantBillable:     true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			info := &relaycommon.RelayInfo{
+				IsStream:        tc.isStream,
+				OriginModelName: "claude-opus-4-6",
+				PriceData: hosttypes.PriceData{
+					ModelRatio:      2.5,
+					CompletionRatio: 5,
+					GroupRatioInfo:  hosttypes.GroupRatioInfo{GroupRatio: 1},
+				},
+			}
+			info.SetEstimatePromptTokens(1200)
+			if !tc.nilStreamStatus {
+				info.StreamStatus = relaycommon.NewStreamStatus()
+				info.StreamStatus.SetEndReason(tc.endReason, nil)
+			}
+
+			summary := calculateTextQuotaSummary(ctx, info, nil)
+			assert.Equal(t, tc.wantPromptTokens, summary.PromptTokens)
+			assert.Zero(t, summary.CompletionTokens)
+			assert.Equal(t, tc.wantBillable, summary.hasBillableUsage())
+			if tc.wantBillable {
+				assert.Greater(t, summary.Quota, 0)
+			} else {
+				assert.Zero(t, summary.Quota)
+			}
+		})
+	}
+}

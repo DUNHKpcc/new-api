@@ -180,9 +180,15 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 		}
 	}
 
-	if !containStreamUsage {
+	abnormalZeroFrameWithoutUsage := info.StreamStatus != nil &&
+		!info.StreamStatus.IsNormalEnd() &&
+		info.ReceivedResponseCount == 0 &&
+		responseTextBuilder.Len() == 0 &&
+		toolCount == 0
+	if !containStreamUsage && !abnormalZeroFrameWithoutUsage {
 		usage = service.ResponseText2Usage(c, responseTextBuilder.String(), info.UpstreamModelName, info.GetEstimatePromptTokens())
 		usage.CompletionTokens += toolCount * 7
+		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 	}
 
 	applyUsagePostProcessing(info, usage, common.StringToByteSlice(usageFrame))
