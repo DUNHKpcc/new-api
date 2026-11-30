@@ -65,7 +65,7 @@ export function SubscriptionPlanEstimate(props: SubscriptionPlanEstimateProps) {
   return (
     <>
       <div
-        className='border-border/60 flex min-w-0 items-center justify-between gap-3 border-b py-3'
+        className='border-border/60 flex min-w-0 items-center justify-between gap-2 border-b py-2'
         data-subscription-total-budget={
           totalBudgetUsd === null ? 'unlimited' : totalBudgetUsd
         }
@@ -76,7 +76,7 @@ export function SubscriptionPlanEstimate(props: SubscriptionPlanEstimateProps) {
           <span className='truncate'>{t('Total quota over validity')}</span>
         </span>
         <span className='shrink-0 text-right'>
-          <strong className='block text-xs font-semibold tabular-nums'>
+          <strong className='block text-xs leading-tight font-semibold tabular-nums'>
             {totalBudgetUsd === null
               ? t('Unlimited')
               : formatBillingCurrencyFromUSD(totalBudgetUsd, {
@@ -86,7 +86,7 @@ export function SubscriptionPlanEstimate(props: SubscriptionPlanEstimateProps) {
                 })}
           </strong>
           {totalAmount > 0 && (
-            <span className='text-muted-foreground block text-[10px] tabular-nums'>
+            <span className='text-muted-foreground block text-[10px] leading-tight tabular-nums'>
               {t('{{count}} reset periods', { count: resetCount })}
             </span>
           )}
@@ -95,15 +95,15 @@ export function SubscriptionPlanEstimate(props: SubscriptionPlanEstimateProps) {
 
       {estimateRows.length > 0 && (
         <div
-          className='mt-3 min-w-0 space-y-2'
+          className='mt-2 min-w-0 space-y-1.5'
           data-subscription-token-estimates='true'
         >
-          <div className='flex min-w-0 items-center justify-between gap-3'>
+          <div className='flex min-w-0 items-center justify-between gap-2'>
             <span className='text-muted-foreground flex min-w-0 items-center gap-1 text-[11px] leading-4'>
               <Sparkles className='size-3 shrink-0' aria-hidden='true' />
               <span className='truncate'>{t('Estimated tokens')}</span>
             </span>
-            <span className='text-muted-foreground shrink-0 text-[10px]'>
+            <span className='text-muted-foreground shrink-0 text-[10px] leading-4'>
               {t('Current pricing')}
             </span>
           </div>
@@ -123,16 +123,16 @@ export function SubscriptionPlanEstimate(props: SubscriptionPlanEstimateProps) {
               return (
                 <div
                   key={row.name}
-                  className='flex min-w-0 items-center justify-between gap-3 px-3 py-2.5'
+                  className='flex min-w-0 items-center justify-between gap-2 px-2.5 py-1.5'
                   data-subscription-estimate-model={row.name}
                 >
                   <span
-                    className='min-w-0 truncate text-xs font-medium'
+                    className='min-w-0 truncate text-[11px] leading-4 font-medium'
                     title={row.name}
                   >
                     {row.name}
                   </span>
-                  <span className='shrink-0 text-right text-xs font-semibold tabular-nums'>
+                  <span className='shrink-0 text-right text-[11px] leading-4 font-semibold tabular-nums'>
                     {estimateLabel}
                   </span>
                 </div>

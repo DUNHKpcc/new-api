@@ -24,6 +24,7 @@ import {
   estimateSubscriptionTokens,
   getSubscriptionResetCount,
   getSubscriptionTotalBudgetUsd,
+  isSubscriptionEstimatableModel,
   parseSubscriptionDisplayModels,
   resolveSubscriptionDisplayModels,
   serializeSubscriptionDisplayModels,
@@ -105,5 +106,163 @@ describe('subscription token estimates', () => {
 
     assert.equal(requestResult.reason, 'request')
     assert.equal(unlimitedResult.reason, 'unlimited')
+  })
+
+  test('evaluates tiered billing expressions with cache read prices', () => {
+    const tieredModel: PricingModel = {
+      ...cachedTokenModel,
+      model_name: 'gpt-6-astra',
+      billing_mode: 'tiered_expr',
+      billing_expr:
+        'len <= 272000 ? tier("standard", p * 10 + c * 50 + cr * 1 + cc * 12.5) : tier("long_context", p * 20 + c * 75 + cr * 2 + cc * 25)',
+    }
+
+    const result = estimateSubscriptionTokens(
+      dailyTeamPlan,
+      tieredModel,
+      500_000
+    )
+
+    // sample: p=10, cr=990, c=4000 -> cost = (10*10 + 990*1 + 4000*50)/1e6 = 0.20109 USD
+    // tokens = floor((15000 / 0.20109) * 5000 * 2.5) = 932_418_320
+    assert.equal(result.reason, 'ok')
+    assert.equal(result.tokens, 932_418_320)
+  })
+
+  test('evaluates direct expressions, reversed multiplication, and expressions without cr', () => {
+    const reversedCrModel: PricingModel = {
+      ...cachedTokenModel,
+      model_name: 'direct-expr',
+      billing_mode: 'tiered_expr',
+      billing_expr: '0.3 * cr + 3 * p + 15 * c',
+    }
+    const noCrModel: PricingModel = {
+      ...cachedTokenModel,
+      model_name: 'no-cr-expr',
+      billing_mode: 'tiered_expr',
+      billing_expr: 'tier("standard", p * 2 + c * 8)',
+    }
+
+    const reversedResult = estimateSubscriptionTokens(
+      dailyTeamPlan,
+      reversedCrModel,
+      500_000
+    )
+    const noCrResult = estimateSubscriptionTokens(
+      dailyTeamPlan,
+      noCrModel,
+      500_000
+    )
+
+    // reversedCr: (10*3 + 990*0.3 + 4000*15)/1e6 = 0.060327
+    assert.equal(reversedResult.reason, 'ok')
+    assert.equal(
+      reversedResult.tokens,
+      Math.floor((15_000 / 0.060327) * 12_500)
+    )
+
+    // noCr: cached tokens bill at p rate -> (1000*2 + 4000*8)/1e6 = 0.034
+    assert.equal(noCrResult.reason, 'ok')
+    assert.equal(noCrResult.tokens, Math.floor((15_000 / 0.034) * 12_500))
+  })
+
+  test('evaluates time-dependent and request-rule expressions using current pricing and base request', () => {
+    const timedAndRuleModel: PricingModel = {
+      ...cachedTokenModel,
+      model_name: 'timed-rule-model',
+      quota_type: 1, // tiered_expr must take precedence over legacy quota_type
+      billing_mode: 'tiered_expr',
+      billing_expr:
+        '(param("service_tier") == "priority" ? 2 : 1) * (hour("UTC") < 8 ? tier("off_peak", p * 1 + cr * 0.1 + c * 5) : tier("peak", p * 2 + cr * 0.2 + c * 10))',
+    }
+
+    const offPeak = estimateSubscriptionTokens(
+      dailyTeamPlan,
+      timedAndRuleModel,
+      500_000,
+      undefined,
+      new Date('2026-11-30T03:00:00Z')
+    )
+    const peak = estimateSubscriptionTokens(
+      dailyTeamPlan,
+      timedAndRuleModel,
+      500_000,
+      undefined,
+      new Date('2026-11-30T12:00:00Z')
+    )
+
+    assert.equal(offPeak.reason, 'ok')
+    assert.equal(peak.reason, 'ok')
+    assert.ok(offPeak.tokens !== null && peak.tokens !== null)
+    assert.equal(Math.floor(offPeak.tokens / 2), peak.tokens)
+  })
+
+  test('classifies fixed-price, free, and task-usage expressions accurately', () => {
+    const fixedModel: PricingModel = {
+      ...cachedTokenModel,
+      model_name: 'fixed-expr',
+      billing_mode: 'tiered_expr',
+      billing_expr: 'tier("fixed", fixed(0.05))',
+    }
+    const freeModel: PricingModel = {
+      ...cachedTokenModel,
+      model_name: 'free-expr',
+      billing_mode: 'tiered_expr',
+      billing_expr: 'tier("free", p * 0 + c * 0)',
+    }
+    const taskModel: PricingModel = {
+      ...cachedTokenModel,
+      model_name: 'video-task',
+      billing_mode: 'tiered_expr',
+      billing_expr: 'u("seconds") * 0.4',
+      billing_usage_schema: { seconds: { type: 'number', unit: 'second' } },
+    }
+
+    assert.equal(
+      estimateSubscriptionTokens(dailyTeamPlan, fixedModel, 500_000).reason,
+      'request'
+    )
+    assert.equal(
+      estimateSubscriptionTokens(dailyTeamPlan, freeModel, 500_000).reason,
+      'free'
+    )
+    assert.equal(
+      estimateSubscriptionTokens(dailyTeamPlan, taskModel, 500_000).reason,
+      'dynamic'
+    )
+    assert.equal(isSubscriptionEstimatableModel(fixedModel), false)
+    assert.equal(isSubscriptionEstimatableModel(taskModel), false)
+    assert.equal(isSubscriptionEstimatableModel(freeModel), true)
+  })
+
+  test('includes expression-billed token models in default display fallback and skips task/fixed models', () => {
+    const models: PricingModel[] = [
+      {
+        ...cachedTokenModel,
+        model_name: 'video-task',
+        billing_mode: 'tiered_expr',
+        billing_expr: 'u("seconds") * 0.4',
+        billing_usage_schema: { seconds: { type: 'number', unit: 'second' } },
+      },
+      {
+        ...cachedTokenModel,
+        model_name: 'fixed-expr',
+        billing_mode: 'tiered_expr',
+        billing_expr: 'tier("fixed", fixed(0.05))',
+      },
+      {
+        ...cachedTokenModel,
+        model_name: 'expr-token-model',
+        quota_type: 1,
+        billing_mode: 'tiered_expr',
+        billing_expr: 'p * 3 + c * 15 + cr * 0.3',
+      },
+      { ...cachedTokenModel, model_name: 'ratio-model' },
+    ]
+
+    assert.deepEqual(
+      resolveSubscriptionDisplayModels('', models).map((entry) => entry.name),
+      ['expr-token-model', 'ratio-model']
+    )
   })
 })

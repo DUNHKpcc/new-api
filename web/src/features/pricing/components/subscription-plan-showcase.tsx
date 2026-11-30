@@ -17,12 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, Crown, Gauge, RefreshCw } from 'lucide-react'
+import { ArrowRight, Crown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { AccountServiceLinks } from '@/components/account-recharge-link'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import {
   Carousel,
   CarouselContent,
@@ -31,16 +30,10 @@ import {
   CarouselPrevious,
 } from '@/components/ui/carousel'
 import { Skeleton } from '@/components/ui/skeleton'
-import {
-  formatDuration,
-  formatResetPeriod,
-  formatSubscriptionPrice,
-} from '@/features/subscriptions/lib'
 import type { PlanRecord } from '@/features/subscriptions/types'
-import { formatQuota } from '@/lib/format'
 
 import type { PricingModel } from '../types'
-import { SubscriptionPlanEstimate } from './subscription-plan-estimate'
+import { SubscriptionPlanCard } from './subscription-plan-card'
 
 export interface SubscriptionPlanShowcaseProps {
   plans: PlanRecord[]
@@ -49,98 +42,6 @@ export interface SubscriptionPlanShowcaseProps {
   models?: PricingModel[]
   quotaPerUnit?: number
   subscriptionDisplayModels?: string
-}
-
-function SubscriptionPlanCard(props: {
-  record: PlanRecord
-  isAuthenticated: boolean
-  models?: PricingModel[]
-  quotaPerUnit?: number
-  subscriptionDisplayModels?: string
-}) {
-  const { t } = useTranslation()
-  const plan = props.record.plan
-  const totalAmount = Number(plan.total_amount || 0)
-  const quota = totalAmount > 0 ? formatQuota(totalAmount) : t('Unlimited')
-  const subscribeLink = props.isAuthenticated ? (
-    <Link to='/wallet' />
-  ) : (
-    <Link to='/sign-in' search={{ redirect: '/wallet' }} />
-  )
-
-  return (
-    <Card
-      size='sm'
-      data-card-hover='false'
-      data-subscription-plan-id={plan.id}
-      className='bg-card/95 border-border/70 relative h-full min-w-0 gap-0 overflow-hidden rounded-xl border py-0 shadow-sm transition-shadow hover:shadow-md'
-    >
-      <div className='bg-warning h-1 w-full' aria-hidden='true' />
-      <CardContent className='flex min-h-[12.5rem] flex-1 flex-col p-5'>
-        <div className='flex min-w-0 items-start justify-between gap-3'>
-          <div className='min-w-0'>
-            <h3 className='line-clamp-2 text-lg leading-snug font-semibold tracking-tight break-words'>
-              {plan.title || t('Subscription Plans')}
-            </h3>
-            {plan.subtitle && (
-              <p className='text-muted-foreground mt-1 line-clamp-2 text-sm leading-5 break-words'>
-                {plan.subtitle}
-              </p>
-            )}
-          </div>
-          <span className='bg-warning/12 text-warning flex size-9 shrink-0 items-center justify-center rounded-full'>
-            <Crown className='size-4' aria-hidden='true' />
-          </span>
-        </div>
-
-        <div className='mt-6 flex flex-wrap items-baseline gap-x-2 gap-y-1'>
-          <span className='text-3xl leading-none font-semibold tracking-tight tabular-nums'>
-            {formatSubscriptionPrice(plan.price_amount)}
-          </span>
-          <span className='text-muted-foreground text-xs'>
-            / {formatDuration(plan, t)}
-          </span>
-        </div>
-
-        <div className='border-border/60 mt-6 grid grid-cols-2 gap-4 border-y py-4'>
-          <div className='min-w-0'>
-            <span className='text-muted-foreground flex items-center gap-1 text-[11px] leading-none'>
-              <Gauge className='size-3' aria-hidden='true' />
-              {t('Quota per reset')}
-            </span>
-            <strong className='mt-2 block truncate text-sm font-semibold tabular-nums'>
-              {quota}
-            </strong>
-          </div>
-          <div className='min-w-0'>
-            <span className='text-muted-foreground flex items-center gap-1 text-[11px] leading-none'>
-              <RefreshCw className='size-3' aria-hidden='true' />
-              {t('Quota Reset')}
-            </span>
-            <strong className='mt-2 block truncate text-sm font-semibold'>
-              {formatResetPeriod(plan, t)}
-            </strong>
-          </div>
-        </div>
-
-        <SubscriptionPlanEstimate
-          plan={plan}
-          models={props.models}
-          quotaPerUnit={props.quotaPerUnit}
-          subscriptionDisplayModels={props.subscriptionDisplayModels}
-        />
-
-        <Button
-          variant='default'
-          className='bg-foreground text-background hover:bg-foreground/90 mt-5 w-full justify-between rounded-lg font-semibold shadow-sm'
-          render={subscribeLink}
-        >
-          <span>{t('Subscribe Now')}</span>
-          <ArrowRight data-icon='inline-end' aria-hidden='true' />
-        </Button>
-      </CardContent>
-    </Card>
-  )
 }
 
 export function SubscriptionPlanShowcase(props: SubscriptionPlanShowcaseProps) {
@@ -192,30 +93,56 @@ export function SubscriptionPlanShowcase(props: SubscriptionPlanShowcaseProps) {
           </div>
         </div>
 
-        <CarouselContent className='-ml-3' data-subscription-plan-track='true'>
+        <CarouselContent
+          className='-ml-2.5'
+          data-subscription-plan-track='true'
+        >
           {props.isLoading
-            ? ['first', 'second', 'third'].map((key) => (
+            ? ['first', 'second', 'third', 'fourth'].map((key) => (
                 <CarouselItem
                   key={key}
-                  className='basis-[88%] pl-3 sm:basis-1/2 xl:basis-1/3 2xl:basis-1/4'
+                  className='basis-[68%] pl-2.5 sm:basis-1/2 md:basis-1/3 xl:basis-1/4 2xl:basis-1/5'
                 >
-                  <Skeleton className='h-[12.5rem] w-full' />
+                  <Skeleton className='h-[15rem] w-full rounded-xl' />
                 </CarouselItem>
               ))
-            : props.plans.map((record) => (
-                <CarouselItem
-                  key={record.plan.id}
-                  className='basis-[88%] pl-3 sm:basis-1/2 xl:basis-1/3 2xl:basis-1/4'
-                >
-                  <SubscriptionPlanCard
-                    record={record}
-                    isAuthenticated={props.isAuthenticated}
-                    models={props.models}
-                    quotaPerUnit={props.quotaPerUnit}
-                    subscriptionDisplayModels={props.subscriptionDisplayModels}
-                  />
-                </CarouselItem>
-              ))}
+            : props.plans.map((record) => {
+                const subscribeLink = props.isAuthenticated ? (
+                  <Link to='/wallet' />
+                ) : (
+                  <Link to='/sign-in' search={{ redirect: '/wallet' }} />
+                )
+
+                return (
+                  <CarouselItem
+                    key={record.plan.id}
+                    className='basis-[68%] pl-2.5 sm:basis-1/2 md:basis-1/3 xl:basis-1/4 2xl:basis-1/5'
+                  >
+                    <SubscriptionPlanCard
+                      plan={record.plan}
+                      models={props.models}
+                      quotaPerUnit={props.quotaPerUnit}
+                      subscriptionDisplayModels={
+                        props.subscriptionDisplayModels
+                      }
+                      action={
+                        <Button
+                          variant='default'
+                          size='sm'
+                          className='bg-foreground text-background hover:bg-foreground/90 w-full justify-between rounded-lg font-semibold shadow-sm'
+                          render={subscribeLink}
+                        >
+                          <span>{t('Subscribe Now')}</span>
+                          <ArrowRight
+                            data-icon='inline-end'
+                            aria-hidden='true'
+                          />
+                        </Button>
+                      }
+                    />
+                  </CarouselItem>
+                )
+              })}
         </CarouselContent>
       </Carousel>
     </section>

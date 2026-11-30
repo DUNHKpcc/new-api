@@ -104,7 +104,6 @@ function GlobalNotificationOverlay({
       notifications.unreadItems.find(
         (item) =>
           item.source === 'global' &&
-          item.kind !== 'pcc-agent-ticket' &&
           !hasGlobalNotificationBeenDisplayed(item.key)
       ) ?? null,
     [notifications.unreadItems]
@@ -123,31 +122,31 @@ function GlobalNotificationOverlay({
   if (!candidate || visibleKey !== candidate.key) return null
 
   return (
-    <div className='pcc-agent-ticket-root pcc-agent-global-overlay-root'>
+    <div className='global-notification-overlay-root'>
       <article
-        className='pcc-agent-global-overlay'
+        className='global-notification-overlay'
         role='dialog'
         aria-modal='true'
         aria-label={candidate.title || t('Global')}
       >
-        <div className='pcc-agent-global-overlay__header'>
+        <div className='global-notification-overlay__header'>
           <span>{candidate.title || t('Global')}</span>
           <button
             type='button'
-            className='pcc-agent-global-overlay__close'
+            className='global-notification-overlay__close'
             aria-label={t('Close')}
             onClick={() => setVisibleKey(null)}
           >
             <X aria-hidden='true' />
           </button>
         </div>
-        <div className='pcc-agent-global-overlay__content'>
+        <div className='global-notification-overlay__content'>
           {candidate.image ? (
             <img
               src={candidate.image}
               alt={candidate.title || t('Announcement image')}
               className={cn(
-                'pcc-agent-global-overlay__image',
+                'global-notification-overlay__image',
                 getNotificationImageClass(candidate.source)
               )}
             />
@@ -156,7 +155,7 @@ function GlobalNotificationOverlay({
             <RichContent breaks content={candidate.content} />
           ) : null}
           {candidate.extra ? (
-            <div className='pcc-agent-global-overlay__extra'>
+            <div className='global-notification-overlay__extra'>
               <RichContent breaks content={candidate.extra} />
             </div>
           ) : null}

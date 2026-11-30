@@ -209,7 +209,6 @@ describe('notification feed ordering', () => {
   test('keeps global notifications independent with their own read keys', () => {
     const notification = {
       id: 'maintenance',
-      kind: 'pcc-agent-ticket',
       title: 'Global maintenance',
       content: 'The service will restart once.',
       publishDate: '2026-08-10T08:00:00Z',
@@ -232,7 +231,36 @@ describe('notification feed ordering', () => {
     assert.equal(global?.key, key)
     assert.equal(global?.unread, false)
     assert.equal(global?.title, 'Global maintenance')
-    assert.equal(global?.kind, 'pcc-agent-ticket')
+  })
+
+  test('filters out retired pcc-agent-ticket global notifications', () => {
+    const feed = buildNotificationFeed({
+      discountNotice: '',
+      notice: '',
+      announcements: [],
+      globalNotifications: [
+        {
+          id: 150,
+          kind: 'pcc-agent-ticket',
+          title: 'PccAgent $150 credit offer',
+          content: 'Retired promo',
+          publishDate: '2026-08-28T00:00:00Z',
+        },
+        {
+          id: 'notice-1',
+          title: 'System update',
+          content: 'Regular global notice',
+          publishDate: '2026-08-29T00:00:00Z',
+        },
+      ],
+      lastReadDiscountNotice: '',
+      lastReadNotice: '',
+      readAnnouncementKeys: [],
+      readGlobalNotificationKeys: [],
+    })
+
+    assert.equal(feed.length, 1)
+    assert.equal(feed[0]?.title, 'System update')
   })
 
   test('treats newly published winning information as unread', () => {

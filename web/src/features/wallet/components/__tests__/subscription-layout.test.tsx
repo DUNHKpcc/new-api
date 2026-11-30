@@ -265,10 +265,7 @@ describe('wallet subscription layout', () => {
       assert.ok(card.classList.contains('border'))
       assert.ok(card.classList.contains('gap-0'))
       assert.ok(card.classList.contains('py-0'))
-      assert.ok(card.classList.contains('min-h-[17.5rem]'))
-      const benefits = card.querySelector('[data-plan-benefits="true"]')
-      assert.ok(benefits)
-      assert.equal(benefits.classList.contains('overflow-hidden'), false)
+      assert.equal(card.getAttribute('data-subscription-plan-card'), 'unified')
     }
 
     const grid = planGrid.firstElementChild

@@ -213,6 +213,9 @@ export function buildNotificationFeed(
     options.readGlobalNotificationKeys ?? []
   )
   for (const notification of options.globalNotifications ?? []) {
+    // Retired PccAgent 150 gift ticket promo is hidden on the frontend even if
+    // legacy backend global_notifications rows still include it.
+    if (notification.kind === 'pcc-agent-ticket') continue
     const key = `global:${getAnnouncementNotificationKey(notification)}`
     items.push({
       key,

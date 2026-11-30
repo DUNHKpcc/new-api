@@ -20,7 +20,7 @@ export function DocumentBody(props: { document: SiteDocument }) {
     const items = Array.from(elements, (element, index) => {
       const id = `doc-${props.document.slug}-section-${index + 1}`
       element.id = id
-      element.classList.add('scroll-mt-40', 'lg:scroll-mt-4')
+      element.classList.add('scroll-mt-24', 'lg:scroll-mt-4')
       return {
         id,
         text: element.textContent ?? '',

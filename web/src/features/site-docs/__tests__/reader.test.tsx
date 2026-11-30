@@ -100,6 +100,8 @@ describe('site documentation', () => {
     assert.match(markup, /Search documents/)
     assert.match(markup, /loading="lazy"/)
     assert.match(markup, /decoding="async"/)
+    assert.doesNotMatch(markup, /<h1[^>]*>Docs<\/h1>/)
+    assert.match(markup, /pt-20/)
   })
 })
 

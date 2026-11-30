@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import {
-  Check,
+  ArrowRight,
   ChevronsUpDown,
   Crown,
   Layers3,
@@ -52,7 +52,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { SubscriptionPlanEstimate } from '@/features/pricing/components/subscription-plan-estimate'
+import { SubscriptionPlanCard } from '@/features/pricing/components/subscription-plan-card'
 import type { PricingModel } from '@/features/pricing/types'
 import {
   getPublicPlans,
@@ -60,11 +60,6 @@ import {
   updateBillingPreference,
 } from '@/features/subscriptions/api'
 import { SubscriptionPurchaseDialog } from '@/features/subscriptions/components/dialogs/subscription-purchase-dialog'
-import {
-  formatDuration,
-  formatResetPeriod,
-  formatSubscriptionPrice,
-} from '@/features/subscriptions/lib'
 import type {
   PlanRecord,
   UserSubscriptionRecord,
@@ -616,20 +611,11 @@ export function SubscriptionPlansCard({
               {plans.map((p, index) => {
                 const plan = p?.plan
                 if (!plan) return null
-                const totalAmount = Number(plan.total_amount || 0)
                 const isPopular = index === 0 && plans.length > 1
                 const limit = Number(plan.max_purchase_per_user || 0)
                 const count = planPurchaseCountMap.get(plan.id) || 0
                 const reached = limit > 0 && count >= limit
-
-                const benefits = [
-                  `${t('Validity Period')}: ${formatDuration(plan, t)}`,
-                  formatResetPeriod(plan, t) !== t('No Reset')
-                    ? `${t('Quota Reset')}: ${formatResetPeriod(plan, t)}`
-                    : null,
-                  totalAmount > 0
-                    ? `${t('Total Quota')}: ${formatQuota(totalAmount)}`
-                    : `${t('Total Quota')}: ${t('Unlimited')}`,
+                const metaItems = [
                   limit > 0 ? `${t('Purchase Limit')}: ${limit}` : null,
                   plan.upgrade_group
                     ? `${t('Upgrade Group')}: ${plan.upgrade_group}`
@@ -637,77 +623,34 @@ export function SubscriptionPlansCard({
                 ].filter(Boolean) as string[]
 
                 return (
-                  <Card
+                  <SubscriptionPlanCard
                     key={plan.id}
-                    data-card-hover='false'
-                    data-subscription-plan-id={plan.id}
-                    className={cn(
-                      'min-h-[17.5rem] min-w-0 gap-0 border border-border py-0',
-                      isPopular && 'border-primary/70 shadow-sm'
-                    )}
-                  >
-                    <CardContent className='flex min-h-0 flex-1 flex-col p-3.5 sm:p-4'>
-                      <div className='mb-2 flex items-start justify-between gap-3'>
-                        <div className='min-w-0'>
-                          <h4 className='line-clamp-2 leading-tight font-semibold break-words'>
-                            {plan.title || t('Subscription Plans')}
-                          </h4>
-                          {plan.subtitle && (
-                            <p className='text-muted-foreground mt-0.5 line-clamp-2 text-xs leading-4 break-words'>
-                              {plan.subtitle}
-                            </p>
-                          )}
-                        </div>
-                        {isPopular && (
-                          <StatusBadge
-                            variant='info'
-                            copyable={false}
-                            className='shrink-0'
-                          >
-                            <Sparkles className='h-3 w-3' />
-                            {t('Recommended')}
-                          </StatusBadge>
-                        )}
-                      </div>
-
-                      <div className='shrink-0 py-2'>
-                        <span className='text-primary text-2xl font-bold'>
-                          {formatSubscriptionPrice(plan.price_amount)}
-                        </span>
-                      </div>
-
-                      <div
-                        className='min-h-0 flex-1 space-y-1 pb-2'
-                        data-plan-benefits='true'
-                      >
-                        {benefits.map((label) => (
-                          <div
-                            key={label}
-                            className='text-muted-foreground flex min-w-0 items-start gap-1.5 text-xs leading-4'
-                          >
-                            <Check className='text-primary mt-0.5 size-3 shrink-0' />
-                            <span className='min-w-0 flex-1 break-words'>
-                              {label}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-
-                      <SubscriptionPlanEstimate
-                        plan={plan}
-                        models={models}
-                        quotaPerUnit={quotaPerUnit}
-                        subscriptionDisplayModels={subscriptionDisplayModels}
-                      />
-
-                      <Separator className='mb-3 shrink-0' />
-
-                      {reached ? (
+                    plan={plan}
+                    models={models}
+                    quotaPerUnit={quotaPerUnit}
+                    subscriptionDisplayModels={subscriptionDisplayModels}
+                    highlighted={isPopular}
+                    badge={
+                      isPopular ? (
+                        <StatusBadge
+                          variant='info'
+                          copyable={false}
+                          className='shrink-0'
+                        >
+                          <Sparkles className='h-3 w-3' />
+                          {t('Recommended')}
+                        </StatusBadge>
+                      ) : undefined
+                    }
+                    metaItems={metaItems}
+                    action={
+                      reached ? (
                         <Tooltip>
                           <TooltipTrigger render={<div />}>
                             <Button
                               variant='outline'
-                              className='w-full'
+                              size='sm'
+                              className='w-full rounded-lg'
                               disabled
                             >
                               {t('Limit Reached')}
@@ -719,18 +662,23 @@ export function SubscriptionPlansCard({
                         </Tooltip>
                       ) : (
                         <Button
-                          variant='outline'
-                          className='w-full'
+                          variant='default'
+                          size='sm'
+                          className='bg-foreground text-background hover:bg-foreground/90 w-full justify-between rounded-lg font-semibold shadow-sm'
                           onClick={() => {
                             setSelectedPlan(p)
                             setPurchaseOpen(true)
                           }}
                         >
-                          {t('Subscribe Now')}
+                          <span>{t('Subscribe Now')}</span>
+                          <ArrowRight
+                            data-icon='inline-end'
+                            aria-hidden='true'
+                          />
                         </Button>
-                      )}
-                    </CardContent>
-                  </Card>
+                      )
+                    }
+                  />
                 )
               })}
             </div>

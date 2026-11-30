@@ -20,12 +20,10 @@ import type { SubscriptionPlan } from '@/features/subscriptions/types'
 
 import { QUOTA_TYPE_VALUES } from '../constants'
 import type { PricingModel } from '../types'
-import type { ParsedTier } from './billing-expr'
-import {
-  getDynamicPricingTiers,
-  hasDynamicRequestRules,
-  isDynamicPricingModel,
-} from './dynamic-price'
+import { compileBillingExpression } from './billing-expression/parser'
+import { evaluateBillingExpression } from './billing-expression/runtime'
+import type { TokenVariable } from './billing-expression/types'
+import { isDynamicPricingModel, isTaskUsagePricingModel } from './dynamic-price'
 import { getDisplayGroupRatio, isTokenBasedModel } from './model-helpers'
 import { getTokenPricesPerMillion } from './price'
 
@@ -152,82 +150,80 @@ export function getSubscriptionTotalBudgetUsd(
   return Number.isFinite(budget) && budget > 0 ? budget : null
 }
 
-function conditionsMatch(
-  conditions: Array<{ var: 'p' | 'c' | 'len'; op: string; value: number }>,
-  values: Record<'p' | 'c' | 'len', number>
-): boolean {
-  return conditions.every((condition) => {
-    const actual = values[condition.var]
-    if (!Number.isFinite(actual) || !Number.isFinite(condition.value)) {
-      return false
-    }
+type DynamicSampleCostResult =
+  | { status: 'ok'; costPerSampleUsd: number }
+  | { status: 'request' }
+  | { status: 'dynamic' }
 
-    switch (condition.op) {
-      case '<':
-        return actual < condition.value
-      case '<=':
-        return actual <= condition.value
-      case '>':
-        return actual > condition.value
-      case '>=':
-        return actual >= condition.value
-      default:
-        return false
-    }
-  })
-}
-
-function getDynamicTokenPrices(
+function evaluateDynamicSampleCostUsd(
   model: PricingModel,
-  selectedGroup?: string
-): TokenPricesPerMillion | null {
-  if (!isDynamicPricingModel(model) || hasDynamicRequestRules(model)) {
-    return null
+  selectedGroup?: string,
+  now?: Date
+): DynamicSampleCostResult {
+  if (!isDynamicPricingModel(model) || isTaskUsagePricingModel(model)) {
+    return { status: 'dynamic' }
   }
 
-  const tiers = getDynamicPricingTiers(model)
-  const uncachedInputTokens =
-    SUBSCRIPTION_ESTIMATE_INPUT_TOKENS *
-    (1 - SUBSCRIPTION_ESTIMATE_CACHE_HIT_RATE)
-  // Task-usage tiers expose `unitPrices` instead of token-unit fields and are
-  // intentionally not estimated by this token-only preview.
-  const tier = tiers.find((candidate) => {
-    if ('unitPrices' in candidate) return false
-    if (!candidate.conditions.length) return true
-    return conditionsMatch(candidate.conditions, {
-      p: uncachedInputTokens,
-      c: SUBSCRIPTION_ESTIMATE_OUTPUT_TOKENS,
-      len: SUBSCRIPTION_ESTIMATE_INPUT_TOKENS,
-    })
+  const expression = (model.billing_expr || '').trim()
+  if (!expression) {
+    return { status: 'dynamic' }
+  }
+
+  const compiled = compileBillingExpression(expression)
+  if (
+    compiled.status !== 'ready' ||
+    compiled.functions.has('u') ||
+    compiled.variables.has('image_count')
+  ) {
+    return { status: 'dynamic' }
+  }
+
+  const inputTokens = SUBSCRIPTION_ESTIMATE_INPUT_TOKENS
+  const outputTokens = SUBSCRIPTION_ESTIMATE_OUTPUT_TOKENS
+  const cacheHitTokens = inputTokens * SUBSCRIPTION_ESTIMATE_CACHE_HIT_RATE
+  const regularInputTokens = inputTokens - cacheHitTokens
+  // Match backend BuildTieredTokenParams: when the expression does not price
+  // cache reads (`cr`), cached input tokens are billed at regular input (`p`).
+  const usesCacheRead = compiled.variables.has('cr')
+  const tokens: Partial<Record<TokenVariable, number>> = {
+    p: usesCacheRead ? regularInputTokens : inputTokens,
+    c: outputTokens,
+    len: inputTokens,
+    cr: usesCacheRead ? cacheHitTokens : 0,
+    cc: 0,
+    cc1h: 0,
+    img: 0,
+    img_cr: 0,
+    img_o: 0,
+    ai: 0,
+    ao: 0,
+  }
+
+  const evaluated = evaluateBillingExpression(compiled, {
+    tokens,
+    request: { body: {}, headers: {} },
+    now: now ?? new Date(),
   })
-  if (!tier) return null
-  const tokenTier = tier as ParsedTier
+  if (evaluated.status !== 'success') {
+    return { status: 'dynamic' }
+  }
+  if (evaluated.billingUnit === 'request') {
+    return { status: 'request' }
+  }
 
   const groupRatio = getDisplayGroupRatio(model, selectedGroup)
-  const input = Number(tokenTier.input_unit_cost) * groupRatio
-  const output = Number(tokenTier.output_unit_cost) * groupRatio
-  const expression = model.billing_expr || ''
-  const includesCacheRead = /\bcr\s*\*/.test(expression)
-  const cache = includesCacheRead
-    ? Number(tokenTier.cache_read_unit_cost) * groupRatio
-    : input
-
-  if (![input, output, cache].every((value) => Number.isFinite(value))) {
-    return null
+  const costPerSampleUsd = (evaluated.cost / 1_000_000) * groupRatio
+  if (!Number.isFinite(costPerSampleUsd) || costPerSampleUsd < 0) {
+    return { status: 'dynamic' }
   }
-  if ([input, output, cache].some((value) => value < 0)) return null
 
-  return { input, output, cache }
+  return { status: 'ok', costPerSampleUsd }
 }
 
-function getModelTokenPrices(
+function getRatioTokenPrices(
   model: PricingModel,
   selectedGroup?: string
 ): TokenPricesPerMillion | null {
-  if (isDynamicPricingModel(model)) {
-    return getDynamicTokenPrices(model, selectedGroup)
-  }
-
   const prices = getTokenPricesPerMillion(model, selectedGroup)
   if (!prices) return null
 
@@ -239,6 +235,16 @@ function getModelTokenPrices(
   return { input, output, cache }
 }
 
+export function isSubscriptionEstimatableModel(
+  model: PricingModel,
+  now?: Date
+): boolean {
+  if (isDynamicPricingModel(model)) {
+    return evaluateDynamicSampleCostUsd(model, undefined, now).status === 'ok'
+  }
+  return isTokenBasedModel(model)
+}
+
 /**
  * Estimate total tokens for a transparent, fixed sample workload. The sample
  * keeps input/output/cache assumptions stable so cards can compare models
@@ -248,14 +254,11 @@ export function estimateSubscriptionTokens(
   plan: Partial<SubscriptionPlan>,
   model: PricingModel,
   quotaPerUnit: number,
-  selectedGroup?: string
+  selectedGroup?: string,
+  now?: Date
 ): SubscriptionTokenEstimate {
   if (Number(plan.total_amount || 0) <= 0) {
     return { tokens: null, costPerSampleUsd: null, reason: 'unlimited' }
-  }
-
-  if (model.quota_type === QUOTA_TYPE_VALUES.REQUEST) {
-    return { tokens: null, costPerSampleUsd: null, reason: 'request' }
   }
 
   const budgetUsd = getSubscriptionTotalBudgetUsd(plan, quotaPerUnit)
@@ -263,24 +266,41 @@ export function estimateSubscriptionTokens(
     return { tokens: null, costPerSampleUsd: null, reason: 'unavailable' }
   }
 
-  const prices = getModelTokenPrices(model, selectedGroup)
-  if (prices === null) {
-    return {
-      tokens: null,
-      costPerSampleUsd: null,
-      reason: isDynamicPricingModel(model) ? 'dynamic' : 'unavailable',
-    }
-  }
-
   const inputTokens = SUBSCRIPTION_ESTIMATE_INPUT_TOKENS
   const outputTokens = SUBSCRIPTION_ESTIMATE_OUTPUT_TOKENS
-  const cacheHitTokens = inputTokens * SUBSCRIPTION_ESTIMATE_CACHE_HIT_RATE
-  const regularInputTokens = inputTokens - cacheHitTokens
-  const costPerSampleUsd =
-    (regularInputTokens * prices.input +
-      cacheHitTokens * prices.cache +
-      outputTokens * prices.output) /
-    1_000_000
+  let costPerSampleUsd: number
+
+  if (isDynamicPricingModel(model)) {
+    const dynamicResult = evaluateDynamicSampleCostUsd(
+      model,
+      selectedGroup,
+      now
+    )
+    if (dynamicResult.status === 'request') {
+      return { tokens: null, costPerSampleUsd: null, reason: 'request' }
+    }
+    if (dynamicResult.status !== 'ok') {
+      return { tokens: null, costPerSampleUsd: null, reason: 'dynamic' }
+    }
+    costPerSampleUsd = dynamicResult.costPerSampleUsd
+  } else {
+    if (model.quota_type === QUOTA_TYPE_VALUES.REQUEST) {
+      return { tokens: null, costPerSampleUsd: null, reason: 'request' }
+    }
+
+    const prices = getRatioTokenPrices(model, selectedGroup)
+    if (prices === null) {
+      return { tokens: null, costPerSampleUsd: null, reason: 'unavailable' }
+    }
+
+    const cacheHitTokens = inputTokens * SUBSCRIPTION_ESTIMATE_CACHE_HIT_RATE
+    const regularInputTokens = inputTokens - cacheHitTokens
+    costPerSampleUsd =
+      (regularInputTokens * prices.input +
+        cacheHitTokens * prices.cache +
+        outputTokens * prices.output) /
+      1_000_000
+  }
 
   if (!Number.isFinite(costPerSampleUsd) || costPerSampleUsd < 0) {
     return { tokens: null, costPerSampleUsd: null, reason: 'unavailable' }
@@ -338,7 +358,7 @@ export function resolveSubscriptionDisplayModels(
   const names = configuredNames.length
     ? configuredNames
     : models
-        .filter((model) => isTokenBasedModel(model))
+        .filter((model) => isSubscriptionEstimatableModel(model))
         .slice(0, MAX_SUBSCRIPTION_DISPLAY_MODELS)
         .map((model) => model.model_name)
 

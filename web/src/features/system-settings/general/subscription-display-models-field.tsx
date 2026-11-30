@@ -30,12 +30,12 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getPricing } from '@/features/pricing/api'
-import { isTokenBasedModel } from '@/features/pricing/lib/model-helpers'
 import {
   MAX_SUBSCRIPTION_DISPLAY_MODELS,
   SUBSCRIPTION_ESTIMATE_CACHE_HIT_RATE,
   SUBSCRIPTION_ESTIMATE_INPUT_TOKENS,
   SUBSCRIPTION_ESTIMATE_OUTPUT_TOKENS,
+  isSubscriptionEstimatableModel,
   parseSubscriptionDisplayModels,
   serializeSubscriptionDisplayModels,
 } from '@/features/pricing/lib/subscription-estimate'
@@ -77,7 +77,8 @@ export function SubscriptionDisplayModelsField(
   const tokenModels = useMemo(
     () =>
       (pricingQuery.data?.data ?? []).filter(
-        (model) => isTokenBasedModel(model) && model.model_name.trim()
+        (model) =>
+          isSubscriptionEstimatableModel(model) && model.model_name.trim()
       ),
     [pricingQuery.data]
   )

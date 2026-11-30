@@ -155,7 +155,10 @@ describe('pricing page top', () => {
     assert.match(markup, /aria-label="Search models"/)
     assert.doesNotMatch(markup, /data-subscription-plan-showcase/)
     assert.match(markup, /data-account-recharge-link="true"/)
-    assert.match(markup, /href="https:\/\/dpccgaming\.xyz\/payment"/)
+    assert.match(
+      markup,
+      /href="https:\/\/api\.dpccgaming\.xyz\/guardian\/services"/
+    )
   })
 
   test('shows every configured plan above the model search field', async () => {
@@ -183,7 +186,11 @@ describe('pricing page top', () => {
     assert.match(markup, />Subscribe Now</)
     assert.doesNotMatch(markup, /cache hits per sample/)
     assert.match(markup, /data-subscription-plan-carousel="true"/)
-    assert.match(markup, /basis-\[88%\].*sm:basis-1\/2.*xl:basis-1\/3/)
+    assert.match(markup, /data-subscription-plan-card="unified"/)
+    assert.match(
+      markup,
+      /basis-\[68%\].*sm:basis-1\/2.*md:basis-1\/3.*xl:basis-1\/4/
+    )
     assert.match(markup, /aria-label="Previous slide"/)
     assert.match(markup, /aria-label="Next slide"/)
   })
@@ -206,5 +213,24 @@ describe('pricing page top', () => {
     assert.match(markup, /data-subscription-reset-count="1"/)
     assert.match(markup, /data-subscription-estimate-model="estimate-model"/)
     assert.match(markup, /data-subscription-token-estimates="true"/)
+  })
+
+  test('renders estimated token count for expression-billed models', async () => {
+    const exprModel: PricingModel = {
+      ...estimateModel,
+      model_name: 'expr-model',
+      billing_mode: 'tiered_expr',
+      billing_expr:
+        '(param("service_tier") == "priority" ? 2 : 1) * tier("standard", p * 3 + cr * 0.3 + c * 15)',
+    }
+    const markup = await renderPricingPageTop(plans, false, {
+      models: [exprModel],
+      quotaPerUnit: 500_000,
+      subscriptionDisplayModels: '["expr-model"]',
+    })
+
+    assert.match(markup, /data-subscription-estimate-model="expr-model"/)
+    assert.doesNotMatch(markup, /Not available/)
+    assert.match(markup, /tokens/)
   })
 })

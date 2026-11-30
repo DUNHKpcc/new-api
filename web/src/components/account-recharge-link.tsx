@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/button'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
-const ACCOUNT_RECHARGE_URL = 'https://dpccgaming.xyz/payment'
+const ACCOUNT_RECHARGE_URL = 'https://api.dpccgaming.xyz/guardian/services'
 
 type AccountRechargeLinkProps = {
   className?: string

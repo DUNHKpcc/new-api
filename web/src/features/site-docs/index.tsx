@@ -46,14 +46,7 @@ export function SiteDocs(props: { article?: string }) {
 
   return (
     <PublicLayout showMainContainer={false}>
-      <div className='container mx-auto px-4 pt-36 pb-4 lg:h-svh lg:overflow-hidden'>
-        <div className='bg-background fixed inset-x-0 top-16 z-20 border-b'>
-          <div className='container px-4'>
-            <h1 className='mx-auto flex h-16 max-w-[1440px] items-center text-3xl font-semibold'>
-              {t('Docs')}
-            </h1>
-          </div>
-        </div>
+      <div className='container mx-auto px-4 pt-20 pb-4 lg:h-svh lg:overflow-hidden'>
         {catalog.isPending && <LoadingState />}
         {catalog.isError && (
           <ErrorState onRetry={() => void catalog.refetch()} />

@@ -49,7 +49,10 @@ describe('account recharge link', () => {
   test('opens the official payment page with Codex and Claude icons', async () => {
     const markup = await renderAccountRechargeLink()
 
-    assert.match(markup, /href="https:\/\/dpccgaming\.xyz\/payment"/)
+    assert.match(
+      markup,
+      /href="https:\/\/api\.dpccgaming\.xyz\/guardian\/services"/
+    )
     assert.match(markup, /target="_blank"/)
     assert.match(markup, /rel="noopener noreferrer"/)
     assert.match(markup, /data-account-recharge-icon="codex"/)
