@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -451,6 +452,87 @@ func getUserGroupByIdTx(tx *gorm.DB, userId int) (string, error) {
 	return group, nil
 }
 
+// activeSubscriptionUpgradeGroupTx returns the group granted by the user's other active
+// upgraded subscriptions, or "" when none is active. The current group wins when one of
+// them grants it; otherwise the subscription that ends last decides.
+func activeSubscriptionUpgradeGroupTx(tx *gorm.DB, userId int, excludeId int, now int64, currentGroup string) (string, error) {
+	var subs []UserSubscription
+	if err := tx.Where("user_id = ? AND status = ? AND end_time > ? AND id <> ? AND upgrade_group <> ''",
+		userId, "active", now, excludeId).
+		Order("end_time desc, id desc").
+		Find(&subs).Error; err != nil {
+		return "", err
+	}
+	if len(subs) == 0 {
+		return "", nil
+	}
+	for _, s := range subs {
+		if strings.TrimSpace(s.UpgradeGroup) == currentGroup {
+			return currentGroup, nil
+		}
+	}
+	return strings.TrimSpace(subs[0].UpgradeGroup), nil
+}
+
+// resolveOriginalUserGroupTx recovers the pre-upgrade baseline group for a user
+// currently in upgradedGroup by walking backwards through the subscription chain.
+// For the initial hop, it picks the most recent subscription that recorded a
+// non-empty, differing prev_user_group so renewals/stacked plans with an empty
+// prev_user_group recover the current chain's baseline without pulling in older
+// pre-manual-change history. For chained multi-tier upgrades (e.g. basic -> pro
+// -> enterprise), further hops only follow an earlier tier that overlapped the
+// higher tier's start time.
+func resolveOriginalUserGroupTx(tx *gorm.DB, userId int, upgradedGroup string) (string, error) {
+	current := strings.TrimSpace(upgradedGroup)
+	if tx == nil || userId <= 0 || current == "" {
+		return "", nil
+	}
+
+	visited := map[string]struct{}{current: {}}
+	resolved := ""
+	var chainStartTime int64
+
+	for {
+		if resolved != "" && chainStartTime > 0 {
+			var overlapCount int64
+			if err := tx.Model(&UserSubscription{}).
+				Where("user_id = ? AND upgrade_group = ? AND start_time <= ? AND (end_time = 0 OR end_time >= ?)",
+					userId, current, chainStartTime, chainStartTime).
+				Count(&overlapCount).Error; err != nil {
+				return "", err
+			}
+			if overlapCount == 0 {
+				return resolved, nil
+			}
+		}
+
+		var origin UserSubscription
+		q := tx.Where("user_id = ? AND upgrade_group = ? AND prev_user_group <> '' AND prev_user_group <> ?",
+			userId, current, current)
+		if resolved != "" && chainStartTime > 0 {
+			q = q.Where("start_time <= ?", chainStartTime)
+		}
+		q = q.Order("start_time desc, id desc").Limit(1).Find(&origin)
+		if q.Error != nil {
+			return "", q.Error
+		}
+		if q.RowsAffected == 0 {
+			return resolved, nil
+		}
+		prev := strings.TrimSpace(origin.PrevUserGroup)
+		if prev == "" {
+			return resolved, nil
+		}
+		if _, seen := visited[prev]; seen {
+			return "", nil
+		}
+		visited[prev] = struct{}{}
+		resolved = prev
+		current = prev
+		chainStartTime = origin.StartTime
+	}
+}
+
 func downgradeUserGroupForSubscriptionTx(tx *gorm.DB, sub *UserSubscription, now int64) (string, error) {
 	if tx == nil || sub == nil {
 		return "", errors.New("invalid downgrade args")
@@ -465,25 +547,37 @@ func downgradeUserGroupForSubscriptionTx(tx *gorm.DB, sub *UserSubscription, now
 	if err != nil {
 		return "", err
 	}
-	// If another active upgraded subscription exists, keep the current group.
-	var activeSub UserSubscription
-	activeQuery := tx.Where("user_id = ? AND status = ? AND end_time > ? AND id <> ? AND upgrade_group <> ''",
-		sub.UserId, "active", now, sub.Id).
-		Order("end_time desc, id desc").
-		Limit(1).
-		Find(&activeSub)
-	if activeQuery.Error == nil && activeQuery.RowsAffected > 0 {
-		return "", nil
+	currentGroup = strings.TrimSpace(currentGroup)
+
+	// If another active upgraded subscription exists, the user keeps that subscription's group.
+	remainingGroup, err := activeSubscriptionUpgradeGroupTx(tx, sub.UserId, sub.Id, now, currentGroup)
+	if err != nil {
+		return "", err
 	}
+	if remainingGroup != "" {
+		// Only replace a group this subscription granted; leave manually assigned groups alone.
+		if remainingGroup == currentGroup || currentGroup != upgradeGroup {
+			return "", nil
+		}
+		if err := tx.Model(&User{}).Where("id = ?", sub.UserId).
+			Update("group", remainingGroup).Error; err != nil {
+			return "", err
+		}
+		return remainingGroup, nil
+	}
+
 	// Determine the downgrade target: an explicit downgrade group takes precedence,
-	// otherwise revert to the group held before purchase (legacy behavior).
+	// otherwise revert to the pre-upgrade baseline recovered from the subscription chain.
 	target := downgradeGroup
 	if target == "" {
 		// Legacy behavior: only revert when the subscription actually elevated the user.
 		if currentGroup != upgradeGroup {
 			return "", nil
 		}
-		target = strings.TrimSpace(sub.PrevUserGroup)
+		target, err = resolveOriginalUserGroupTx(tx, sub.UserId, upgradeGroup)
+		if err != nil {
+			return "", err
+		}
 	}
 	if target == "" || target == currentGroup {
 		return "", nil
@@ -542,12 +636,22 @@ func createUserSubscriptionFromPlanTx(tx *gorm.DB, userId int, plan *Subscriptio
 		if err != nil {
 			return nil, err
 		}
+		currentGroup = strings.TrimSpace(currentGroup)
 		if currentGroup != upgradeGroup {
 			prevGroup = currentGroup
 			if err := tx.Model(&User{}).Where("id = ?", userId).
 				Update("group", upgradeGroup).Error; err != nil {
 				return nil, err
 			}
+		} else {
+			// User is already in upgradeGroup (renewal or stacking another plan that
+			// grants the same group). Inherit the original baseline from the existing
+			// subscription chain so expiry can always revert accurately.
+			inherited, err := resolveOriginalUserGroupTx(tx, userId, upgradeGroup)
+			if err != nil {
+				return nil, err
+			}
+			prevGroup = inherited
 		}
 	}
 	allowWalletOverflow := true
@@ -1262,7 +1366,17 @@ func ExpireDueSubscriptions(limit int) (int, error) {
 	}
 	for userId := range userIds {
 		cacheGroup := ""
+		userExpiredCount := 0
 		err := DB.Transaction(func(tx *gorm.DB) error {
+			var dueSubs []UserSubscription
+			if err := tx.Where("user_id = ? AND status = ? AND end_time > 0 AND end_time <= ?", userId, "active", now).
+				Order("end_time asc, id asc").
+				Find(&dueSubs).Error; err != nil {
+				return err
+			}
+			if len(dueSubs) == 0 {
+				return nil
+			}
 			res := tx.Model(&UserSubscription{}).
 				Where("user_id = ? AND status = ? AND end_time > 0 AND end_time <= ?", userId, "active", now).
 				Updates(map[string]any{
@@ -1272,48 +1386,65 @@ func ExpireDueSubscriptions(limit int) (int, error) {
 			if res.Error != nil {
 				return res.Error
 			}
-			expiredCount += int(res.RowsAffected)
+			userExpiredCount = int(res.RowsAffected)
 
-			// If there's an active upgraded subscription, keep current group.
-			var activeSub UserSubscription
-			activeQuery := tx.Where("user_id = ? AND status = ? AND end_time > ? AND upgrade_group <> ''",
-				userId, "active", now).
-				Order("end_time desc, id desc").
-				Limit(1).
-				Find(&activeSub)
-			if activeQuery.Error == nil && activeQuery.RowsAffected > 0 {
-				return nil
-			}
-
-			// Find the most recently expired subscription that defines a group transition
-			// (an explicit downgrade target or an upgrade snapshot to revert).
-			var lastExpired UserSubscription
-			expiredQuery := tx.Where("user_id = ? AND status = ? AND (downgrade_group <> '' OR upgrade_group <> '')",
-				userId, "expired").
-				Order("end_time desc, id desc").
-				Limit(1).
-				Find(&lastExpired)
-			if expiredQuery.Error != nil || expiredQuery.RowsAffected == 0 {
-				return nil
-			}
 			currentGroup, err := getUserGroupByIdTx(tx, userId)
 			if err != nil {
 				return err
 			}
-			// An explicit downgrade group takes precedence; otherwise revert to the
-			// group held before purchase (legacy behavior, only when the subscription
-			// actually elevated the user).
-			target := strings.TrimSpace(lastExpired.DowngradeGroup)
+			currentGroup = strings.TrimSpace(currentGroup)
+
+			// If another active upgraded subscription remains, the user keeps that subscription's group.
+			remainingGroup, err := activeSubscriptionUpgradeGroupTx(tx, userId, 0, now, currentGroup)
+			if err != nil {
+				return err
+			}
+			if remainingGroup != "" {
+				if remainingGroup == currentGroup {
+					return nil
+				}
+				// Only replace a group that a subscription expiring now granted; leave manually assigned groups alone.
+				if !slices.ContainsFunc(dueSubs, func(s UserSubscription) bool {
+					return strings.TrimSpace(s.UpgradeGroup) == currentGroup
+				}) {
+					return nil
+				}
+				if err := tx.Model(&User{}).Where("id = ?", userId).
+					Update("group", remainingGroup).Error; err != nil {
+					return err
+				}
+				cacheGroup = remainingGroup
+				return nil
+			}
+
+			// No active upgraded subscription remains. Explicit downgrade_group takes precedence
+			// (latest by end_time desc, id desc across the expiring subscriptions).
+			target := ""
+			var targetEndTime int64
+			targetId := 0
+			for _, sub := range dueSubs {
+				dg := strings.TrimSpace(sub.DowngradeGroup)
+				if dg == "" {
+					continue
+				}
+				if target == "" || sub.EndTime > targetEndTime || (sub.EndTime == targetEndTime && sub.Id > targetId) {
+					target = dg
+					targetEndTime = sub.EndTime
+					targetId = sub.Id
+				}
+			}
 			if target == "" {
-				upgradeGroup := strings.TrimSpace(lastExpired.UpgradeGroup)
-				prevGroup := strings.TrimSpace(lastExpired.PrevUserGroup)
-				if upgradeGroup == "" || prevGroup == "" {
+				// Only revert when the user's current group was actually granted by a
+				// subscription expiring now, so manually assigned groups are never touched.
+				if currentGroup == "" || !slices.ContainsFunc(dueSubs, func(s UserSubscription) bool {
+					return strings.TrimSpace(s.UpgradeGroup) == currentGroup
+				}) {
 					return nil
 				}
-				if currentGroup != upgradeGroup {
-					return nil
+				target, err = resolveOriginalUserGroupTx(tx, userId, currentGroup)
+				if err != nil {
+					return err
 				}
-				target = prevGroup
 			}
 			if target == "" || target == currentGroup {
 				return nil
@@ -1328,6 +1459,7 @@ func ExpireDueSubscriptions(limit int) (int, error) {
 		if err != nil {
 			return expiredCount, err
 		}
+		expiredCount += userExpiredCount
 		if cacheGroup != "" {
 			refreshSubscriptionUserGroupCache(userId, "subscription expiration")
 		}
