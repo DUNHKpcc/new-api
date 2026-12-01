@@ -112,9 +112,12 @@ it('distinguishes unrecorded purchasers from confirmed zero issues', async () =>
     'font-semibold',
     'text-[var(--g-accent)]'
   )
-  expect(screen.getByRole('link', { name: /^Claude-Guardian$/ })).toHaveClass(
-    'bg-[var(--g-button)]',
-    'text-[var(--g-button-ink)]'
+  const brandLink = screen.getByRole('link', { name: /^Claude-Guardian$/ })
+  expect(brandLink).toHaveClass('text-[var(--g-ink)]')
+  expect(brandLink).not.toHaveClass('bg-[var(--g-button)]')
+  expect(brandLink.querySelector('img')).toHaveAttribute(
+    'src',
+    '/pcc-agent-logo.png'
   )
   expect(screen.getByText('No account statuses recorded yet')).toBeVisible()
   expect(screen.getAllByText('—')).toHaveLength(3)

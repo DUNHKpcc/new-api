@@ -1,0 +1,123 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ReactElement } from 'react'
+import { afterEach, expect, it } from 'vitest'
+
+import { ThemeProvider } from '@/context/theme-provider'
+
+import { GuardianShell } from '../components/guardian-shell'
+
+const clients: QueryClient[] = []
+
+afterEach(() => {
+  cleanup()
+  clients.forEach((client) => client.clear())
+  clients.length = 0
+})
+
+function renderGuardianHeader() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  clients.push(client)
+
+  const root = createRootRoute()
+  const guardianRoute = createRoute({
+    getParentRoute: () => root,
+    path: '/guardian',
+    component: function ConnectTestRoute(): ReactElement {
+      return (
+        <GuardianShell>
+          <p>Guardian content</p>
+        </GuardianShell>
+      )
+    },
+  })
+  const servicesRoute = createRoute({
+    getParentRoute: () => root,
+    path: '/guardian/services',
+    component: () => <div />,
+  })
+  const supportRoute = createRoute({
+    getParentRoute: () => root,
+    path: '/support',
+    component: () => <div />,
+  })
+
+  const router = createRouter({
+    routeTree: root.addChildren([guardianRoute, servicesRoute, supportRoute]),
+    history: createMemoryHistory({ initialEntries: ['/guardian'] }),
+  })
+
+  render(
+    <QueryClientProvider client={client}>
+      <ThemeProvider>
+        <RouterProvider router={router} />
+      </ThemeProvider>
+    </QueryClientProvider>
+  )
+}
+
+it('opens the Connect to us dialog from the header with the environment-setup QR and both QQ groups', async () => {
+  renderGuardianHeader()
+
+  expect(document.querySelector('#connect')).toBeNull()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+  const trigger = await screen.findByRole('button', { name: 'Connect to us' })
+  await userEvent.click(trigger)
+
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText('Connect to us')).toBeVisible()
+  expect(within(dialog).getByText('Claude & AI Community Group')).toBeVisible()
+  expect(
+    within(dialog).getByRole('img', {
+      name: 'Environment setup group QR code',
+    })
+  ).toBeVisible()
+  expect(
+    within(dialog).getByText('Environment Setup Exclusive Group')
+  ).toBeVisible()
+
+  const groupList = within(dialog).getByRole('list', {
+    name: 'QQ group numbers',
+  })
+  const items = within(groupList).getAllByRole('listitem')
+  expect(items).toHaveLength(2)
+  expect(within(items[0]).getByText('Group 2')).toBeVisible()
+  expect(within(items[0]).getByText('1048450370')).toBeVisible()
+  expect(within(items[0]).getByText('Recommended')).toBeVisible()
+  expect(within(items[1]).getByText('Group 1')).toBeVisible()
+  expect(within(items[1]).getByText('1124987353')).toBeVisible()
+  expect(within(items[1]).getByText('Full')).toBeVisible()
+
+  expect(
+    within(dialog).getByRole('link', { name: 'More support channels' })
+  ).toHaveAttribute('href', '/support')
+})

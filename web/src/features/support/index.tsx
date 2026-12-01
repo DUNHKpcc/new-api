@@ -50,9 +50,7 @@ export function Support() {
       id: 'qq',
       platform: 'QQ',
       title: t('QQ Support Group'),
-      description: t(
-        'Scan with QQ to join the official group for product support and after-sales service.'
-      ),
+      description: t('Purchasing API services? Join this group with QQ.'),
       qrAlt: t('QQ support group QR code'),
       icon: qqIcon,
       qrCode: qqSupportQr,

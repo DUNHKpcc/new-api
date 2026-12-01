@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ArrowUpRight, Menu } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ThemeSwitch } from '@/components/theme-switch'
@@ -30,6 +30,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { PccAgentLogo } from '@/features/desktop-authorization/pcc-agent-logo'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -38,6 +39,7 @@ import { GUARDIAN_LINKS } from '../constants'
 import '@/styles/guardian.css'
 
 import { getGuardianReseller } from '../reseller-api'
+import { GuardianConnectDialog } from './connect-dialog'
 import { PixelField } from './pixel-field'
 
 function useSectionLinks(resellerCode?: string) {
@@ -59,6 +61,7 @@ function useSectionLinks(resellerCode?: string) {
 
 function GuardianHeader(props: { resellerCode?: string }) {
   const { t } = useTranslation()
+  const [connectOpen, setConnectOpen] = useState(false)
   const user = useAuthStore((state) => state.auth.user)
   const reseller = useQuery({
     queryKey: ['guardian', 'reseller', 'self'],
@@ -72,9 +75,10 @@ function GuardianHeader(props: { resellerCode?: string }) {
       <div className='mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 sm:px-6 2xl:max-w-7xl'>
         <Link
           to='/guardian'
-          className='flex shrink-0 items-center gap-2.5 rounded-lg bg-[var(--g-button)] px-3 py-1.5 text-[var(--g-button-ink)] outline-none focus-visible:ring-3 focus-visible:ring-[var(--g-accent)]/40'
+          className='group flex shrink-0 items-center gap-2.5 rounded-lg py-1 pr-1.5 text-[var(--g-ink)] transition-opacity outline-none hover:opacity-85 focus-visible:ring-3 focus-visible:ring-[var(--g-accent)]/40'
         >
-          <span className='g-heading text-[1.0625rem] font-semibold!'>
+          <PccAgentLogo className='size-8 transition-transform duration-200 group-hover:scale-105 motion-reduce:transition-none dark:invert' />
+          <span className='g-heading text-[1.0625rem] font-semibold! tracking-tight'>
             Claude-Guardian
           </span>
         </Link>
@@ -95,6 +99,13 @@ function GuardianHeader(props: { resellerCode?: string }) {
               {section.label}
             </Link>
           ))}
+          <button
+            type='button'
+            onClick={() => setConnectOpen(true)}
+            className='rounded-md px-3 py-1.5 text-sm text-[var(--g-ink-soft)] transition-colors hover:text-[var(--g-ink)]'
+          >
+            {t('Connect to us')}
+          </button>
         </nav>
 
         <div className='ml-auto flex items-center gap-2'>
@@ -160,6 +171,9 @@ function GuardianHeader(props: { resellerCode?: string }) {
                   {section.label}
                 </DropdownMenuItem>
               ))}
+              <DropdownMenuItem onClick={() => setConnectOpen(true)}>
+                {t('Connect to us')}
+              </DropdownMenuItem>
               {reseller.data && (
                 <DropdownMenuItem render={<Link to='/guardian/reseller' />}>
                   {t('Reseller center')}
@@ -172,6 +186,7 @@ function GuardianHeader(props: { resellerCode?: string }) {
           </DropdownMenu>
         </div>
       </div>
+      <GuardianConnectDialog open={connectOpen} onOpenChange={setConnectOpen} />
     </header>
   )
 }
@@ -190,7 +205,10 @@ function GuardianFooter() {
       <div className='mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-[1.4fr_1fr] 2xl:max-w-7xl'>
         <div className='space-y-4'>
           <div className='flex items-center gap-2.5'>
-            <span className='g-heading text-lg'>Claude-Guardian</span>
+            <PccAgentLogo className='size-7 dark:invert' />
+            <span className='g-heading text-lg font-semibold! tracking-tight'>
+              Claude-Guardian
+            </span>
           </div>
           <p className='max-w-md text-sm leading-6 text-[var(--g-ink-soft)]'>
             {t(

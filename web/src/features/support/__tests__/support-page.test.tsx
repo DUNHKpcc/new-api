@@ -77,6 +77,7 @@ describe('customer support page', () => {
     )
     assert.match(markup, /data-support-channel="qq"/)
     assert.match(markup, /QQ support group QR code/)
+    assert.match(markup, /Purchasing API services\? Join this group with QQ\./)
     assert.match(markup, /data-support-channel="telegram"/)
     assert.match(markup, /Telegram group QR code/)
   })
