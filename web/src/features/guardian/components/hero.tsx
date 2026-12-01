@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, BookOpen, Star } from 'lucide-react'
 import { motion, useReducedMotion, useSpring } from 'motion/react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SiGithub } from 'react-icons/si'
 
@@ -263,6 +263,7 @@ function HeroStats() {
 
 export function GuardianHero() {
   const { t } = useTranslation()
+  const suiteDescriptionId = useId()
 
   return (
     <section className='mx-auto flex max-w-6xl flex-col px-4 sm:px-6 lg:min-h-[calc(100svh-4rem)] 2xl:max-w-7xl'>
@@ -307,12 +308,21 @@ export function GuardianHero() {
             </Button>
             <span className='group/setup relative inline-flex'>
               <ClaudeMascot />
+              <span
+                id={suiteDescriptionId}
+                className='g-mascot-message g-rule pointer-events-none absolute z-10 w-max rounded-full border bg-[var(--g-paper-raised)] px-3 py-0.5 text-center text-[0.6875rem] leading-[0.625rem] text-[var(--g-ink)] shadow-sm'
+              >
+                {t(
+                  'Find environment setup, custom-built Claude accounts, and other Claude services here.'
+                )}
+              </span>
               <Button
                 variant='outline'
                 className='g-pill h-11 gap-2 px-5 text-[0.9375rem]'
+                aria-describedby={suiteDescriptionId}
                 render={<Link to='/guardian/services' />}
               >
-                {t('Book a setup service')}
+                {t('Claude Suite')}
                 <ArrowRight aria-hidden='true' />
               </Button>
             </span>

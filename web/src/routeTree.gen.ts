@@ -37,6 +37,7 @@ import { Route as GuardianOrdersRouteImport } from './routes/guardian/orders'
 import { Route as GuardianReceiptRouteImport } from './routes/guardian/receipt'
 import { Route as GuardianResellerRouteImport } from './routes/guardian/reseller'
 import { Route as GuardianServicesRouteImport } from './routes/guardian/services'
+import { Route as GuardianTutorialRouteImport } from './routes/guardian/tutorial'
 import { Route as OauthProviderRouteImport } from './routes/oauth/$provider'
 import { Route as PricingIndexRouteImport } from './routes/pricing/index'
 import { Route as RankingsIndexRouteImport } from './routes/rankings/index'
@@ -227,6 +228,11 @@ const GuardianResellerRoute = GuardianResellerRouteImport.update({
 const GuardianServicesRoute = GuardianServicesRouteImport.update({
   id: '/guardian/services',
   path: '/guardian/services',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GuardianTutorialRoute = GuardianTutorialRouteImport.update({
+  id: '/guardian/tutorial',
+  path: '/guardian/tutorial',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OauthProviderRoute = OauthProviderRouteImport.update({
@@ -550,6 +556,7 @@ export interface FileRoutesByFullPath {
   '/guardian/receipt': typeof GuardianReceiptRoute
   '/guardian/reseller': typeof GuardianResellerRoute
   '/guardian/services': typeof GuardianServicesRoute
+  '/guardian/tutorial': typeof GuardianTutorialRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/about/': typeof AboutIndexRoute
   '/docs/': typeof DocsIndexRoute
@@ -628,6 +635,7 @@ export interface FileRoutesByTo {
   '/guardian/receipt': typeof GuardianReceiptRoute
   '/guardian/reseller': typeof GuardianResellerRoute
   '/guardian/services': typeof GuardianServicesRoute
+  '/guardian/tutorial': typeof GuardianTutorialRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/about': typeof AboutIndexRoute
   '/docs': typeof DocsIndexRoute
@@ -710,6 +718,7 @@ export interface FileRoutesById {
   '/guardian/receipt': typeof GuardianReceiptRoute
   '/guardian/reseller': typeof GuardianResellerRoute
   '/guardian/services': typeof GuardianServicesRoute
+  '/guardian/tutorial': typeof GuardianTutorialRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/about/': typeof AboutIndexRoute
   '/docs/': typeof DocsIndexRoute
@@ -791,6 +800,7 @@ export interface FileRouteTypes {
     | '/guardian/receipt'
     | '/guardian/reseller'
     | '/guardian/services'
+    | '/guardian/tutorial'
     | '/oauth/$provider'
     | '/about/'
     | '/docs/'
@@ -869,6 +879,7 @@ export interface FileRouteTypes {
     | '/guardian/receipt'
     | '/guardian/reseller'
     | '/guardian/services'
+    | '/guardian/tutorial'
     | '/oauth/$provider'
     | '/about'
     | '/docs'
@@ -950,6 +961,7 @@ export interface FileRouteTypes {
     | '/guardian/receipt'
     | '/guardian/reseller'
     | '/guardian/services'
+    | '/guardian/tutorial'
     | '/oauth/$provider'
     | '/about/'
     | '/docs/'
@@ -1023,6 +1035,7 @@ export interface RootRouteChildren {
   GuardianReceiptRoute: typeof GuardianReceiptRoute
   GuardianResellerRoute: typeof GuardianResellerRoute
   GuardianServicesRoute: typeof GuardianServicesRoute
+  GuardianTutorialRoute: typeof GuardianTutorialRoute
   OauthProviderRoute: typeof OauthProviderRoute
   AboutIndexRoute: typeof AboutIndexRoute
   DocsIndexRoute: typeof DocsIndexRoute
@@ -1230,6 +1243,13 @@ declare module '@tanstack/react-router' {
       path: '/guardian/services'
       fullPath: '/guardian/services'
       preLoaderRoute: typeof GuardianServicesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/guardian/tutorial': {
+      id: '/guardian/tutorial'
+      path: '/guardian/tutorial'
+      fullPath: '/guardian/tutorial'
+      preLoaderRoute: typeof GuardianTutorialRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/oauth/$provider': {
@@ -1768,6 +1788,7 @@ const rootRouteChildren: RootRouteChildren = {
   GuardianReceiptRoute: GuardianReceiptRoute,
   GuardianResellerRoute: GuardianResellerRoute,
   GuardianServicesRoute: GuardianServicesRoute,
+  GuardianTutorialRoute: GuardianTutorialRoute,
   OauthProviderRoute: OauthProviderRoute,
   AboutIndexRoute: AboutIndexRoute,
   DocsIndexRoute: DocsIndexRoute,

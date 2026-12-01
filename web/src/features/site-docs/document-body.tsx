@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { RichContent } from '@/components/rich-content'
+import type { MarkdownLinkResolver } from '@/components/ui/markdown'
 import { cn } from '@/lib/utils'
 
 import type { SiteDocument } from './api'
@@ -11,7 +12,13 @@ const DocumentMarkdown = memo(RichContent)
 
 type Heading = { id: string; text: string; level: number }
 
-export function DocumentBody(props: { document: SiteDocument }) {
+export type ReaderDocument = Pick<SiteDocument, 'slug' | 'title' | 'content'>
+
+export function DocumentBody(props: {
+  document: ReaderDocument
+  resolveLink?: MarkdownLinkResolver
+  imageBaseUrl?: string
+}) {
   const { t } = useTranslation()
   const bodyRef = useRef<HTMLDivElement>(null)
   const [headings, setHeadings] = useState<Heading[]>([])
@@ -28,7 +35,12 @@ export function DocumentBody(props: { document: SiteDocument }) {
       }
     })
     setHeadings(items)
-  }, [props.document.slug, props.document.content])
+  }, [
+    props.document.slug,
+    props.document.content,
+    props.imageBaseUrl,
+    props.resolveLink,
+  ])
 
   const content = props.document.content ?? ''
   const startsWithTitle = content.startsWith(`# ${props.document.title}\n`)
@@ -41,7 +53,12 @@ export function DocumentBody(props: { document: SiteDocument }) {
           </h2>
         )}
         <div ref={bodyRef}>
-          <DocumentMarkdown lazyImages content={content} />
+          <DocumentMarkdown
+            lazyImages
+            content={content}
+            resolveLink={props.resolveLink}
+            imageBaseUrl={props.imageBaseUrl}
+          />
         </div>
       </article>
       <aside className='hidden min-w-0 border-l pl-4 lg:col-start-3 lg:row-start-1 lg:block lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain'>

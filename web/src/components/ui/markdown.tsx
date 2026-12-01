@@ -25,10 +25,16 @@ import { useMemo } from 'react'
 
 import { cn } from '@/lib/utils'
 
+export type MarkdownLinkResolver = (
+  href: string
+) => { href: string; internal?: boolean } | undefined
+
 interface MarkdownProps {
   /** Resolve relative document links against their source, never the dashboard URL. */
   baseUrl?: string
   lazyImages?: boolean
+  resolveLink?: MarkdownLinkResolver
+  imageBaseUrl?: string
   breaks?: boolean
   children: string
   className?: string
@@ -723,8 +729,10 @@ markdownParser.use(...markdownExtensions)
 
 function addExternalLinkAttributes(
   html: string,
-  baseUrl?: string,
-  lazyImages?: boolean
+  options: Pick<
+    MarkdownProps,
+    'baseUrl' | 'lazyImages' | 'resolveLink' | 'imageBaseUrl'
+  >
 ): string {
   if (typeof window === 'undefined') {
     return html
@@ -734,9 +742,20 @@ function addExternalLinkAttributes(
   template.innerHTML = html
 
   template.content.querySelectorAll('a[href]').forEach((link) => {
-    if (baseUrl) {
+    if (options.resolveLink) {
+      const target = options.resolveLink(link.getAttribute('href') ?? '')
+      if (!target) {
+        link.removeAttribute('href')
+        return
+      }
+      link.setAttribute('href', target.href)
+      if (target.internal) {
+        link.removeAttribute('target')
+        return
+      }
+    } else if (options.baseUrl) {
       try {
-        const url = new URL(link.getAttribute('href') ?? '', baseUrl)
+        const url = new URL(link.getAttribute('href') ?? '', options.baseUrl)
         if (['http:', 'https:', 'mailto:'].includes(url.protocol)) {
           link.setAttribute('href', url.href)
         } else {
@@ -750,41 +769,63 @@ function addExternalLinkAttributes(
     link.setAttribute('rel', 'noopener noreferrer')
   })
 
-  if (lazyImages) {
+  if (options.lazyImages || options.imageBaseUrl) {
     template.content.querySelectorAll('img').forEach((img) => {
-      img.setAttribute('loading', 'lazy')
-      img.setAttribute('decoding', 'async')
+      if (options.imageBaseUrl) {
+        try {
+          const url = new URL(
+            img.getAttribute('src') ?? '',
+            options.imageBaseUrl
+          )
+          if (url.protocol === 'https:') {
+            img.setAttribute('src', url.href)
+            img.setAttribute('referrerpolicy', 'no-referrer')
+          } else {
+            img.removeAttribute('src')
+          }
+        } catch {
+          img.removeAttribute('src')
+        }
+      }
+      if (options.lazyImages) {
+        img.setAttribute('loading', 'lazy')
+        img.setAttribute('decoding', 'async')
+      }
     })
   }
 
   return template.innerHTML
 }
 
-function renderMarkdown(
-  markdown: string,
-  breaks = false,
-  baseUrl?: string,
-  lazyImages?: boolean
-): string {
-  const parsedHtml = markdownParser.parse(markdown, {
+function renderMarkdown(props: MarkdownProps): string {
+  const parsedHtml = markdownParser.parse(props.children, {
     ...markdownOptions,
-    breaks,
+    breaks: props.breaks ?? false,
   })
-  const html = DOMPurify.sanitize(parsedHtml, sanitizeOptions)
+  const html = DOMPurify.sanitize(
+    parsedHtml,
+    props.imageBaseUrl
+      ? { ...sanitizeOptions, FORBID_ATTR: ['style', 'srcset', 'ping'] }
+      : sanitizeOptions
+  )
 
-  return addExternalLinkAttributes(html, baseUrl, lazyImages)
+  return addExternalLinkAttributes(html, props)
 }
 
 export function Markdown(props: MarkdownProps) {
+  const { breaks, children, baseUrl, lazyImages, resolveLink, imageBaseUrl } =
+    props
   const html = useMemo(
     () =>
-      renderMarkdown(
-        props.children,
-        props.breaks,
-        props.baseUrl,
-        props.lazyImages
-      ),
-    [props.breaks, props.children, props.baseUrl, props.lazyImages]
+      renderMarkdown({
+        breaks,
+        children,
+        baseUrl,
+        lazyImages,
+        resolveLink,
+        imageBaseUrl,
+      }),
+    [breaks, children, baseUrl, lazyImages, resolveLink, imageBaseUrl]
   )
 
   return (

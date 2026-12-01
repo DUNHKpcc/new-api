@@ -58,7 +58,6 @@ export function PrinciplesSection() {
   ]
   const refusals = [
     t('KYC done on your behalf'),
-    t('Ready-made accounts'),
     t('Top-ups paid on your behalf'),
     t('Ready-made email accounts'),
   ]

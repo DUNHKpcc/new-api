@@ -55,6 +55,7 @@ function useSectionLinks(resellerCode?: string) {
       search: { category: 'mac_mini', reseller: resellerCode },
       label: t('Overseas Mac mini'),
     },
+    { to: '/guardian/tutorial', label: t('Claude tutorial') },
     { to: '/guardian', hash: 'faq', label: t('FAQ') },
   ] as const
 }

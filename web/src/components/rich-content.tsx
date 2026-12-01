@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { HtmlContent, type HtmlContentVariant } from '@/components/html-content'
-import { Markdown } from '@/components/ui/markdown'
+import { Markdown, type MarkdownLinkResolver } from '@/components/ui/markdown'
 
 type RichContentMode = 'markdown' | 'html'
 
@@ -25,6 +25,8 @@ interface RichContentProps {
   content: string
   mode?: RichContentMode
   lazyImages?: boolean
+  resolveLink?: MarkdownLinkResolver
+  imageBaseUrl?: string
   breaks?: boolean
   className?: string
   htmlVariant?: HtmlContentVariant
@@ -44,6 +46,8 @@ export function RichContent(props: RichContentProps) {
   return (
     <Markdown
       lazyImages={props.lazyImages}
+      resolveLink={props.resolveLink}
+      imageBaseUrl={props.imageBaseUrl}
       breaks={props.breaks}
       className={props.className}
     >
