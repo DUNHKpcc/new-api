@@ -2,6 +2,7 @@ package controller
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -11,7 +12,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const maxExternalRevenueAmountMinor int64 = 1_000_000_000_000_000
+const (
+	maxExternalRevenueAmountMinor int64 = 1_000_000_000_000_000
+	maxExternalRevenueImportItems       = 2000
+)
 
 var externalRevenueSources = map[string]struct{}{
 	"xianyu": {},
@@ -33,6 +37,10 @@ type externalRevenueMutationRequest struct {
 
 type externalRevenueVoidRequest struct {
 	Version int64 `json:"version"`
+}
+
+type externalRevenueImportRequest struct {
+	Items []externalRevenueMutationRequest `json:"items"`
 }
 
 func normalizeExternalRevenueRequest(req externalRevenueMutationRequest, adminId int, now int64) (*model.ExternalRevenueRecord, error) {
@@ -171,10 +179,52 @@ func CreateExternalRevenue(c *gin.Context) {
 		externalRevenueError(c, err)
 		return
 	}
-	recordManageAudit(c, "external_revenue.create", map[string]interface{}{
+	recordManageAudit(c, "external_revenue.create", map[string]any{
 		"id": record.Id, "source": record.Source, "currency": record.Currency, "amount_minor": record.AmountMinor,
 	})
 	common.ApiSuccess(c, record)
+}
+
+func normalizeExternalRevenueImportItems(items []externalRevenueMutationRequest, adminId int, now int64) ([]*model.ExternalRevenueRecord, error) {
+	if len(items) == 0 {
+		return nil, errors.New("import items cannot be empty")
+	}
+	if len(items) > maxExternalRevenueImportItems {
+		return nil, fmt.Errorf("at most %d records can be imported at once", maxExternalRevenueImportItems)
+	}
+	records := make([]*model.ExternalRevenueRecord, 0, len(items))
+	for i, item := range items {
+		record, err := normalizeExternalRevenueRequest(item, adminId, now)
+		if err != nil {
+			return nil, fmt.Errorf("row %d: %w", i+1, err)
+		}
+		records = append(records, record)
+	}
+	return records, nil
+}
+
+func ImportExternalRevenue(c *gin.Context) {
+	var req externalRevenueImportRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.ApiErrorMsg(c, "参数错误")
+		return
+	}
+	now := time.Now().Unix()
+	records, err := normalizeExternalRevenueImportItems(req.Items, c.GetInt("id"), now)
+	if err != nil {
+		common.ApiErrorMsg(c, err.Error())
+		return
+	}
+	result, err := model.ImportExternalRevenue(records)
+	if err != nil {
+		externalRevenueError(c, err)
+		return
+	}
+	recordManageAudit(c, "external_revenue.import", map[string]any{
+		"imported_count":          result.ImportedCount,
+		"skipped_duplicate_count": result.SkippedDuplicateCount,
+	})
+	common.ApiSuccess(c, result)
 }
 
 func UpdateExternalRevenue(c *gin.Context) {

@@ -85,6 +85,11 @@ type ExternalRevenueSummary struct {
 	Timezone  int                            `json:"timezone_offset"`
 }
 
+type ExternalRevenueImportResult struct {
+	ImportedCount         int64 `json:"imported_count"`
+	SkippedDuplicateCount int64 `json:"skipped_duplicate_count"`
+}
+
 func externalRevenueOrderExists(tx *gorm.DB, source string, orderNo *string, excludeId int64) (bool, error) {
 	if orderNo == nil {
 		return false, nil
@@ -109,6 +114,78 @@ func CreateExternalRevenue(record *ExternalRevenueRecord) error {
 		return ErrExternalRevenueDuplicate
 	}
 	return DB.Create(record).Error
+}
+
+func ImportExternalRevenue(records []*ExternalRevenueRecord) (*ExternalRevenueImportResult, error) {
+	result := &ExternalRevenueImportResult{}
+	if len(records) == 0 {
+		return result, nil
+	}
+
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		orderNosBySource := make(map[string][]string)
+		seenQueryOrder := make(map[string]struct{})
+		for _, record := range records {
+			if record.ExternalOrderNo == nil {
+				continue
+			}
+			key := record.Source + "\x00" + *record.ExternalOrderNo
+			if _, ok := seenQueryOrder[key]; ok {
+				continue
+			}
+			seenQueryOrder[key] = struct{}{}
+			orderNosBySource[record.Source] = append(orderNosBySource[record.Source], *record.ExternalOrderNo)
+		}
+
+		existingKeys := make(map[string]struct{})
+		const queryChunkSize = 200
+		for source, orderNos := range orderNosBySource {
+			for start := 0; start < len(orderNos); start += queryChunkSize {
+				end := min(start+queryChunkSize, len(orderNos))
+				var existing []*ExternalRevenueRecord
+				if err := tx.Select("external_order_no").
+					Where("source = ? AND external_order_no IN ?", source, orderNos[start:end]).
+					Find(&existing).Error; err != nil {
+					return err
+				}
+				for _, row := range existing {
+					if row.ExternalOrderNo != nil {
+						existingKeys[source+"\x00"+*row.ExternalOrderNo] = struct{}{}
+					}
+				}
+			}
+		}
+
+		seenInsertOrder := make(map[string]struct{})
+		toInsert := make([]*ExternalRevenueRecord, 0, len(records))
+		for _, record := range records {
+			if record.ExternalOrderNo != nil {
+				key := record.Source + "\x00" + *record.ExternalOrderNo
+				if _, exists := existingKeys[key]; exists {
+					result.SkippedDuplicateCount++
+					continue
+				}
+				if _, seen := seenInsertOrder[key]; seen {
+					result.SkippedDuplicateCount++
+					continue
+				}
+				seenInsertOrder[key] = struct{}{}
+			}
+			toInsert = append(toInsert, record)
+		}
+
+		if len(toInsert) > 0 {
+			if err := tx.CreateInBatches(toInsert, 100).Error; err != nil {
+				return err
+			}
+			result.ImportedCount = int64(len(toInsert))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func ListExternalRevenue(pageInfo *common.PageInfo, filter ExternalRevenueListFilter) ([]*ExternalRevenueRecord, int64, error) {

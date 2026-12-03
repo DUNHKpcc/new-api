@@ -21,18 +21,13 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import {
-  Ban,
-  ChevronLeft,
-  ChevronRight,
-  Pencil,
-  Plus,
-  Search,
-} from 'lucide-react'
+import type { ColumnDef, PaginationState } from '@tanstack/react-table'
+import { Ban, Pencil, Plus, Search, Upload } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { DataTablePagination, useDataTable } from '@/components/data-table'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -67,7 +62,11 @@ import { formatMinorCurrency, formatTimestampToDate } from '@/lib/format'
 
 import { getExternalRevenue, voidExternalRevenue } from '../api'
 import type { ExternalRevenueRecord } from '../types'
+import { AlipayImportDialog } from './alipay-import-dialog'
 import { ExternalRevenueDialog } from './external-revenue-dialog'
+
+const EMPTY_RECORDS: ExternalRevenueRecord[] = []
+const EMPTY_COLUMNS: ColumnDef<ExternalRevenueRecord, unknown>[] = []
 
 function sourceName(
   record: ExternalRevenueRecord,
@@ -85,35 +84,69 @@ function sourceName(
 export function ExternalRevenueList() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: 20,
+  })
   const [searchInput, setSearchInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [source, setSource] = useState('all')
   const [status, setStatus] = useState('active')
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [importDialogOpen, setImportDialogOpen] = useState(false)
   const [editingRecord, setEditingRecord] =
     useState<ExternalRevenueRecord | null>(null)
   const [voidingRecord, setVoidingRecord] =
     useState<ExternalRevenueRecord | null>(null)
   const [voiding, setVoiding] = useState(false)
   const query = useQuery({
-    queryKey: ['revenue', 'external-list', page, keyword, source, status],
+    queryKey: [
+      'revenue',
+      'external-list',
+      pagination.pageIndex,
+      pagination.pageSize,
+      keyword,
+      source,
+      status,
+    ],
     queryFn: () =>
       getExternalRevenue({
-        page,
-        pageSize: 20,
+        page: pagination.pageIndex + 1,
+        pageSize: pagination.pageSize,
         keyword,
         source: source === 'all' ? undefined : source,
         status: status === 'all' ? undefined : status,
       }),
     placeholderData: keepPreviousData,
   })
-  const records = query.data?.data?.items ?? []
+  const records = query.data?.data?.items ?? EMPTY_RECORDS
   const total = query.data?.data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / 20))
+  const { table } = useDataTable({
+    data: records,
+    columns: EMPTY_COLUMNS,
+    totalCount: total,
+    manualPagination: true,
+    pagination,
+    onPaginationChange: setPagination,
+    columnVisibilityStorageKey: false,
+    columnSizingStorageKey: false,
+  })
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['revenue'] })
+  }
+
+  const sourceLabels: Record<string, string> = {
+    all: t('All sources'),
+    xianyu: t('Xianyu'),
+    wechat: t('WeChat'),
+    alipay: t('Alipay'),
+    other: t('Other'),
+  }
+  const statusLabels: Record<string, string> = {
+    all: t('All statuses'),
+    active: t('Active'),
+    voided: t('Voided'),
   }
 
   const confirmVoid = async () => {
@@ -228,7 +261,7 @@ export function ExternalRevenueList() {
           className='relative flex-1'
           onSubmit={(event) => {
             event.preventDefault()
-            setPage(1)
+            setPagination((previous) => ({ ...previous, pageIndex: 0 }))
             setKeyword(searchInput.trim())
           }}
         >
@@ -245,12 +278,12 @@ export function ExternalRevenueList() {
             value={source}
             onValueChange={(value) => {
               if (!value) return
-              setPage(1)
+              setPagination((previous) => ({ ...previous, pageIndex: 0 }))
               setSource(value)
             }}
           >
             <SelectTrigger className='w-full sm:w-36' aria-label={t('Source')}>
-              <SelectValue />
+              <SelectValue>{sourceLabels[source] ?? source}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value='all'>{t('All sources')}</SelectItem>
@@ -264,12 +297,12 @@ export function ExternalRevenueList() {
             value={status}
             onValueChange={(value) => {
               if (!value) return
-              setPage(1)
+              setPagination((previous) => ({ ...previous, pageIndex: 0 }))
               setStatus(value)
             }}
           >
             <SelectTrigger className='w-full sm:w-32' aria-label={t('Status')}>
-              <SelectValue />
+              <SelectValue>{statusLabels[status] ?? status}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value='all'>{t('All statuses')}</SelectItem>
@@ -278,55 +311,39 @@ export function ExternalRevenueList() {
             </SelectContent>
           </Select>
         </div>
-        <Button
-          onClick={() => {
-            setEditingRecord(null)
-            setDialogOpen(true)
-          }}
-        >
-          <Plus />
-          {t('Add external revenue')}
-        </Button>
+        <div className='flex flex-wrap items-center gap-2'>
+          <Button variant='outline' onClick={() => setImportDialogOpen(true)}>
+            <Upload />
+            {t('Import Alipay bill')}
+          </Button>
+          <Button
+            onClick={() => {
+              setEditingRecord(null)
+              setDialogOpen(true)
+            }}
+          >
+            <Plus />
+            {t('Add external revenue')}
+          </Button>
+        </div>
       </div>
 
       <Card className='gap-0 py-0'>
         <CardContent className='px-0'>{tableContent}</CardContent>
       </Card>
 
-      <div className='flex items-center justify-between gap-3'>
-        <p className='text-muted-foreground text-xs'>
-          {t('{{count}} records', { count: total })}
-        </p>
-        <div className='flex items-center gap-2'>
-          <Button
-            size='icon-sm'
-            variant='outline'
-            disabled={page <= 1}
-            onClick={() => setPage((value) => value - 1)}
-            aria-label={t('Previous page')}
-          >
-            <ChevronLeft />
-          </Button>
-          <span className='text-muted-foreground min-w-16 text-center text-xs'>
-            {page} / {totalPages}
-          </span>
-          <Button
-            size='icon-sm'
-            variant='outline'
-            disabled={page >= totalPages}
-            onClick={() => setPage((value) => value + 1)}
-            aria-label={t('Next page')}
-          >
-            <ChevronRight />
-          </Button>
-        </div>
-      </div>
+      <DataTablePagination table={table} />
 
       <ExternalRevenueDialog
         open={dialogOpen}
         record={editingRecord}
         onOpenChange={setDialogOpen}
         onSaved={refresh}
+      />
+      <AlipayImportDialog
+        open={importDialogOpen}
+        onOpenChange={setImportDialogOpen}
+        onImported={refresh}
       />
       <AlertDialog
         open={Boolean(voidingRecord)}

@@ -25,6 +25,7 @@ import { CopyButton } from '@/components/copy-button'
 import {
   DataTablePagination,
   StaticDataTable,
+  TruncatedCell,
   useDataTable,
 } from '@/components/data-table'
 import { EmptyState } from '@/components/empty-state'
@@ -236,7 +237,7 @@ export function GuardianOrdersPanel() {
           />
         )}
         {orders.isSuccess && orders.data.items.length > 0 && (
-          <StaticDataTable tableClassName='min-w-[860px]'>
+          <StaticDataTable tableClassName='min-w-[960px]'>
             <TableHeader>
               <TableRow>
                 <TableHead>{t('Order number')}</TableHead>
@@ -290,43 +291,60 @@ export function GuardianOrdersPanel() {
                       · {order.contact}
                     </div>
                   </TableCell>
-                  <TableCell className='max-w-56 break-words whitespace-normal'>
-                    {order.service_title}
+                  <TableCell className='w-44 max-w-44'>
+                    <TruncatedCell tabIndex={0} className='max-w-40'>
+                      {order.service_title}
+                    </TruncatedCell>
                     {order.ip_option_name && (
-                      <span className='block text-xs text-[var(--g-accent)]'>
-                        {t('IP add-ons')} · {order.ip_option_name} ·{' '}
-                        {order.ip_billing_period && (
+                      <TruncatedCell
+                        className='max-w-40 text-xs text-[var(--g-accent)]'
+                        tooltipContent={
                           <>
-                            {labels.billingPeriod[order.ip_billing_period]}{' '}
-                            ·{' '}
+                            <div>
+                              {t('IP add-ons')} · {order.ip_option_name} ·{' '}
+                              {order.ip_billing_period
+                                ? `${labels.billingPeriod[order.ip_billing_period]} · `
+                                : ''}
+                              {formatCny(
+                                order.ip_option_price_cents ?? 0,
+                                locale
+                              )}
+                            </div>
+                            {order.ip_option_description ? (
+                              <div className='mt-1 whitespace-pre-wrap'>
+                                {order.ip_option_description}
+                              </div>
+                            ) : null}
                           </>
-                        )}
+                        }
+                      >
+                        {t('IP add-ons')} · {order.ip_option_name} ·{' '}
+                        {order.ip_billing_period
+                          ? `${labels.billingPeriod[order.ip_billing_period]} · `
+                          : ''}
                         {formatCny(order.ip_option_price_cents ?? 0, locale)}
-                        <span className='block whitespace-pre-wrap'>
-                          {order.ip_option_description}
-                        </span>
-                      </span>
+                      </TruncatedCell>
                     )}
                     {(order.claude_max_price_cents ?? 0) > 0 && (
-                      <span className='block text-xs text-[var(--g-accent)]'>
+                      <TruncatedCell className='max-w-40 text-xs text-[var(--g-accent)]'>
                         {t('Claude MAX subscription')} ·{' '}
                         {formatCny(order.claude_max_price_cents ?? 0, locale)}
-                      </span>
+                      </TruncatedCell>
                     )}
                     {(order.claude_pro_price_cents ?? 0) > 0 && (
-                      <span className='block text-xs text-[var(--g-accent)]'>
+                      <TruncatedCell className='max-w-40 text-xs text-[var(--g-accent)]'>
                         {t('Claude Pro subscription')} ·{' '}
                         {formatCny(order.claude_pro_price_cents ?? 0, locale)}
-                      </span>
+                      </TruncatedCell>
                     )}
                     {(order.claude_ultra_price_cents ?? 0) > 0 && (
-                      <span className='block text-xs text-[var(--g-accent)]'>
+                      <TruncatedCell className='max-w-40 text-xs text-[var(--g-accent)]'>
                         {t('Claude Ultra subscription')} ·{' '}
                         {formatCny(order.claude_ultra_price_cents ?? 0, locale)}
-                      </span>
+                      </TruncatedCell>
                     )}
                     {order.billing_period && (
-                      <span className='text-muted-foreground block text-xs'>
+                      <span className='text-muted-foreground block truncate text-xs'>
                         {labels.billingPeriod[order.billing_period]}
                       </span>
                     )}

@@ -67,6 +67,47 @@ func TestExternalRevenueOrderIdentityIsScopedBySource(t *testing.T) {
 	assert.NoError(t, CreateExternalRevenue(externalRevenueFixture(nil, 600, 1_725_148_803)))
 }
 
+func TestImportExternalRevenueSkipsDatabaseAndIntraBatchDuplicates(t *testing.T) {
+	setupExternalRevenueTestDB(t)
+	existingOrder := "47955092464242037741930"
+	dupOrder := "47953340775742090439217"
+	newOrder := "47949174836912952846453"
+
+	existing := externalRevenueFixture(&existingOrder, 16900, 1_725_148_800)
+	existing.Source = "alipay"
+	require.NoError(t, CreateExternalRevenue(existing))
+
+	otherSourceSameOrder := externalRevenueFixture(&existingOrder, 16900, 1_725_148_800)
+	otherSourceSameOrder.Source = "wechat"
+
+	first := externalRevenueFixture(&dupOrder, 8120, 1_725_148_801)
+	first.Source = "alipay"
+	dupInBatch := externalRevenueFixture(&dupOrder, 8120, 1_725_148_802)
+	dupInBatch.Source = "alipay"
+	fresh := externalRevenueFixture(&newOrder, 340000, 1_725_148_803)
+	fresh.Source = "alipay"
+	noOrder := externalRevenueFixture(nil, 500, 1_725_148_804)
+	noOrder.Source = "alipay"
+	dbDuplicate := externalRevenueFixture(&existingOrder, 16900, 1_725_148_805)
+	dbDuplicate.Source = "alipay"
+
+	result, err := ImportExternalRevenue([]*ExternalRevenueRecord{
+		dbDuplicate,
+		first,
+		dupInBatch,
+		fresh,
+		otherSourceSameOrder,
+		noOrder,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, int64(4), result.ImportedCount)
+	assert.Equal(t, int64(2), result.SkippedDuplicateCount)
+
+	var total int64
+	require.NoError(t, DB.Model(&ExternalRevenueRecord{}).Count(&total).Error)
+	assert.Equal(t, int64(5), total)
+}
+
 func TestExternalRevenueOptimisticUpdateRejectsStaleVersion(t *testing.T) {
 	setupExternalRevenueTestDB(t)
 	record := externalRevenueFixture(nil, 1200, 1_725_148_800)

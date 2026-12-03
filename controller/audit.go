@@ -74,6 +74,7 @@ var auditContentTemplates = map[string]string{
 	"subscription.user_plan_reset": "Reset active plan ${plan_id} subscriptions for user ${target_user_id}",
 
 	"external_revenue.create": "Created external revenue ${id} from ${source} (${amount_minor} ${currency} minor units)",
+	"external_revenue.import": "Imported ${imported_count} external revenue records (${skipped_duplicate_count} duplicates skipped)",
 	"external_revenue.update": "Updated external revenue ${id} from ${source} (${amount_minor} ${currency} minor units)",
 	"external_revenue.void":   "Voided external revenue ${id}",
 }

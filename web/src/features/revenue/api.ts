@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { api } from '@/lib/api'
 
 import type {
+  ExternalRevenueImportResponse,
   ExternalRevenueMutation,
   ExternalRevenuePageResponse,
   ExternalRevenueRecordResponse,
@@ -75,6 +76,15 @@ export async function createExternalRevenue(
 ): Promise<ExternalRevenueRecordResponse> {
   const response = await api.post('/api/admin/external-revenue', payload)
   return requireSuccess(response.data as ExternalRevenueRecordResponse)
+}
+
+export async function importExternalRevenue(
+  items: ExternalRevenueMutation[]
+): Promise<ExternalRevenueImportResponse> {
+  const response = await api.post('/api/admin/external-revenue/import', {
+    items,
+  })
+  return requireSuccess(response.data as ExternalRevenueImportResponse)
 }
 
 export async function updateExternalRevenue(

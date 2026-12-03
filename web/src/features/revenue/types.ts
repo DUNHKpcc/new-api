@@ -144,6 +144,10 @@ export interface ExternalRevenuePage {
 
 export type ExternalRevenuePageResponse = ApiResponse<ExternalRevenuePage>
 export type ExternalRevenueRecordResponse = ApiResponse<ExternalRevenueRecord>
+export type ExternalRevenueImportResponse = ApiResponse<{
+  imported_count: number
+  skipped_duplicate_count: number
+}>
 export type ExternalRevenueSummaryResponse = ApiResponse<ExternalRevenueSummary>
 export type PlatformRevenueSummaryResponse = ApiResponse<PlatformRevenueSummary>
 

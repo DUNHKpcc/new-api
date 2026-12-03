@@ -231,6 +231,7 @@ func SetApiRouter(router *gin.Engine) {
 			externalRevenueRoute.GET("", controller.ListExternalRevenue)
 			externalRevenueRoute.GET("/summary", controller.GetExternalRevenueSummary)
 			externalRevenueRoute.POST("", middleware.CriticalRateLimit(), controller.CreateExternalRevenue)
+			externalRevenueRoute.POST("/import", middleware.CriticalRateLimit(), controller.ImportExternalRevenue)
 			externalRevenueRoute.PUT("/:id", middleware.CriticalRateLimit(), controller.UpdateExternalRevenue)
 			externalRevenueRoute.POST("/:id/void", middleware.CriticalRateLimit(), controller.VoidExternalRevenue)
 		}

@@ -129,6 +129,12 @@ export function ExternalRevenueDialog(props: ExternalRevenueDialogProps) {
     },
   })
   const source = form.watch('source')
+  const sourceLabels: Record<RevenueSource, string> = {
+    xianyu: t('Xianyu'),
+    wechat: t('WeChat'),
+    alipay: t('Alipay'),
+    other: t('Other'),
+  }
 
   useEffect(() => {
     if (!props.open) return
@@ -218,7 +224,9 @@ export function ExternalRevenueDialog(props: ExternalRevenueDialogProps) {
                   >
                     <FormControl>
                       <SelectTrigger className='w-full'>
-                        <SelectValue />
+                        <SelectValue>
+                          {sourceLabels[field.value] ?? field.value}
+                        </SelectValue>
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
