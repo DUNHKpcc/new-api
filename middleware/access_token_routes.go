@@ -400,6 +400,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/admin/external-revenue":                              accessTokenScopeRule("billing:read"),
 	"GET /api/admin/external-revenue/summary":                      accessTokenScopeRule("billing:read"),
 	"POST /api/admin/external-revenue":                             accessTokenScopeRule("billing:write"),
+	"POST /api/admin/external-revenue/import":                      accessTokenScopeRule("billing:write"),
 	"PUT /api/admin/external-revenue/:id":                          accessTokenScopeRule("billing:write"),
 	"POST /api/admin/external-revenue/:id/void":                    accessTokenScopeRule("billing:write"),
 	"GET /api/admin/revenue/platform-summary":                      accessTokenScopeRule("billing:read"),
