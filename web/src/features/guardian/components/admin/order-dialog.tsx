@@ -39,15 +39,22 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { updateAdminGuardianOrder } from '../../api'
 import { GUARDIAN_ADMIN_TRANSITIONS } from '../../constants'
 import { useGuardianLabels } from '../../hooks/use-guardian-labels'
+import {
+  MAX_GUARDIAN_ADMIN_NOTE,
+  parseMacDelivery,
+  serializeMacDelivery,
+  type MacDeliveryData,
+} from '../../lib/mac-delivery'
 import { formatCny } from '../../lib/price'
 import type { AdminGuardianOrder, GuardianOrderStatus } from '../../types'
 import { DiscoveryLabel } from '../discovery-options'
 import { OrderStatusBadge } from '../order-status-badge'
 import { ReceiptLink } from '../receipt-link'
+import { MacDeliveryFields } from './mac-delivery-fields'
 import { GuardianOrderHistory } from './order-history'
 import { GuardianOrderResellerFinance } from './order-reseller-finance'
 
-const MAX_ADMIN_NOTE = 2000
+const MAX_ADMIN_NOTE = MAX_GUARDIAN_ADMIN_NOTE
 
 export function GuardianOrderDialog(props: {
   order: AdminGuardianOrder
@@ -58,20 +65,27 @@ export function GuardianOrderDialog(props: {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const labels = useGuardianLabels()
   const order = props.order
+  const isMacOrder = order.route === 'mac_mini'
   const [status, setStatus] = useState<GuardianOrderStatus>(order.status)
   const [adminNote, setAdminNote] = useState(order.admin_note)
+  const [macDelivery, setMacDelivery] = useState<MacDeliveryData>(
+    () => parseMacDelivery(order.admin_note).data
+  )
   const statusOptions = [
     order.status,
     ...GUARDIAN_ADMIN_TRANSITIONS[order.status].filter(
       (next) => !order.reseller_code || next !== 'refunded'
     ),
   ]
-  const noteTooLong = adminNote.length > MAX_ADMIN_NOTE
+  const serializedMacNote = isMacOrder ? serializeMacDelivery(macDelivery) : ''
+  const noteTooLong = isMacOrder
+    ? serializedMacNote.length > MAX_ADMIN_NOTE
+    : adminNote.length > MAX_ADMIN_NOTE
   const save = useMutation({
     mutationFn: () =>
       updateAdminGuardianOrder(order.id, {
         status,
-        admin_note: adminNote.trim(),
+        admin_note: isMacOrder ? serializedMacNote : adminNote.trim(),
       }),
     onSuccess: () => {
       toast.success(t('Order updated'))
@@ -205,28 +219,37 @@ export function GuardianOrderDialog(props: {
           </Alert>
         )}
 
-        <Field data-invalid={noteTooLong}>
-          <FieldLabel htmlFor='guardian-order-note'>
-            {t('Message to the customer')}
-          </FieldLabel>
-          <Textarea
-            id='guardian-order-note'
-            rows={4}
-            value={adminNote}
-            aria-invalid={noteTooLong}
-            onChange={(event) => setAdminNote(event.target.value)}
+        {isMacOrder ? (
+          <MacDeliveryFields
+            value={macDelivery}
+            onChange={setMacDelivery}
+            serializedLength={serializedMacNote.length}
+            maxLength={MAX_ADMIN_NOTE}
           />
-          <FieldDescription>
-            {t(
-              'Shown on the customer order page. Do not include credentials here either.'
+        ) : (
+          <Field data-invalid={noteTooLong}>
+            <FieldLabel htmlFor='guardian-order-note'>
+              {t('Message to the customer')}
+            </FieldLabel>
+            <Textarea
+              id='guardian-order-note'
+              rows={4}
+              value={adminNote}
+              aria-invalid={noteTooLong}
+              onChange={(event) => setAdminNote(event.target.value)}
+            />
+            <FieldDescription>
+              {t(
+                'Shown on the customer order page. Do not include credentials here either.'
+              )}
+            </FieldDescription>
+            {noteTooLong && (
+              <FieldError>
+                {t('Message must be at most 2000 characters')}
+              </FieldError>
             )}
-          </FieldDescription>
-          {noteTooLong && (
-            <FieldError>
-              {t('Message must be at most 2000 characters')}
-            </FieldError>
-          )}
-        </Field>
+          </Field>
+        )}
         <GuardianOrderHistory orderId={order.id} />
         {order.paid_at > 0 && <ReceiptLink orderId={order.id} admin />}
       </div>

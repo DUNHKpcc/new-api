@@ -20,6 +20,7 @@ import { FaqSection } from './components/faq-section'
 import { GuardianShell } from './components/guardian-shell'
 import { GuardianHero } from './components/hero'
 import { HowItWorksSection } from './components/how-it-works-section'
+import { PartnersMarqueeSection } from './components/partners-marquee-section'
 import { PrinciplesSection } from './components/principles-section'
 import { QuickStartSection } from './components/quick-start-section'
 import { RoutesSection } from './components/routes-section'
@@ -30,6 +31,7 @@ export function Guardian() {
   return (
     <GuardianShell>
       <GuardianHero />
+      <PartnersMarqueeSection />
       <PrinciplesSection />
       <HowItWorksSection />
       <RoutesSection />

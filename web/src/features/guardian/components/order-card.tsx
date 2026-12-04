@@ -26,10 +26,12 @@ import { cn } from '@/lib/utils'
 
 import { GUARDIAN_ORDER_TRACK } from '../constants'
 import { useGuardianLabels } from '../hooks/use-guardian-labels'
+import { parseMacDelivery } from '../lib/mac-delivery'
 import { formatCny } from '../lib/price'
 import type { GuardianOrder, GuardianQueueState } from '../types'
 import { EditGuardianContact } from './contact-dialog'
 import { DiscoveryLabel } from './discovery-options'
+import { MacDeliveryCard } from './mac-delivery-card'
 import { OrderActions } from './order-actions'
 import { OrderStatusBadge } from './order-status-badge'
 import { QueueTracker } from './queue-tracker'
@@ -80,6 +82,10 @@ export function OrderCard(props: {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const labels = useGuardianLabels()
   const order = props.order
+  const macDelivery =
+    order.route === 'mac_mini' && order.admin_note
+      ? parseMacDelivery(order.admin_note)
+      : null
   const details = [
     ...(order.ip_option_name
       ? [
@@ -223,16 +229,20 @@ export function OrderCard(props: {
         order.status
       ) && <EditGuardianContact order={order} />}
 
-      {order.admin_note && (
-        <div className='mt-5 rounded-xl bg-[var(--g-accent-wash)] p-4'>
-          <p className='flex items-center gap-2 text-sm font-medium text-[var(--g-accent)]'>
-            <MessageSquareText className='size-4' aria-hidden='true' />
-            {t('Message from support')}
-          </p>
-          <p className='mt-2 text-sm leading-6 break-words whitespace-pre-line'>
-            {order.admin_note}
-          </p>
-        </div>
+      {macDelivery?.structured ? (
+        <MacDeliveryCard data={macDelivery.data} />
+      ) : (
+        order.admin_note && (
+          <div className='mt-5 rounded-xl bg-[var(--g-accent-wash)] p-4'>
+            <p className='flex items-center gap-2 text-sm font-medium text-[var(--g-accent)]'>
+              <MessageSquareText className='size-4' aria-hidden='true' />
+              {t('Message from support')}
+            </p>
+            <p className='mt-2 text-sm leading-6 break-words whitespace-pre-line'>
+              {order.admin_note}
+            </p>
+          </div>
+        )
       )}
     </article>
   )

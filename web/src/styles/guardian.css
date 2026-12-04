@@ -67,7 +67,15 @@ For commercial licensing, please contact support@quantumnous.com
   --border: var(--g-rule);
   --input: var(--g-rule-strong);
   --ring: var(--g-accent);
-  --radius: 0.5rem;
+  --g-radius: 8px;
+  --radius: var(--g-radius);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: var(--g-radius);
+  --radius-xl: var(--g-radius);
+  --radius-2xl: var(--g-radius);
+  --radius-3xl: var(--g-radius);
+  --radius-4xl: var(--g-radius);
   --font-body: var(--g-font-sans);
 
   background-color: var(--g-paper);
@@ -116,7 +124,7 @@ html .guardian-root.guardian-root [data-slot='button'] {
   border-color: transparent;
   background: var(--g-button);
   color: var(--g-button-ink);
-  border-radius: var(--radius-lg);
+  border-radius: var(--g-radius);
   font-family: var(--g-font-sans);
   font-weight: 500;
   letter-spacing: 0;
@@ -143,7 +151,7 @@ html
   ) {
   border-width: 1px;
   border-color: var(--input);
-  border-radius: var(--radius-lg);
+  border-radius: var(--g-radius);
   background: transparent;
   box-shadow: none;
 }
@@ -162,9 +170,46 @@ html
 html .guardian-root.guardian-root [data-slot='badge'] {
   height: 1.25rem;
   border-width: 1px;
-  border-radius: 999px;
+  border-radius: var(--g-radius);
   font-family: var(--g-font-sans);
   font-weight: 500;
+}
+
+/* Keep all Guardian surface radii within 8px, including portaled overlays. */
+html
+  .guardian-root.guardian-root:is(
+    .rounded,
+    .rounded-sm,
+    .rounded-md,
+    .rounded-lg,
+    .rounded-xl,
+    .rounded-2xl,
+    .rounded-3xl,
+    .rounded-4xl,
+    .rounded-full
+  ),
+html
+  .guardian-root.guardian-root
+  :is(
+    .rounded,
+    .rounded-sm,
+    .rounded-md,
+    .rounded-lg,
+    .rounded-xl,
+    .rounded-2xl,
+    .rounded-3xl,
+    .rounded-4xl,
+    .rounded-full
+  ) {
+  border-radius: var(--g-radius);
+}
+
+html .guardian-root.guardian-root .rounded-sm {
+  border-radius: 4px;
+}
+
+html .guardian-root.guardian-root .rounded-md {
+  border-radius: 6px;
 }
 
 html .guardian-root.guardian-root :is(code, kbd, pre, samp) {
@@ -338,9 +383,9 @@ html .guardian-root.guardian-root .g-heading {
   }
 }
 
-/* Pill-shaped buttons; lifted to the same specificity as the preset reset. */
+/* Hero CTA buttons; kept within the 8px Guardian radius cap. */
 html .guardian-root.guardian-root [data-slot='button'].g-pill {
-  border-radius: 999px;
+  border-radius: var(--g-radius);
 }
 
 html .guardian-root.guardian-root .g-hero-actions [data-slot='button'] {
@@ -578,7 +623,7 @@ html
   left: var(--active-tab-left);
   width: var(--active-tab-width);
   height: var(--active-tab-height);
-  border-radius: 0.375rem;
+  border-radius: var(--g-radius);
   background: var(--g-paper-raised);
   box-shadow: 0 1px 3px #00000014;
   pointer-events: none;
@@ -667,4 +712,107 @@ html
   to {
     --g-ambient-angle: 360deg;
   }
+}
+
+/* Horizontal scrolling partner brand marquee directly below the hero. */
+.guardian-root .g-partners-viewport {
+  --g-partners-gap: 1rem;
+  position: relative;
+  overflow: hidden;
+  padding-block: 0.25rem;
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 2rem,
+    #000 calc(100% - 2rem),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 2rem,
+    #000 calc(100% - 2rem),
+    transparent 100%
+  );
+}
+
+@media (min-width: 640px) {
+  .guardian-root .g-partners-viewport {
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 3.5rem,
+      #000 calc(100% - 3.5rem),
+      transparent 100%
+    );
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 3.5rem,
+      #000 calc(100% - 3.5rem),
+      transparent 100%
+    );
+  }
+}
+
+.guardian-root .g-partners-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: guardian-partners-marquee 42s linear infinite;
+}
+
+.guardian-root .g-partners-group {
+  display: flex;
+  flex-shrink: 0;
+  align-items: stretch;
+  gap: var(--g-partners-gap);
+  padding-inline-end: var(--g-partners-gap);
+}
+
+.guardian-root .g-partners-viewport:hover .g-partners-track,
+.guardian-root .g-partners-viewport:focus-within .g-partners-track {
+  animation-play-state: paused;
+}
+
+@keyframes guardian-partners-marquee {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guardian-root .g-partners-viewport {
+    overflow-x: auto;
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+
+  .guardian-root .g-partners-track {
+    animation: none;
+    transform: none;
+  }
+
+  .guardian-root .g-partners-group[data-marquee-clone='true'] {
+    display: none;
+  }
+}
+
+html
+  .guardian-root.guardian-root
+  [data-slot='button']:is(.g-partner-copy, .g-delivery-action) {
+  border-color: var(--g-rule);
+  background: transparent;
+  color: var(--g-ink-soft);
+}
+
+html
+  .guardian-root.guardian-root
+  [data-slot='button']:is(.g-partner-copy, .g-delivery-action):hover {
+  border-color: var(--g-rule-strong);
+  background: var(--g-paper-sunk);
+  color: var(--g-ink);
 }

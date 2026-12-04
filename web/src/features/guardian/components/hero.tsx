@@ -191,7 +191,7 @@ function ScrollCue() {
   return (
     <Link
       to='/guardian'
-      hash='principles'
+      hash='partners'
       className='g-mono mx-auto mb-8 hidden flex-col items-center gap-3 text-xs text-[var(--g-ink-soft)] transition-colors hover:text-[var(--g-ink)] lg:flex'
     >
       {t('Scroll to explore')}

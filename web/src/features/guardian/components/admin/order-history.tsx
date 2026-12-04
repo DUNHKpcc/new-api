@@ -29,6 +29,7 @@ import { formatNumber, formatTimestampToDate } from '@/lib/format'
 
 import { getGuardianOrderHistory, getGuardianPaymentAnomalies } from '../../api'
 import { useGuardianLabels } from '../../hooks/use-guardian-labels'
+import { formatMacDeliveryHistorySummary } from '../../lib/mac-delivery'
 import { formatCny } from '../../lib/price'
 
 export function GuardianOrderHistory(props: { orderId: number }) {
@@ -124,6 +125,10 @@ export function GuardianOrderHistory(props: { orderId: number }) {
                         labels.contactType[event.before.contact_type] || before
                       after =
                         labels.contactType[event.after.contact_type] || after
+                    }
+                    if (key === 'admin_note') {
+                      before = formatMacDeliveryHistorySummary(before, t)
+                      after = formatMacDeliveryHistorySummary(after, t)
                     }
                     return (
                       <div
