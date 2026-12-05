@@ -24,6 +24,7 @@ import { SectionPageLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
+import { GuardianAccountScreenshotsPanel } from './components/admin/account-screenshots-panel'
 import { GuardianAccountStatusPanel } from './components/admin/account-status-panel'
 import { GuardianAfterSalesTermsPanel } from './components/admin/after-sales-terms-panel'
 import { GuardianOrdersPanel } from './components/admin/orders-panel'
@@ -72,7 +73,8 @@ export function GuardianAdmin() {
           <TabsContent value='queue' className='mt-4'>
             <GuardianQueuePanel />
           </TabsContent>
-          <TabsContent value='account-status' className='mt-4'>
+          <TabsContent value='account-status' className='mt-4 space-y-4'>
+            <GuardianAccountScreenshotsPanel />
             <GuardianAccountStatusPanel />
           </TabsContent>
           <TabsContent value='after-sales-terms' className='mt-4'>

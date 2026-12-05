@@ -19,6 +19,7 @@ type ImageCropInputProps = {
   id?: string
   value?: string
   aspectRatio?: number
+  compressionProfile?: 'thumbnail' | 'document'
   disabled?: boolean
   label: string
   onChange: (value: string) => void
@@ -37,6 +38,14 @@ const DEFAULT_CROP: PercentCrop = {
   height: 90,
 }
 
+const FULL_IMAGE_CROP: PercentCrop = {
+  unit: '%',
+  x: 0,
+  y: 0,
+  width: 100,
+  height: 100,
+}
+
 function percentCropToPixels(crop: PercentCrop, size: ImageSize): PixelCrop {
   return {
     unit: 'px',
@@ -47,8 +56,12 @@ function percentCropToPixels(crop: PercentCrop, size: ImageSize): PixelCrop {
   }
 }
 
-function getInitialCrop(size: ImageSize, aspectRatio?: number): PercentCrop {
-  if (!aspectRatio) return DEFAULT_CROP
+function getInitialCrop(
+  size: ImageSize,
+  aspectRatio: number | undefined,
+  defaultCrop: PercentCrop
+): PercentCrop {
+  if (!aspectRatio) return defaultCrop
 
   return centerCrop(
     makeAspectCrop(
@@ -66,8 +79,10 @@ export function ImageCropInput(props: ImageCropInputProps) {
   const { t } = useTranslation()
   const inputId = useId()
   const generation = useRef(0)
+  const defaultCrop =
+    props.compressionProfile === 'document' ? FULL_IMAGE_CROP : DEFAULT_CROP
   const [source, setSource] = useState<{ file: File; url: string } | null>(null)
-  const [crop, setCrop] = useState<PercentCrop>(DEFAULT_CROP)
+  const [crop, setCrop] = useState<PercentCrop>(defaultCrop)
   const [area, setArea] = useState<PercentCrop | null>(null)
   const [sourceSize, setSourceSize] = useState<ImageSize | null>(null)
   const [busy, setBusy] = useState(false)
@@ -118,7 +133,8 @@ export function ImageCropInput(props: ImageCropInputProps) {
                     width: image.naturalWidth,
                     height: image.naturalHeight,
                   },
-                  props.aspectRatio
+                  props.aspectRatio,
+                  defaultCrop
                 )
                 setCrop(initialCrop)
                 setArea(initialCrop)
@@ -166,8 +182,8 @@ export function ImageCropInput(props: ImageCropInputProps) {
             disabled={busy || props.disabled}
             onClick={() => {
               const initialCrop = sourceSize
-                ? getInitialCrop(sourceSize, props.aspectRatio)
-                : DEFAULT_CROP
+                ? getInitialCrop(sourceSize, props.aspectRatio, defaultCrop)
+                : defaultCrop
               setCrop(initialCrop)
               setArea(initialCrop)
             }}
@@ -202,7 +218,8 @@ export function ImageCropInput(props: ImageCropInputProps) {
                 const image = await compressImageToWebP(
                   source.file,
                   props.aspectRatio,
-                  pixelCrop
+                  pixelCrop,
+                  props.compressionProfile
                 )
                 if (request !== generation.current) return
                 props.onChange(image)
@@ -241,7 +258,7 @@ export function ImageCropInput(props: ImageCropInputProps) {
             return
           }
           generation.current += 1
-          setCrop(DEFAULT_CROP)
+          setCrop(defaultCrop)
           setArea(null)
           setSourceSize(null)
           setSource({ file, url: URL.createObjectURL(file) })

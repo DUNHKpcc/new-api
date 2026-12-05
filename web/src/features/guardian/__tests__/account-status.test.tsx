@@ -52,13 +52,18 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function renderStatistics(data: GuardianAccountStatistics) {
-  vi.spyOn(api, 'get').mockImplementation(async (url) => ({
-    data: {
-      success: true,
-      data: url === '/api/guardian/account-statistics' ? data : [],
-    },
-  }))
+function renderStatistics(
+  data: GuardianAccountStatistics,
+  screenshot?: string
+) {
+  vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    let response: unknown = []
+    if (url === '/api/guardian/account-statistics') response = data
+    if (url === '/api/site-docs/guardian-account-screenshots' && screenshot) {
+      response = { content: `![Account screenshot](${screenshot})` }
+    }
+    return { data: { success: true, data: response } }
+  })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -148,6 +153,33 @@ it('redirects the old URL into the pricing tabs and switches statistics in place
     await screen.findByRole('region', { name: 'Account status matrix' })
   ).toBeVisible()
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+})
+
+it('places the screenshots above the heatmap in a matching card', async () => {
+  renderStatistics(empty, `/api/site-doc-images/${'a'.repeat(64)}`)
+  const gallery = await screen.findByRole('region', {
+    name: 'Account screenshots',
+  })
+  const matrix = await screen.findByRole('region', {
+    name: 'Account status matrix',
+  })
+  const cardStyles = [
+    'g-rule',
+    'rounded-xl',
+    'border',
+    'bg-[var(--g-paper-raised)]',
+    'p-5',
+  ]
+  expect(gallery).toHaveClass(...cardStyles)
+  expect(
+    within(gallery).getByText(
+      /Only account status screenshots from customers who purchased a service.*Sensitive information has been redacted\./
+    )
+  ).toBeVisible()
+  expect(matrix.closest('section')).toHaveClass(...cardStyles)
+  expect(
+    gallery.compareDocumentPosition(matrix) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
 })
 
 it('shows independent counts and updates when fresh statistics arrive', async () => {

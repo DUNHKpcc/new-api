@@ -1,6 +1,8 @@
 import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
+export const GUARDIAN_ACCOUNT_SCREENSHOTS_SLUG = 'guardian-account-screenshots'
+
 export interface SiteDocument {
   slug: string
   title: string
@@ -23,7 +25,9 @@ export async function listDocuments(admin = false) {
         admin ? '/api/site-docs-admin' : '/api/site-docs'
       )
     ).data
-  ).data
+  ).data.filter(
+    (document) => document.slug !== GUARDIAN_ACCOUNT_SCREENSHOTS_SLUG
+  )
 }
 export async function getDocument(slug: string, admin = false) {
   return requireServerSuccess(

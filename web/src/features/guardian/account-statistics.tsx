@@ -31,6 +31,7 @@ import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber, formatTimestampToDate } from '@/lib/format'
 
 import { getGuardianAccountStatistics } from './api'
+import { GuardianAccountScreenshotGallery } from './components/account-screenshot-gallery'
 import { GUARDIAN_QUERY_KEYS } from './constants'
 import { useAccountStatusLabels } from './hooks/use-account-status-labels'
 
@@ -89,35 +90,38 @@ export function GuardianAccountStatisticsPanel() {
         />
       )}
       {statistics.isSuccess && data && (
-        <>
-          <div className='mt-8 flex flex-wrap gap-x-8 gap-y-3 text-sm text-[var(--g-ink-soft)]'>
-            <p>
-              <Trans
-                t={t}
-                i18nKey='Purchasers: {{total}}'
-                defaults='Purchasers: <highlight>{{total}}</highlight>'
-                values={{ total: formatNumber(data.purchased_users, locale) }}
-                components={{
-                  highlight: (
-                    <span className='font-semibold text-[var(--g-accent)]' />
-                  ),
-                }}
-              />
-            </p>
-            <p>
-              {t('Recorded: {{total}}', {
-                total: formatNumber(data.recorded_users, locale),
-              })}
-            </p>
-            <p>
-              {t('Not recorded: {{total}}', {
-                total: formatNumber(
-                  data.purchased_users - data.recorded_users,
-                  locale
+        <div className='mt-8 flex flex-wrap gap-x-8 gap-y-3 text-sm text-[var(--g-ink-soft)]'>
+          <p>
+            <Trans
+              t={t}
+              i18nKey='Purchasers: {{total}}'
+              defaults='Purchasers: <highlight>{{total}}</highlight>'
+              values={{ total: formatNumber(data.purchased_users, locale) }}
+              components={{
+                highlight: (
+                  <span className='font-semibold text-[var(--g-accent)]' />
                 ),
-              })}
-            </p>
-          </div>
+              }}
+            />
+          </p>
+          <p>
+            {t('Recorded: {{total}}', {
+              total: formatNumber(data.recorded_users, locale),
+            })}
+          </p>
+          <p>
+            {t('Not recorded: {{total}}', {
+              total: formatNumber(
+                data.purchased_users - data.recorded_users,
+                locale
+              ),
+            })}
+          </p>
+        </div>
+      )}
+      <GuardianAccountScreenshotGallery />
+      {statistics.isSuccess && data && (
+        <>
           <section className='g-rule mt-8 rounded-xl border bg-[var(--g-paper-raised)] p-5'>
             <div
               className='overflow-x-auto p-1'
@@ -218,11 +222,7 @@ export function GuardianAccountStatisticsPanel() {
             'Counts describe currently recorded conditions. Categories may overlap. Unrecorded users are not assumed unaffected.'
           )}
         </p>
-        <p>
-          {t(
-            'Only aggregate counts are public. No usernames, phone numbers or identity documents are displayed.'
-          )}
-        </p>
+        <p>{t('The statistics show aggregate counts only.')}</p>
       </div>
     </div>
   )
