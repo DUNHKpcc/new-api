@@ -136,7 +136,7 @@ it('redirects the old URL into the pricing tabs and switches statistics in place
   expect(statusTab).toHaveAttribute('aria-selected', 'true')
   expect(
     screen.queryByRole('button', {
-      name: 'Click to view purchased user account status',
+      name: 'View real user account status',
     })
   ).not.toBeInTheDocument()
   await screen.findByRole('region', { name: 'Account status matrix' })
@@ -154,6 +154,29 @@ it('redirects the old URL into the pricing tabs and switches statistics in place
   ).toBeVisible()
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
 })
+
+it.each(['Claude Suite', 'Overseas Mac mini'])(
+  'opens the account status tab from the %s service page',
+  async (service) => {
+    renderStatistics(empty)
+    await userEvent.click(await screen.findByRole('tab', { name: service }))
+
+    const link = await screen.findByRole('button', {
+      name: 'View real user account status',
+    })
+    expect(link).toHaveAttribute(
+      'href',
+      '/guardian/services?category=account_status'
+    )
+    await userEvent.click(link)
+    expect(
+      await screen.findByRole('tab', { name: 'Account status' })
+    ).toHaveAttribute('aria-selected', 'true')
+    expect(
+      await screen.findByRole('region', { name: 'Account status matrix' })
+    ).toBeVisible()
+  }
+)
 
 it('places the screenshots above the heatmap in a matching card', async () => {
   renderStatistics(empty, `/api/site-doc-images/${'a'.repeat(64)}`)
@@ -173,7 +196,7 @@ it('places the screenshots above the heatmap in a matching card', async () => {
   expect(gallery).toHaveClass(...cardStyles)
   expect(
     within(gallery).getByText(
-      /Only account status screenshots from customers who purchased a service.*Sensitive information has been redacted\./
+      /Only account status screenshots from customers who purchased a service and have a status on record.*Sensitive information has been redacted\./
     )
   ).toBeVisible()
   expect(matrix.closest('section')).toHaveClass(...cardStyles)

@@ -126,7 +126,7 @@ export function GuardianAccountScreenshotGallery() {
       </h2>
       <p className='mt-2 text-sm leading-relaxed text-[var(--g-ink-soft)]'>
         {t(
-          'Only account status screenshots from customers who purchased a service are included, covering all Claude Suite and Overseas Mac services. Sensitive information has been redacted.'
+          'Only account status screenshots from customers who purchased a service and have a status on record are included, covering all Claude Suite and Overseas Mac services. Sensitive information has been redacted.'
         )}
       </p>
       <ScrollArea

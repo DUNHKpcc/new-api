@@ -32,6 +32,17 @@ import { GUARDIAN_LINKS } from '../constants'
 import { useGithubStars } from '../hooks/use-github-stars'
 import { TierChip, type GuardianTier } from './tier-chip'
 
+// GitHub Traffic API 14-day counts and uniques for this UTC window.
+const githubTraffic = {
+  source: 'https://github.com/Claude-Guardian/Claude-Guardian/graphs/traffic',
+  from: '2026-11-21',
+  through: '2026-12-04',
+  clones: 3185,
+  views: 5546,
+  uniqueCloners: 879,
+  uniqueVisitors: 2253,
+}
+
 function ClaudeMascot() {
   const anchor = useRef<HTMLSpanElement>(null)
   const reducedMotion = useReducedMotion()
@@ -210,15 +221,15 @@ function StarOnGithub() {
       href={GUARDIAN_LINKS.repo}
       target='_blank'
       rel='noopener noreferrer'
-      className='group inline-flex items-center gap-2.5 rounded-md text-[0.9375rem] text-[var(--g-ink-soft)] transition-colors hover:text-[var(--g-ink)]'
+      className='inline-flex min-h-9 items-center gap-2 rounded-lg border border-[var(--g-accent)]/40 bg-[var(--g-paper-raised)] px-3 py-1.5 text-sm font-semibold text-[var(--g-ink)] transition-colors hover:border-[var(--g-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--g-accent)]'
     >
       <Star
         aria-hidden='true'
-        className='size-4 transition-colors group-hover:fill-[var(--g-accent)] group-hover:text-[var(--g-accent)]'
+        className='size-4 shrink-0 fill-[var(--g-accent)] text-[var(--g-accent)]'
       />
       {t('Star on GitHub')}
       {stars.data !== undefined && (
-        <span className='g-mono rounded-full border border-[var(--g-rule-strong)] px-2 py-px text-xs text-[var(--g-ink)]'>
+        <span className='g-mono rounded-full bg-[var(--g-accent)]/10 px-2 py-px text-xs text-[var(--g-ink)]'>
           {formatNumber(stars.data, locale)}
         </span>
       )}
@@ -229,35 +240,58 @@ function StarOnGithub() {
 function HeroStats() {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const stars = useGithubStars()
   const stats = [
     {
-      value: stars.data === undefined ? '—' : formatNumber(stars.data, locale),
-      label: t('GitHub stars'),
+      value: formatNumber(githubTraffic.clones, locale),
+      label: t('GitHub clones'),
+    },
+    {
+      value: formatNumber(githubTraffic.views, locale),
+      label: t('GitHub views'),
     },
     { value: '100+', label: t('Interview questions') },
     { value: '3', label: t('Runtime routes') },
   ]
 
   return (
-    <dl className='mt-12 flex flex-wrap gap-y-6'>
-      {stats.map((stat, index) => (
-        <div
-          key={stat.label}
-          className={cn(
-            'flex flex-col pr-8',
-            index > 0 && 'g-rule border-l pl-8'
-          )}
+    <div className='mt-10'>
+      <dl className='grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-4'>
+        {stats.map((stat, index) => (
+          <div
+            key={stat.label}
+            className={cn(
+              'flex min-w-0 flex-col',
+              index > 0 && 'g-rule sm:border-l sm:pl-4'
+            )}
+          >
+            <dt className='g-mono order-2 mt-2 text-[0.6875rem] tracking-[0.08em] text-[var(--g-ink-soft)] uppercase'>
+              {stat.label}
+            </dt>
+            <dd className='g-heading -order-1 text-[1.875rem] leading-none'>
+              {stat.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className='mt-3 text-xs text-[var(--g-ink-soft)]'>
+        <a
+          href={githubTraffic.source}
+          target='_blank'
+          rel='noopener noreferrer'
+          className='rounded-sm underline underline-offset-2 hover:text-[var(--g-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--g-accent)]'
         >
-          <dt className='g-mono order-2 mt-2 text-[0.6875rem] tracking-[0.08em] text-[var(--g-ink-soft)] uppercase'>
-            {stat.label}
-          </dt>
-          <dd className='g-heading -order-1 text-[1.875rem] leading-none'>
-            {stat.value}
-          </dd>
-        </div>
-      ))}
-    </dl>
+          {t(
+            'GitHub traffic snapshot · {{from}} to {{through}} (UTC) · {{cloners}} unique cloners · {{visitors}} unique visitors',
+            {
+              from: githubTraffic.from,
+              through: githubTraffic.through,
+              cloners: formatNumber(githubTraffic.uniqueCloners, locale),
+              visitors: formatNumber(githubTraffic.uniqueVisitors, locale),
+            }
+          )}
+        </a>
+      </p>
+    </div>
   )
 }
 
@@ -327,7 +361,7 @@ export function GuardianHero() {
               </Button>
             </span>
           </div>
-          <div className='mt-6 flex flex-wrap items-center gap-x-7 gap-y-3 pl-1'>
+          <div className='mt-6 flex flex-wrap items-center gap-x-5 gap-y-3'>
             <StarOnGithub />
             <a
               href={GUARDIAN_LINKS.wiki}

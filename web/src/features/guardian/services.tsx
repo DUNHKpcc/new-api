@@ -16,12 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { gsap } from 'gsap'
+import { ArrowRight } from 'lucide-react'
 import { useCallback, useLayoutEffect, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { SiApple } from 'react-icons/si'
 
+import { Button } from '@/components/ui/button'
 import {
   Tabs,
   TabsList,
@@ -38,7 +40,11 @@ import { ServiceProcessSection } from './components/service-process-section'
 import { ServicesSection } from './components/services-section'
 import type { GuardianBillingPeriod } from './types'
 
-function ServicesIntro(props: { macMini: boolean; accountStatus: boolean }) {
+function ServicesIntro(props: {
+  macMini: boolean
+  accountStatus: boolean
+  resellerCode?: string
+}) {
   const { t } = useTranslation()
   const macMiniRef = useRef<HTMLDivElement>(null)
 
@@ -150,6 +156,23 @@ function ServicesIntro(props: { macMini: boolean; accountStatus: boolean }) {
           ))}
         </ul>
       )}
+      {!props.accountStatus && (
+        <Button
+          className='mt-6 h-10 gap-2 px-4'
+          render={
+            <Link
+              to='/guardian/services'
+              search={{
+                category: 'account_status',
+                reseller: props.resellerCode,
+              }}
+            />
+          }
+        >
+          {t('View real user account status')}
+          <ArrowRight aria-hidden='true' />
+        </Button>
+      )}
     </div>
   )
 }
@@ -221,6 +244,7 @@ export function GuardianServices(props: {
                 <ServicesIntro
                   macMini={category === 'mac_mini'}
                   accountStatus={false}
+                  resellerCode={props.resellerCode}
                 />
               </div>
               {category === 'mac_mini' && (
