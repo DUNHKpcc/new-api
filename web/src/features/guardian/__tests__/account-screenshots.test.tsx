@@ -293,3 +293,80 @@ it('unpublishes the gallery when an administrator removes its last image', async
     published: false,
   })
 })
+
+it('renders admin screenshots as a compact single-row thumbnail strip with click preview and horizontal scroll controls', async () => {
+  const urls = [...'abcdef'].map(
+    (digit) => `/api/site-doc-images/${digit.repeat(64)}`
+  )
+  vi.spyOn(api, 'get').mockResolvedValue(
+    success({
+      ...document,
+      content: urls.map((url) => `![Account screenshot](${url})`).join('\n'),
+    })
+  )
+  renderGallery(true)
+
+  const list = await screen.findByRole('list')
+  expect(list).toHaveClass('flex', 'w-max', 'flex-nowrap')
+  const viewport = list.closest<HTMLDivElement>(
+    '[data-slot="scroll-area-viewport"]'
+  )
+  if (!viewport) throw new Error('Admin screenshot viewport is missing')
+
+  const items = within(list).getAllByRole('listitem')
+  expect(items).toHaveLength(6)
+  for (const item of items) {
+    expect(item).toHaveClass('w-28', 'sm:w-32', 'shrink-0', 'p-1.5')
+  }
+
+  const thumb = within(items[1]).getByRole('img', {
+    name: 'Account screenshot 2',
+  })
+  expect(thumb).toHaveClass('aspect-video', 'object-cover')
+
+  const scrollTo = vi.fn((options: ScrollToOptions) => {
+    viewport.scrollLeft = options.left ?? 0
+    fireEvent.scroll(viewport)
+  })
+  Object.defineProperties(viewport, {
+    clientWidth: { value: 400 },
+    scrollWidth: { value: 820 },
+    scrollTo: { value: scrollTo },
+  })
+  fireEvent.scroll(viewport)
+
+  const previous = await screen.findByRole('button', {
+    name: 'Previous slide',
+  })
+  const next = screen.getByRole('button', { name: 'Next slide' })
+  expect(previous).toBeDisabled()
+  expect(next).toBeEnabled()
+  expect(
+    viewport.parentElement?.querySelector('[data-slot="scroll-area-scrollbar"]')
+  ).toBeInTheDocument()
+
+  await userEvent.click(next)
+  expect(scrollTo).toHaveBeenLastCalledWith(
+    expect.objectContaining({ left: 300 })
+  )
+  expect(previous).toBeEnabled()
+
+  await userEvent.click(next)
+  expect(scrollTo).toHaveBeenLastCalledWith(
+    expect.objectContaining({ left: 600 })
+  )
+  expect(next).toBeDisabled()
+
+  await userEvent.click(previous)
+  expect(scrollTo).toHaveBeenLastCalledWith(
+    expect.objectContaining({ left: 300 })
+  )
+
+  await userEvent.click(
+    within(items[1]).getByRole('button', { name: 'Account screenshot 2' })
+  )
+  const preview = await screen.findByRole('dialog', { name: 'Image Preview' })
+  expect(
+    within(preview).getByRole('img', { name: 'Account screenshot 2' })
+  ).toHaveAttribute('src', secondImageUrl)
+})

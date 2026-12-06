@@ -26,11 +26,13 @@ function ScrollArea({
   children,
   orientation,
   scrollbarClassName,
+  scrollbarKeepMounted,
   viewportRef,
   ...props
 }: ScrollAreaPrimitive.Root.Props & {
   orientation?: ScrollAreaPrimitive.Scrollbar.Props['orientation']
   scrollbarClassName?: string
+  scrollbarKeepMounted?: boolean
   viewportRef?: Ref<HTMLDivElement>
 }) {
   return (
@@ -46,7 +48,11 @@ function ScrollArea({
       >
         {children}
       </ScrollAreaPrimitive.Viewport>
-      <ScrollBar orientation={orientation} className={scrollbarClassName} />
+      <ScrollBar
+        orientation={orientation}
+        keepMounted={scrollbarKeepMounted}
+        className={scrollbarClassName}
+      />
       <ScrollAreaPrimitive.Corner />
     </ScrollAreaPrimitive.Root>
   )
