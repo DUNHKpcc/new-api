@@ -203,6 +203,25 @@ func TestCreateUserSubscriptionFromPlanTx_RenewalInheritsPrevGroup(t *testing.T)
 		require.NoError(t, err)
 		assert.Equal(t, "", sub.PrevUserGroup)
 	})
+
+	t.Run("stale expired subscription does not pollute manual group baseline on new purchase", func(t *testing.T) {
+		truncateTables(t)
+		now := GetDBTimestamp()
+		user := User{Username: "manual-after-expired-user", Password: "unused-password-hash", Status: common.UserStatusEnabled, Group: "vip", AuthVersion: 1}
+		require.NoError(t, DB.Create(&user).Error)
+		plan := &SubscriptionPlan{Title: "VIP", DurationUnit: SubscriptionDurationMonth, DurationValue: 1, Enabled: true, UpgradeGroup: "vip"}
+		require.NoError(t, DB.Create(plan).Error)
+		// Old expired subscription from long ago (ended well before now)
+		require.NoError(t, DB.Create(&UserSubscription{
+			UserId: user.Id, PlanId: plan.Id, Status: "expired",
+			StartTime: now - 86400*30, EndTime: now - 86400*15,
+			UpgradeGroup: "vip", PrevUserGroup: "default",
+		}).Error)
+
+		sub, err := CreateUserSubscriptionFromPlanTx(DB, user.Id, plan, "order")
+		require.NoError(t, err)
+		assert.Equal(t, "", sub.PrevUserGroup)
+	})
 }
 
 func TestExpireDueSubscriptions_GroupReversionAndChaining(t *testing.T) {
@@ -353,6 +372,38 @@ func TestExpireDueSubscriptions_GroupReversionAndChaining(t *testing.T) {
 			wantExpired: 2,
 			wantGroup:   "pro",
 		},
+		{
+			name:      "re-entry cycle A->B->C->B recovers true special baseline A on expiry",
+			userGroup: "pro",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "active", StartTime: now - 300, EndTime: now - 50, UpgradeGroup: "pro", PrevUserGroup: "vip_custom"},
+				{PlanId: 2, Status: "active", StartTime: now - 200, EndTime: now - 30, UpgradeGroup: "enterprise", PrevUserGroup: "pro"},
+				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now - 10, UpgradeGroup: "pro", PrevUserGroup: "enterprise"},
+			},
+			wantExpired: 3,
+			wantGroup:   "vip_custom",
+		},
+		{
+			name:      "sequential re-entry cycle A->B->C->B where first B ended before second B still recovers A",
+			userGroup: "pro",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "expired", StartTime: now - 300, EndTime: now - 150, UpgradeGroup: "pro", PrevUserGroup: "vip_custom"},
+				{PlanId: 2, Status: "expired", StartTime: now - 200, EndTime: now - 50, UpgradeGroup: "enterprise", PrevUserGroup: "pro"},
+				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now - 10, UpgradeGroup: "pro", PrevUserGroup: "enterprise"},
+			},
+			wantExpired: 1,
+			wantGroup:   "vip_custom",
+		},
+		{
+			name:      "stale expired same-group history does not downgrade manually assigned group",
+			userGroup: "vip",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "expired", StartTime: now - 10000, EndTime: now - 5000, UpgradeGroup: "vip", PrevUserGroup: "default"},
+				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now - 10, UpgradeGroup: "vip", PrevUserGroup: ""},
+			},
+			wantExpired: 1,
+			wantGroup:   "vip",
+		},
 	}
 
 	for _, tc := range tests {
@@ -487,4 +538,219 @@ func TestSubscriptionExpiryMovesUserToRemainingSubscriptionGroup(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestResolveUserWalletBaselineGroup(t *testing.T) {
+	now := time.Now().Unix()
+
+	tests := []struct {
+		name         string
+		currentGroup string
+		subs         []UserSubscription
+		wantBaseline string
+	}{
+		{
+			name:         "no subscriptions",
+			currentGroup: "default",
+			wantBaseline: "",
+		},
+		{
+			name:         "active subscription without upgrade group",
+			currentGroup: "default",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600},
+			},
+			wantBaseline: "",
+		},
+		{
+			name:         "single active upgraded subscription reverts to prev_user_group",
+			currentGroup: "sub_high",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "sub_high", PrevUserGroup: "default"},
+			},
+			wantBaseline: "default",
+		},
+		{
+			name:         "renewed active subscription with empty prev_user_group traces back to baseline",
+			currentGroup: "sub_high",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "expired", StartTime: now - 7200, EndTime: now - 100, UpgradeGroup: "sub_high", PrevUserGroup: "default"},
+				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "sub_high", PrevUserGroup: ""},
+			},
+			wantBaseline: "default",
+		},
+		{
+			name:         "chained multi-tier active upgrade traces across overlapping tiers",
+			currentGroup: "enterprise",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "active", StartTime: now - 200, EndTime: now + 1800, UpgradeGroup: "pro", PrevUserGroup: "default"},
+				{PlanId: 2, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "enterprise", PrevUserGroup: "pro"},
+			},
+			wantBaseline: "default",
+		},
+		{
+			name:         "active subscription awaiting expiry sweep still reverts wallet group",
+			currentGroup: "sub_high",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "active", StartTime: now - 7200, EndTime: now - 15, UpgradeGroup: "sub_high", PrevUserGroup: "default"},
+			},
+			wantBaseline: "default",
+		},
+		{
+			name:         "already expired subscription does not override manually kept group",
+			currentGroup: "sub_high",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "expired", StartTime: now - 7200, EndTime: now - 3600, UpgradeGroup: "sub_high", PrevUserGroup: "default"},
+			},
+			wantBaseline: "",
+		},
+		{
+			name:         "admin manually assigned group differing from active upgrade_group is untouched",
+			currentGroup: "partner",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "sub_high", PrevUserGroup: "default"},
+			},
+			wantBaseline: "",
+		},
+		{
+			name:         "pcc agent gift subscription never triggers baseline override",
+			currentGroup: "sub_high",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "active", Source: UserSubscriptionSourcePccAgentGift, StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "sub_high", PrevUserGroup: "default"},
+			},
+			wantBaseline: "",
+		},
+		{
+			name:         "native group user with empty prev_user_group is not downgraded by plan downgrade_group",
+			currentGroup: "sub_high",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "sub_high", PrevUserGroup: "", DowngradeGroup: "default"},
+			},
+			wantBaseline: "",
+		},
+		{
+			name:         "re-entry cycle A->B->C->B across 3 active subscriptions recovers special baseline A",
+			currentGroup: "pro",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "active", StartTime: now - 300, EndTime: now + 1800, UpgradeGroup: "pro", PrevUserGroup: "vip_custom"},
+				{PlanId: 2, Status: "active", StartTime: now - 200, EndTime: now + 2400, UpgradeGroup: "enterprise", PrevUserGroup: "pro"},
+				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "pro", PrevUserGroup: "enterprise"},
+			},
+			wantBaseline: "vip_custom",
+		},
+		{
+			name:         "sequential re-entry cycle A->B->C->B where first B already expired recovers special baseline A",
+			currentGroup: "pro",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "expired", StartTime: now - 300, EndTime: now - 150, UpgradeGroup: "pro", PrevUserGroup: "vip_custom"},
+				{PlanId: 2, Status: "active", StartTime: now - 200, EndTime: now + 2400, UpgradeGroup: "enterprise", PrevUserGroup: "pro"},
+				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "pro", PrevUserGroup: "enterprise"},
+			},
+			wantBaseline: "vip_custom",
+		},
+		{
+			name:         "stale expired same-group history does not pollute manual group on new subscription",
+			currentGroup: "sub_high",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "expired", StartTime: now - 10000, EndTime: now - 5000, UpgradeGroup: "sub_high", PrevUserGroup: "default"},
+				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "sub_high", PrevUserGroup: ""},
+			},
+			wantBaseline: "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			truncateTables(t)
+			user := User{Username: "wallet-baseline-user", Password: "unused-password-hash", Status: common.UserStatusEnabled, Group: tc.currentGroup, AuthVersion: 1}
+			require.NoError(t, DB.Create(&user).Error)
+			for _, sub := range tc.subs {
+				sub.UserId = user.Id
+				require.NoError(t, DB.Create(&sub).Error)
+			}
+
+			got, err := ResolveUserWalletBaselineGroup(user.Id, tc.currentGroup)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantBaseline, got)
+		})
+	}
+}
+
+func TestReconcileExpiredSubscriptionGroups(t *testing.T) {
+	now := time.Now().Unix()
+
+	t.Run("dry run reports stuck users without mutating database or cache", func(t *testing.T) {
+		truncateTables(t)
+		useUserCacheMiniRedis(t)
+
+		stuck := User{Username: "stuck-dry", Password: "unused-password-hash", Status: common.UserStatusEnabled, Group: "sub_high", AuthVersion: 1}
+		require.NoError(t, DB.Create(&stuck).Error)
+		require.NoError(t, populateUserCache(stuck))
+		require.NoError(t, DB.Create(&UserSubscription{UserId: stuck.Id, PlanId: 1, Status: "expired", StartTime: now - 7200, EndTime: now - 3600, UpgradeGroup: "sub_high", PrevUserGroup: "default"}).Error)
+		require.NoError(t, DB.Create(&UserSubscription{UserId: stuck.Id, PlanId: 1, Status: "expired", StartTime: now - 3600, EndTime: now - 60, UpgradeGroup: "sub_high", PrevUserGroup: ""}).Error)
+
+		items, err := ReconcileExpiredSubscriptionGroups(100, true)
+		require.NoError(t, err)
+		require.Len(t, items, 1)
+		assert.Equal(t, ExpiredGroupReconcileItem{UserId: stuck.Id, CurrentGroup: "sub_high", TargetGroup: "default"}, items[0])
+
+		var after User
+		require.NoError(t, DB.First(&after, stuck.Id).Error)
+		assert.Equal(t, "sub_high", after.Group)
+		cached, err := GetUserCache(stuck.Id)
+		require.NoError(t, err)
+		assert.Equal(t, "sub_high", cached.Group)
+	})
+
+	t.Run("reverts renewed, chained, and downgrade_group stuck users while skipping active subs and is idempotent", func(t *testing.T) {
+		truncateTables(t)
+		useUserCacheMiniRedis(t)
+
+		renewed := User{Username: "stuck-renewed", Password: "unused-password-hash", Status: common.UserStatusEnabled, Group: "pro", AuthVersion: 1, AffCode: "aff-stuck-renewed"}
+		chained := User{Username: "stuck-chained", Password: "unused-password-hash", Status: common.UserStatusEnabled, Group: "enterprise", AuthVersion: 1, AffCode: "aff-stuck-chained"}
+		downgraded := User{Username: "stuck-downgrade", Password: "unused-password-hash", Status: common.UserStatusEnabled, Group: "vip", AuthVersion: 1, AffCode: "aff-stuck-downgrade"}
+		stillActive := User{Username: "still-active", Password: "unused-password-hash", Status: common.UserStatusEnabled, Group: "pro", AuthVersion: 1, AffCode: "aff-still-active"}
+		for _, u := range []*User{&renewed, &chained, &downgraded, &stillActive} {
+			require.NoError(t, DB.Create(u).Error)
+			require.NoError(t, populateUserCache(*u))
+		}
+
+		// Renewed stuck user: default -> pro -> ""
+		require.NoError(t, DB.Create(&UserSubscription{UserId: renewed.Id, PlanId: 1, Status: "expired", StartTime: now - 7200, EndTime: now - 3600, UpgradeGroup: "pro", PrevUserGroup: "default"}).Error)
+		require.NoError(t, DB.Create(&UserSubscription{UserId: renewed.Id, PlanId: 1, Status: "expired", StartTime: now - 3600, EndTime: now - 60, UpgradeGroup: "pro", PrevUserGroup: ""}).Error)
+
+		// Chained stuck user: basic -> pro -> enterprise
+		require.NoError(t, DB.Create(&UserSubscription{UserId: chained.Id, PlanId: 1, Status: "expired", StartTime: now - 7200, EndTime: now - 1000, UpgradeGroup: "pro", PrevUserGroup: "basic"}).Error)
+		require.NoError(t, DB.Create(&UserSubscription{UserId: chained.Id, PlanId: 2, Status: "expired", StartTime: now - 3600, EndTime: now - 60, UpgradeGroup: "enterprise", PrevUserGroup: "pro"}).Error)
+
+		// Explicit downgrade_group user
+		require.NoError(t, DB.Create(&UserSubscription{UserId: downgraded.Id, PlanId: 3, Status: "expired", StartTime: now - 3600, EndTime: now - 60, UpgradeGroup: "vip", PrevUserGroup: "default", DowngradeGroup: "member"}).Error)
+
+		// Still active upgraded sub user must NOT be reverted
+		require.NoError(t, DB.Create(&UserSubscription{UserId: stillActive.Id, PlanId: 1, Status: "expired", StartTime: now - 7200, EndTime: now - 3600, UpgradeGroup: "pro", PrevUserGroup: "default"}).Error)
+		require.NoError(t, DB.Create(&UserSubscription{UserId: stillActive.Id, PlanId: 1, Status: "active", StartTime: now - 3600, EndTime: now + 3600, UpgradeGroup: "pro", PrevUserGroup: ""}).Error)
+
+		items, err := ReconcileExpiredSubscriptionGroups(100, false)
+		require.NoError(t, err)
+		require.Len(t, items, 3)
+
+		assertGroupAndCache := func(userId int, want string) {
+			t.Helper()
+			var u User
+			require.NoError(t, DB.First(&u, userId).Error)
+			assert.Equal(t, want, u.Group)
+			cached, err := GetUserCache(userId)
+			require.NoError(t, err)
+			assert.Equal(t, want, cached.Group)
+		}
+		assertGroupAndCache(renewed.Id, "default")
+		assertGroupAndCache(chained.Id, "basic")
+		assertGroupAndCache(downgraded.Id, "member")
+		assertGroupAndCache(stillActive.Id, "pro")
+
+		// Second execution must be a clean no-op.
+		secondItems, err := ReconcileExpiredSubscriptionGroups(100, false)
+		require.NoError(t, err)
+		assert.Empty(t, secondItems)
+	})
 }

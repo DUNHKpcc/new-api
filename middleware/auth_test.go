@@ -12,9 +12,12 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/golang-jwt/jwt/v5"
@@ -612,4 +615,158 @@ func TestApplyWebSocketSubprotocolAuthorizationReadsRepeatedHeaders(t *testing.T
 
 	assert.True(t, applyWebSocketSubprotocolAuthorization(header))
 	assert.Equal(t, "Bearer sk-later-field", header.Get("Authorization"))
+}
+
+func TestTokenAuthWalletOnlyResolvesBaselineGroup(t *testing.T) {
+	setupDashboardAuthMiddlewareTest(t)
+	gin.SetMode(gin.TestMode)
+	require.NoError(t, model.DB.AutoMigrate(&model.UserSubscription{}))
+
+	origGroupRatio := ratio_setting.GetGroupRatioCopy()
+	origUsableGroups := setting.GetUserUsableGroupsCopy()
+	t.Cleanup(func() {
+		_ = ratio_setting.UpdateGroupRatioByJSONString(mustMarshalJSONForTest(t, origGroupRatio))
+		_ = setting.UpdateUserUsableGroupsByJSONString(mustMarshalJSONForTest(t, origUsableGroups))
+	})
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":2,"sub_high":5}`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"default","vip":"vip","sub_high":"sub_high"}`))
+
+	now := time.Now().Unix()
+
+	tests := []struct {
+		name               string
+		billingPref        string
+		tokenGroup         string
+		isGiftToken        bool
+		wantStatus         int
+		wantUserGroup      string
+		wantUsingGroup     string
+		wantBaselineCached bool
+	}{
+		{
+			name:               "wallet_only with implicit token group routes and bills on baseline",
+			billingPref:        "wallet_only",
+			tokenGroup:         "",
+			wantStatus:         http.StatusOK,
+			wantUserGroup:      "default",
+			wantUsingGroup:     "default",
+			wantBaselineCached: true,
+		},
+		{
+			name:               "wallet_only with explicit token group sub_high keeps explicit using group",
+			billingPref:        "wallet_only",
+			tokenGroup:         "sub_high",
+			wantStatus:         http.StatusOK,
+			wantUserGroup:      "default",
+			wantUsingGroup:     "sub_high",
+			wantBaselineCached: true,
+		},
+		{
+			name:               "wallet_only with explicit token group vip keeps vip using group and baseline user group",
+			billingPref:        "wallet_only",
+			tokenGroup:         "vip",
+			wantStatus:         http.StatusOK,
+			wantUserGroup:      "default",
+			wantUsingGroup:     "vip",
+			wantBaselineCached: true,
+		},
+		{
+			name:               "wallet_only with pcc agent gift token preserves subscription group for gift attempt",
+			billingPref:        "wallet_only",
+			tokenGroup:         "",
+			isGiftToken:        true,
+			wantStatus:         http.StatusOK,
+			wantUserGroup:      "sub_high",
+			wantUsingGroup:     "sub_high",
+			wantBaselineCached: false,
+		},
+		{
+			name:               "subscription_first with implicit token group keeps subscription group",
+			billingPref:        "subscription_first",
+			tokenGroup:         "",
+			wantStatus:         http.StatusOK,
+			wantUserGroup:      "sub_high",
+			wantUsingGroup:     "sub_high",
+			wantBaselineCached: false,
+		},
+	}
+
+	for i, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			user := &model.User{
+				Username:    fmt.Sprintf("wallet-auth-user-%d", i),
+				Password:    "password-placeholder",
+				Role:        common.RoleCommonUser,
+				Status:      common.UserStatusEnabled,
+				Group:       "sub_high",
+				Quota:       10000,
+				Setting:     fmt.Sprintf(`{"billing_preference":"%s"}`, tc.billingPref),
+				AuthVersion: 1,
+				AffCode:     fmt.Sprintf("wallet-auth-aff-%d", i),
+			}
+			require.NoError(t, model.DB.Create(user).Error)
+			require.NoError(t, model.DB.Create(&model.UserSubscription{
+				UserId:        user.Id,
+				PlanId:        1,
+				Status:        "active",
+				StartTime:     now - 300,
+				EndTime:       now + 3600,
+				UpgradeGroup:  "sub_high",
+				PrevUserGroup: "default",
+			}).Error)
+
+			tok := &model.Token{
+				UserId:         user.Id,
+				Key:            fmt.Sprintf("walletauthtoken%d", i),
+				Name:           "test-key",
+				Status:         common.TokenStatusEnabled,
+				UnlimitedQuota: true,
+				Group:          tc.tokenGroup,
+				ExpiredTime:    -1,
+			}
+			require.NoError(t, model.DB.Create(tok).Error)
+			if tc.isGiftToken {
+				slot := 1
+				require.NoError(t, model.DB.Create(&model.DesktopGrant{
+					PublicId:     fmt.Sprintf("gift-grant-%d", i),
+					UserId:       user.Id,
+					ClientId:     service.DesktopClientID,
+					DeviceIdHash: fmt.Sprintf("dev-hash-%d", i),
+					TokenId:      &tok.Id,
+					Scopes:       service.DesktopAuthorizationScopes,
+					Status:       model.DesktopGrantStatusActive,
+					ActiveSlot:   &slot,
+					CreatedTime:  now,
+					ExpiredTime:  now + 3600,
+				}).Error)
+			}
+
+			var gotUserGroup, gotUsingGroup string
+			var gotBaselineResolved bool
+			router := gin.New()
+			router.GET("/v1/models", TokenAuth(), func(c *gin.Context) {
+				gotUserGroup = common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+				gotUsingGroup = common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+				gotBaselineResolved = common.GetContextKeyBool(c, constant.ContextKeyWalletBaselineResolved)
+				c.Status(http.StatusOK)
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+			req.Header.Set("Authorization", "Bearer sk-"+tok.Key)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			assert.Equal(t, tc.wantUserGroup, gotUserGroup)
+			assert.Equal(t, tc.wantUsingGroup, gotUsingGroup)
+			assert.Equal(t, tc.wantBaselineCached, gotBaselineResolved)
+		})
+	}
+}
+
+func mustMarshalJSONForTest(t *testing.T, v any) string {
+	t.Helper()
+	b, err := common.Marshal(v)
+	require.NoError(t, err)
+	return string(b)
 }

@@ -33,6 +33,9 @@ func StartSubscriptionQuotaResetTask() {
 		}
 		gopool.Go(func() {
 			logger.LogInfo(context.Background(), fmt.Sprintf("subscription quota reset task started: tick=%s", subscriptionResetTickInterval))
+			if common.GetEnvOrDefaultBool("SUBSCRIPTION_RECONCILE_EXPIRED_GROUPS", false) {
+				reconcileExpiredSubscriptionGroupsOnce()
+			}
 			ticker := time.NewTicker(subscriptionResetTickInterval)
 			defer ticker.Stop()
 
@@ -89,5 +92,20 @@ func runSubscriptionQuotaResetOnce() {
 	}
 	if common.DebugEnabled && (totalReset > 0 || totalExpired > 0) {
 		logger.LogDebug(ctx, "subscription maintenance: reset_count=%d, expired_count=%d", totalReset, totalExpired)
+	}
+}
+
+func reconcileExpiredSubscriptionGroupsOnce() {
+	ctx := context.Background()
+	dryRun := common.GetEnvOrDefaultBool("SUBSCRIPTION_RECONCILE_EXPIRED_GROUPS_DRY_RUN", false)
+	limit := common.GetEnvOrDefault("SUBSCRIPTION_RECONCILE_EXPIRED_GROUPS_LIMIT", 5000)
+	items, err := model.ReconcileExpiredSubscriptionGroups(limit, dryRun)
+	if err != nil {
+		logger.LogWarn(ctx, fmt.Sprintf("expired subscription group reconcile failed (dry_run=%t, reconciled=%d): %v", dryRun, len(items), err))
+		return
+	}
+	logger.LogInfo(ctx, fmt.Sprintf("expired subscription group reconcile finished (dry_run=%t, count=%d)", dryRun, len(items)))
+	for _, item := range items {
+		logger.LogInfo(ctx, fmt.Sprintf("expired subscription group reconcile user=%d: %s -> %s (dry_run=%t)", item.UserId, item.CurrentGroup, item.TargetGroup, dryRun))
 	}
 }

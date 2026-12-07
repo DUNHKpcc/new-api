@@ -80,11 +80,11 @@ func TestFixedPriceBillingDatabaseMatrix(t *testing.T) {
 			model.DB, model.LOG_DB = db, logDB
 			common.SetDatabaseTypes(dialect.name, dialect.name)
 			t.Cleanup(func() { model.DB, model.LOG_DB = oldDB, oldLogDB; common.SetDatabaseTypes(oldMainType, oldLogType) })
-			// NewBillingSession checks whether the request token belongs to a
-			// desktop grant before selecting its funding source. Keep that table
-			// in this isolated matrix fixture so the check exercises the real
-			// zero-grant path instead of surfacing a synthetic 500.
-			require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}, &model.Channel{}, &model.DesktopGrant{}))
+			// NewBillingSession checks desktop grants and active subscription
+			// upgrade groups before selecting its funding source. Keep those
+			// tables in this isolated matrix fixture so the checks exercise the
+			// real zero-row paths instead of surfacing a synthetic 500.
+			require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}, &model.Channel{}, &model.DesktopGrant{}, &model.UserSubscription{}))
 			require.NoError(t, logDB.AutoMigrate(&model.Log{}))
 			versionQuery := "select version()"
 			if dialect.name == common.DatabaseTypeSQLite {
