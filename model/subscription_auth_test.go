@@ -404,6 +404,16 @@ func TestExpireDueSubscriptions_GroupReversionAndChaining(t *testing.T) {
 			wantExpired: 1,
 			wantGroup:   "vip",
 		},
+		{
+			name:      "native default buying default plan then vip plan reverts to default on expiry",
+			userGroup: "vip",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "active", StartTime: now - 200, EndTime: now - 20, UpgradeGroup: "default", PrevUserGroup: ""},
+				{PlanId: 2, Status: "active", StartTime: now - 100, EndTime: now - 10, UpgradeGroup: "vip", PrevUserGroup: "default"},
+			},
+			wantExpired: 2,
+			wantGroup:   "default",
+		},
 	}
 
 	for _, tc := range tests {
@@ -656,6 +666,15 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "sub_high", PrevUserGroup: ""},
 			},
 			wantBaseline: "",
+		},
+		{
+			name:         "native default buying default plan then overlapping vip plan preserves default baseline",
+			currentGroup: "vip",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "active", StartTime: now - 200, EndTime: now + 1800, UpgradeGroup: "default", PrevUserGroup: ""},
+				{PlanId: 2, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "vip", PrevUserGroup: "default"},
+			},
+			wantBaseline: "default",
 		},
 	}
 

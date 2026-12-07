@@ -430,16 +430,21 @@ func resolveWalletTargetGroups(c *gin.Context, info *relaycommon.RelayInfo) (use
 		return "", "", false, nil
 	}
 	ensureOriginalGroupSnapshot(info)
-	if info.WalletBaselineResolved {
-		return info.UserGroup, info.UsingGroup, false, nil
-	}
 	origUser := strings.TrimSpace(info.OriginalUserGroup)
-	if info.UserId <= 0 || origUser == "" {
-		return info.UserGroup, info.UsingGroup, false, nil
-	}
-	baseline, err := model.ResolveUserWalletBaselineGroup(info.UserId, origUser)
-	if err != nil {
-		return "", "", false, err
+	var baseline string
+	if info.WalletBaselineResolved {
+		baseline = strings.TrimSpace(info.WalletBaselineGroup)
+	} else {
+		if info.UserId <= 0 || origUser == "" {
+			return info.UserGroup, info.UsingGroup, false, nil
+		}
+		baseline, err = model.ResolveUserWalletBaselineGroup(info.UserId, origUser)
+		if err != nil {
+			return "", "", false, err
+		}
+		baseline = strings.TrimSpace(baseline)
+		info.WalletBaselineResolved = true
+		info.WalletBaselineGroup = baseline
 	}
 	if baseline == "" || baseline == origUser {
 		return info.UserGroup, info.UsingGroup, false, nil
@@ -477,6 +482,9 @@ func ShouldForcePreConsumeForWalletGroup(c *gin.Context, info *relaycommon.Relay
 	}
 	hasPaidModel := false
 	if snap := info.TieredBillingSnapshot; snap != nil && snap.BillingMode == "tiered_expr" {
+		if snap.EstimatedBillingUnit == billingexpr.BillingUnitRequest && snap.EstimatedFixedPrice != nil && *snap.EstimatedFixedPrice == 0 {
+			return false
+		}
 		hasPaidModel = true
 	} else if info.PriceData.UsePrice {
 		hasPaidModel = info.PriceData.ModelPrice > 0
@@ -490,10 +498,15 @@ func ShouldForcePreConsumeForWalletGroup(c *gin.Context, info *relaycommon.Relay
 		return false
 	}
 	targetUser, targetUsing, changed, err := resolveWalletTargetGroups(c, info)
-	if err != nil || !changed {
+	if err != nil {
+		// Fail closed: enter PreConsumeBilling so the lookup error surfaces
+		// instead of letting a potentially paid wallet request skip billing.
+		return true
+	}
+	if !changed {
 		return false
 	}
-	return computeGroupRatioInfo(targetUser, targetUsing).GroupRatio > 0
+	return computeGroupRatioInfo(targetUser, targetUsing).GroupRatio != 0
 }
 
 func applyBillingGroupForFunding(c *gin.Context, info *relaycommon.RelayInfo, fundingSource string, fallbackPreConsume int) (int, *types.NewAPIError) {
@@ -527,6 +540,14 @@ func applyBillingGroupForFunding(c *gin.Context, info *relaycommon.RelayInfo, fu
 
 	newGroupRatioInfo := computeGroupRatioInfo(targetUser, targetUsing)
 	newRatio := newGroupRatioInfo.GroupRatio
+	if newRatio < 0 {
+		return 0, types.NewErrorWithStatusCode(
+			fmt.Errorf("group ratio cannot be negative: %g", newRatio),
+			types.ErrorCodeModelPriceError,
+			http.StatusBadRequest,
+			types.ErrOptionWithSkipRetry(),
+		)
+	}
 	enableFreePreConsume := operation_setting.GetQuotaSetting().EnableFreeModelPreConsume
 
 	var (
@@ -545,7 +566,6 @@ func applyBillingGroupForFunding(c *gin.Context, info *relaycommon.RelayInfo, fu
 			if snap.TaskUsageBilling {
 				q, clamp := common.QuotaRoundChecked(snap.EstimatedQuotaBeforeGroup * newRatio)
 				if clamp != nil {
-					noteQuotaClamp(info, clamp)
 					return 0, types.NewErrorWithStatusCode(clamp, types.ErrorCodeModelPriceError, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 				}
 				newQuota = q
@@ -579,7 +599,6 @@ func applyBillingGroupForFunding(c *gin.Context, info *relaycommon.RelayInfo, fu
 			if !common.StringsContains(constant.TaskPricePatches, info.OriginModelName) {
 				q, clamp := common.QuotaFromFloatChecked(info.PriceData.ApplyOtherRatiosToFloat(float64(baseQuota)))
 				if clamp != nil {
-					noteQuotaClamp(info, clamp)
 					return 0, types.NewErrorWithStatusCode(clamp, types.ErrorCodeModelPriceError, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 				}
 				newQuota = q
@@ -618,6 +637,15 @@ func applyBillingGroupForFunding(c *gin.Context, info *relaycommon.RelayInfo, fu
 				newQuota = q
 			}
 		}
+	}
+
+	if newQuota < 0 {
+		return 0, types.NewErrorWithStatusCode(
+			fmt.Errorf("repriced pre-consume quota cannot be negative: %d", newQuota),
+			types.ErrorCodeModelPriceError,
+			http.StatusBadRequest,
+			types.ErrOptionWithSkipRetry(),
+		)
 	}
 
 	info.UserGroup = targetUser
@@ -699,6 +727,19 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 		if repriceErr != nil {
 			return nil, repriceErr
 		}
+		if relayInfo.PriceData.FreeModel && subPreConsume == 0 {
+			session := &BillingSession{
+				relayInfo: relayInfo,
+				funding: &SubscriptionFunding{
+					requestId: relayInfo.RequestId,
+					userId:    relayInfo.UserId,
+					modelName: relayInfo.GetBillingModelName(),
+					scope:     scope,
+				},
+			}
+			session.syncRelayInfo()
+			return session, nil
+		}
 		subConsume := int64(subPreConsume)
 		if subConsume <= 0 {
 			subConsume = 1
@@ -743,7 +784,9 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 	case "wallet_first":
 		session, err := tryWallet(true)
 		if err != nil {
-			if err.GetErrorCode() == types.ErrorCodeInsufficientUserQuota {
+			var clamp *common.QuotaClamp
+			if err.GetErrorCode() == types.ErrorCodeInsufficientUserQuota ||
+				(err.GetErrorCode() == types.ErrorCodeModelPriceError && errors.As(err.Err, &clamp)) {
 				return trySubscription(model.SubscriptionUsageScopeStandard)
 			}
 			return nil, err
@@ -752,12 +795,16 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 	case "subscription_first":
 		fallthrough
 	default:
-		hasSub, hasMatchingUpgrade, subCheckErr := model.GetActiveSubscriptionBillingState(relayInfo.UserId, relayInfo.OriginalUserGroup)
+		hasSub, baselineGroup, subCheckErr := model.GetActiveSubscriptionBillingState(relayInfo.UserId, relayInfo.OriginalUserGroup)
 		if subCheckErr != nil {
 			return nil, types.NewError(subCheckErr, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
 		}
+		if !relayInfo.WalletBaselineResolved {
+			relayInfo.WalletBaselineResolved = true
+			relayInfo.WalletBaselineGroup = baselineGroup
+		}
 		if !hasSub {
-			return tryWallet(hasMatchingUpgrade)
+			return tryWallet(relayInfo.WalletBaselineGroup != "")
 		}
 		session, apiErr := trySubscription(model.SubscriptionUsageScopeStandard)
 		if apiErr != nil {
@@ -768,7 +815,7 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 					return nil, types.NewError(overflowErr, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
 				}
 				if allowOverflow {
-					return tryWallet(hasMatchingUpgrade)
+					return tryWallet(relayInfo.WalletBaselineGroup != "")
 				}
 				return nil, apiErr
 			}

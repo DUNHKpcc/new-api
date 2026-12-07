@@ -776,4 +776,108 @@ func TestWalletGroupRepricingZeroRatioGuardAndModes(t *testing.T) {
 			return u.Quota == 2000 && tk.RemainQuota == 5000
 		}, 3*time.Second, 20*time.Millisecond)
 	})
+
+	t.Run("explicit fixed(0), expiry race cache, negative ratio guard, wallet overflow fallback, and 0x subscription preservation", func(t *testing.T) {
+		c := newTestBillingGinContext()
+
+		// 1) Explicit fixed(0) remains free even when upgrade_group is 0x and baseline is 1x.
+		user1 := model.User{Username: "fixed0-user", Password: "unused", Status: common.UserStatusEnabled, Group: "sub_free", Quota: 0, AuthVersion: 1, AffCode: "fixed0-aff"}
+		require.NoError(t, db.Create(&user1).Error)
+		sub1 := model.UserSubscription{
+			UserId: user1.Id, PlanId: plan.Id, Status: "active", StartTime: now - 60, EndTime: now + 3600,
+			UpgradeGroup: "sub_free", PrevUserGroup: "default", AmountTotal: 1000, AmountUsed: 1000, AllowWalletOverflow: false,
+		}
+		require.NoError(t, db.Create(&sub1).Error)
+
+		zeroFixed := 0.0
+		fixedZeroInfo := &relaycommon.RelayInfo{
+			UserId: user1.Id, UserGroup: "sub_free", UsingGroup: "sub_free",
+			UserSetting: dto.UserSetting{BillingPreference: "wallet_only"},
+			PriceData:   hosttypes.PriceData{FreeModel: true, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 0}},
+			TieredBillingSnapshot: &billingexpr.BillingSnapshot{
+				BillingMode:          billing_setting.BillingModeTieredExpr,
+				EstimatedBillingUnit: billingexpr.BillingUnitRequest,
+				EstimatedFixedPrice:  &zeroFixed,
+			},
+		}
+		assert.False(t, ShouldForcePreConsumeForWalletGroup(c, fixedZeroInfo))
+
+		// 2) subscription_first on 0x subscription keeps free subscription path even when quota is full and overflow is disabled.
+		freeSubInfo := &relaycommon.RelayInfo{
+			RequestId: "req-0x-sub-free", UserId: user1.Id, IsPlayground: true,
+			UserGroup: "sub_free", UsingGroup: "sub_free", OriginalUserGroup: "sub_free", OriginalUsingGroup: "sub_free",
+			OriginModelName: "paid-per-call",
+			UserSetting:     dto.UserSetting{BillingPreference: "subscription_first"},
+			PriceData:       hosttypes.PriceData{FreeModel: true, UsePrice: true, ModelPrice: 0.002, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 0, GroupSpecialRatio: -1}},
+		}
+		assert.True(t, ShouldForcePreConsumeForWalletGroup(c, freeSubInfo))
+		require.Nil(t, PreConsumeBilling(c, 0, freeSubInfo))
+		assert.Equal(t, BillingSourceSubscription, freeSubInfo.BillingSource)
+		assert.Equal(t, 0, freeSubInfo.FinalPreConsumedQuota)
+
+		// 3) Guard caches resolved baseline so expiry between guard and PreConsumeBilling still charges wallet at 1x.
+		user2 := model.User{Username: "race-user", Password: "unused", Status: common.UserStatusEnabled, Group: "sub_free", Quota: 5000, AuthVersion: 1, AffCode: "race-aff"}
+		require.NoError(t, db.Create(&user2).Error)
+		sub2 := model.UserSubscription{
+			UserId: user2.Id, PlanId: plan.Id, Status: "active", StartTime: now - 60, EndTime: now + 3600,
+			UpgradeGroup: "sub_free", PrevUserGroup: "default", AmountTotal: 1000, AllowWalletOverflow: true,
+		}
+		require.NoError(t, db.Create(&sub2).Error)
+		raceInfo := &relaycommon.RelayInfo{
+			RequestId: "req-race-guard", UserId: user2.Id, IsPlayground: true,
+			UserGroup: "sub_free", UsingGroup: "sub_free", OriginalUserGroup: "sub_free", OriginalUsingGroup: "sub_free",
+			OriginModelName: "paid-per-call",
+			UserSetting:     dto.UserSetting{BillingPreference: "wallet_only"},
+			PriceData:       hosttypes.PriceData{FreeModel: true, UsePrice: true, ModelPrice: 0.002, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 0, GroupSpecialRatio: -1}},
+		}
+		assert.True(t, ShouldForcePreConsumeForWalletGroup(c, raceInfo))
+		// Simulate expiry sweep completing before PreConsumeBilling runs.
+		require.NoError(t, db.Model(&sub2).Update("status", "expired").Error)
+		require.Nil(t, PreConsumeBilling(c, 0, raceInfo))
+		assert.Equal(t, BillingSourceWallet, raceInfo.BillingSource)
+		assert.Equal(t, "default", raceInfo.UsingGroup)
+		assert.Equal(t, 1000, raceInfo.FinalPreConsumedQuota)
+
+		// 4) Negative repriced quota (from negative GroupGroupRatio) is rejected before mutating RelayInfo.
+		require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(`{"default":{"vip":-1.0}}`))
+		user3 := model.User{Username: "neg-ratio-user", Password: "unused", Status: common.UserStatusEnabled, Group: "sub_high", Quota: 5000, AuthVersion: 1, AffCode: "neg-aff"}
+		require.NoError(t, db.Create(&user3).Error)
+		require.NoError(t, db.Create(&model.UserSubscription{
+			UserId: user3.Id, PlanId: plan.Id, Status: "active", StartTime: now - 60, EndTime: now + 3600,
+			UpgradeGroup: "sub_high", PrevUserGroup: "default", AmountTotal: 10000,
+		}).Error)
+		negInfo := &relaycommon.RelayInfo{
+			RequestId: "req-neg-ratio", UserId: user3.Id, IsPlayground: true,
+			UserGroup: "sub_high", UsingGroup: "vip", OriginalUserGroup: "sub_high", OriginalUsingGroup: "vip",
+			ExplicitTokenGroup: "vip", OriginModelName: "paid-per-call",
+			UserSetting: dto.UserSetting{BillingPreference: "wallet_only"},
+			PriceData:   hosttypes.PriceData{UsePrice: true, ModelPrice: 0.002, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 2.0, GroupSpecialRatio: -1}, QuotaToPreConsume: 2000},
+		}
+		negErr := PreConsumeBilling(c, 2000, negInfo)
+		require.NotNil(t, negErr)
+		assert.Equal(t, types.ErrorCodeModelPriceError, negErr.GetErrorCode())
+		assert.Equal(t, "sub_high", negInfo.UserGroup)
+
+		// 5) wallet_first falls back to valid subscription when only wallet baseline overflows int32 quota.
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":10,"sub_low":1}`))
+		user4 := model.User{Username: "overflow-fallback-user", Password: "unused", Status: common.UserStatusEnabled, Group: "sub_low", Quota: 0, AuthVersion: 1, AffCode: "overflow-aff"}
+		require.NoError(t, db.Create(&user4).Error)
+		sub4 := model.UserSubscription{
+			UserId: user4.Id, PlanId: plan.Id, Status: "active", StartTime: now - 60, EndTime: now + 3600,
+			UpgradeGroup: "sub_low", PrevUserGroup: "default", AmountTotal: 600_000_000, AllowWalletOverflow: true,
+		}
+		require.NoError(t, db.Create(&sub4).Error)
+		overflowInfo := &relaycommon.RelayInfo{
+			RequestId: "req-wallet-overflow-fallback", UserId: user4.Id, IsPlayground: true,
+			UserGroup: "sub_low", UsingGroup: "sub_low", OriginalUserGroup: "sub_low", OriginalUsingGroup: "sub_low",
+			OriginModelName: "huge-per-call",
+			UserSetting:     dto.UserSetting{BillingPreference: "wallet_first"},
+			PriceData:       hosttypes.PriceData{UsePrice: true, ModelPrice: 1000, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1.0, GroupSpecialRatio: -1}, QuotaToPreConsume: 500_000_000},
+		}
+		require.Nil(t, PreConsumeBilling(c, 500_000_000, overflowInfo))
+		assert.Equal(t, BillingSourceSubscription, overflowInfo.BillingSource)
+		assert.Equal(t, "sub_low", overflowInfo.UsingGroup)
+		assert.Equal(t, 500_000_000, overflowInfo.FinalPreConsumedQuota)
+		assert.Nil(t, overflowInfo.QuotaClamp)
+	})
 }

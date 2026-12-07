@@ -549,21 +549,26 @@ func resolveOriginalUserGroupTx(tx *gorm.DB, userId int, upgradedGroup string, a
 			return ""
 		}
 
+		hasTransition := false
 		for _, s := range subs {
 			if _, ok := inSpell[s.Id]; !ok {
-				continue
-			}
-			if _, seen := visitedSubs[s.Id]; seen {
 				continue
 			}
 			prev := strings.TrimSpace(s.PrevUserGroup)
 			if prev == "" || prev == group {
 				continue
 			}
+			hasTransition = true
+			if _, seen := visitedSubs[s.Id]; seen {
+				continue
+			}
 			visitedSubs[s.Id] = struct{}{}
 			if resolved := walk(prev, s.StartTime); resolved != "" && resolved != startGroup {
 				return resolved
 			}
+		}
+		if !hasTransition && group != startGroup {
+			return group
 		}
 		return ""
 	}
@@ -1256,35 +1261,45 @@ func HasActiveUserSubscription(userId int) (bool, error) {
 }
 
 // GetActiveSubscriptionBillingState inspects a user's status="active" non-gift
-// subscriptions in one indexed query, returning whether any subscription is
-// currently unexpired (hasUsable) and whether any of them (including rows
-// awaiting the periodic expiry sweep) grants currentGroup (hasMatchingUpgrade).
-func GetActiveSubscriptionBillingState(userId int, currentGroup string) (hasUsable bool, hasMatchingUpgrade bool, err error) {
+// subscriptions in one indexed query using the database clock, returning
+// whether any subscription is currently unexpired (hasUsable) and the resolved
+// pre-upgrade baseline group (baselineGroup) when currentGroup is granted by an
+// active subscription (including rows awaiting the periodic expiry sweep).
+func GetActiveSubscriptionBillingState(userId int, currentGroup string) (hasUsable bool, baselineGroup string, err error) {
 	if userId <= 0 {
-		return false, false, errors.New("invalid userId")
+		return false, "", errors.New("invalid userId")
 	}
-	now := common.GetTimestamp()
+	now := GetDBTimestamp()
 	current := strings.TrimSpace(currentGroup)
-	var rows []struct {
-		EndTime      int64
-		UpgradeGroup string
-	}
-	if err := DB.Model(&UserSubscription{}).
-		Select("end_time, upgrade_group").
+	var rows []UserSubscription
+	if err := DB.Select("id, start_time, end_time, upgrade_group, prev_user_group").
 		Where("user_id = ? AND status = ? AND (source IS NULL OR source <> ?)",
 			userId, "active", UserSubscriptionSourcePccAgentGift).
 		Find(&rows).Error; err != nil {
-		return false, false, err
+		return false, "", err
 	}
+	var matching []UserSubscription
 	for _, r := range rows {
 		if r.EndTime > now {
 			hasUsable = true
 		}
 		if current != "" && strings.TrimSpace(r.UpgradeGroup) == current {
-			hasMatchingUpgrade = true
+			matching = append(matching, r)
 		}
 	}
-	return hasUsable, hasMatchingUpgrade, nil
+	if len(matching) == 0 {
+		return hasUsable, "", nil
+	}
+	anchorTime := maxSubscriptionStartTime(matching, current)
+	target, err := resolveOriginalUserGroupTx(DB, userId, current, anchorTime)
+	if err != nil {
+		return hasUsable, "", err
+	}
+	target = strings.TrimSpace(target)
+	if target != "" && target != current {
+		return hasUsable, target, nil
+	}
+	return hasUsable, "", nil
 }
 
 // UserActiveSubscriptionsAllowWalletOverflow returns whether wallet balance may be used
@@ -1580,7 +1595,8 @@ func ExpireDueSubscriptions(limit int) (int, error) {
 		userExpiredCount := 0
 		err := DB.Transaction(func(tx *gorm.DB) error {
 			var dueSubs []UserSubscription
-			if err := tx.Where("user_id = ? AND status = ? AND end_time > 0 AND end_time <= ?", userId, "active", now).
+			if err := lockForUpdate(tx).
+				Where("user_id = ? AND status = ? AND end_time > 0 AND end_time <= ?", userId, "active", now).
 				Order("end_time asc, id asc").
 				Find(&dueSubs).Error; err != nil {
 				return err

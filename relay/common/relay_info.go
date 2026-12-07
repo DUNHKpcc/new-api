@@ -91,7 +91,8 @@ type RelayInfo struct {
 	UserGroup              string // 用户所在分组
 	OriginalUserGroup      string // 进入计费前的原始用户分组快照
 	OriginalUsingGroup     string // 进入计费前的原始使用分组快照
-	WalletBaselineResolved bool   // TokenAuth 已完成 wallet_only 基线解析，避免重复查库
+	WalletBaselineResolved bool   // 已完成钱包基线解析，避免重复查库与并发过期竞态
+	WalletBaselineGroup    string // 已缓存的钱包基线分组（为空表示无需替换）
 	TokenUnlimited         bool
 	StartTime              time.Time
 	FirstResponseTime      time.Time

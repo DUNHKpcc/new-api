@@ -527,10 +527,12 @@ func RelayMidjourneySubmit(c *gin.Context, relayInfo *relaycommon.RelayInfo) *dt
 
 	modelName := service.CovertMjpActionToModelName(midjRequest.Action)
 
-	if err := service.ApplyWalletBaselineGroup(c, relayInfo); err != nil {
-		return &dto.MidjourneyResponse{
-			Code:        4,
-			Description: err.Error(),
+	if consumeQuota {
+		if err := service.ApplyWalletBaselineGroup(c, relayInfo); err != nil {
+			return &dto.MidjourneyResponse{
+				Code:        4,
+				Description: err.Error(),
+			}
 		}
 	}
 	priceData, err := helper.ModelPriceHelperPerCall(c, relayInfo)
