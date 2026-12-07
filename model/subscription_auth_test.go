@@ -558,11 +558,13 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 		currentGroup string
 		subs         []UserSubscription
 		wantBaseline string
+		wantUsable   bool
 	}{
 		{
 			name:         "no subscriptions",
 			currentGroup: "default",
 			wantBaseline: "",
+			wantUsable:   false,
 		},
 		{
 			name:         "active subscription without upgrade group",
@@ -571,6 +573,7 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600},
 			},
 			wantBaseline: "",
+			wantUsable:   true,
 		},
 		{
 			name:         "single active upgraded subscription reverts to prev_user_group",
@@ -579,6 +582,7 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "sub_high", PrevUserGroup: "default"},
 			},
 			wantBaseline: "default",
+			wantUsable:   true,
 		},
 		{
 			name:         "renewed active subscription with empty prev_user_group traces back to baseline",
@@ -588,6 +592,48 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "sub_high", PrevUserGroup: ""},
 			},
 			wantBaseline: "default",
+			wantUsable:   true,
+		},
+		{
+			name:         "renewal created before expiry sweep links unswept active predecessor",
+			currentGroup: "pro",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "active", StartTime: now - 7200, EndTime: now - 10, UpgradeGroup: "pro", PrevUserGroup: "default"},
+				{PlanId: 1, Status: "active", StartTime: now - 5, EndTime: now + 3600, UpgradeGroup: "pro", PrevUserGroup: ""},
+			},
+			wantBaseline: "default",
+			wantUsable:   true,
+		},
+		{
+			name:         "same-second transitions pro->enterprise->pro->enterprise preserve pro baseline using ID order",
+			currentGroup: "enterprise",
+			subs: []UserSubscription{
+				{PlanId: 2, Status: "active", StartTime: now - 50, EndTime: now + 3600, UpgradeGroup: "enterprise", PrevUserGroup: "pro"},
+				{PlanId: 1, Status: "active", StartTime: now - 50, EndTime: now + 3600, UpgradeGroup: "pro", PrevUserGroup: "enterprise"},
+				{PlanId: 2, Status: "active", StartTime: now - 50, EndTime: now + 3600, UpgradeGroup: "enterprise", PrevUserGroup: "pro"},
+			},
+			wantBaseline: "pro",
+			wantUsable:   true,
+		},
+		{
+			name:         "shorter expired upgrade kept active by longer overlapping subscription still reverts to baseline",
+			currentGroup: "enterprise",
+			subs: []UserSubscription{
+				{PlanId: 1, Status: "active", StartTime: now - 7200, EndTime: now + 3600, UpgradeGroup: "pro", PrevUserGroup: "default"},
+				{PlanId: 2, Status: "expired", StartTime: now - 3600, EndTime: now - 60, UpgradeGroup: "enterprise", PrevUserGroup: "pro"},
+			},
+			wantBaseline: "default",
+			wantUsable:   true,
+		},
+		{
+			name:         "non-overlapping older expired enterprise row does not override manual group while pro is active",
+			currentGroup: "enterprise",
+			subs: []UserSubscription{
+				{PlanId: 2, Status: "expired", StartTime: now - 20000, EndTime: now - 10000, UpgradeGroup: "enterprise", PrevUserGroup: "default"},
+				{PlanId: 1, Status: "active", StartTime: now - 3600, EndTime: now + 3600, UpgradeGroup: "pro", PrevUserGroup: "default"},
+			},
+			wantBaseline: "",
+			wantUsable:   true,
 		},
 		{
 			name:         "chained multi-tier active upgrade traces across overlapping tiers",
@@ -597,6 +643,7 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 				{PlanId: 2, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "enterprise", PrevUserGroup: "pro"},
 			},
 			wantBaseline: "default",
+			wantUsable:   true,
 		},
 		{
 			name:         "active subscription awaiting expiry sweep still reverts wallet group",
@@ -605,6 +652,7 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 				{PlanId: 1, Status: "active", StartTime: now - 7200, EndTime: now - 15, UpgradeGroup: "sub_high", PrevUserGroup: "default"},
 			},
 			wantBaseline: "default",
+			wantUsable:   false,
 		},
 		{
 			name:         "already expired subscription does not override manually kept group",
@@ -613,6 +661,7 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 				{PlanId: 1, Status: "expired", StartTime: now - 7200, EndTime: now - 3600, UpgradeGroup: "sub_high", PrevUserGroup: "default"},
 			},
 			wantBaseline: "",
+			wantUsable:   false,
 		},
 		{
 			name:         "admin manually assigned group differing from active upgrade_group is untouched",
@@ -621,6 +670,7 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "sub_high", PrevUserGroup: "default"},
 			},
 			wantBaseline: "",
+			wantUsable:   true,
 		},
 		{
 			name:         "pcc agent gift subscription never triggers baseline override",
@@ -629,6 +679,7 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 				{PlanId: 1, Status: "active", Source: UserSubscriptionSourcePccAgentGift, StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "sub_high", PrevUserGroup: "default"},
 			},
 			wantBaseline: "",
+			wantUsable:   false,
 		},
 		{
 			name:         "native group user with empty prev_user_group is not downgraded by plan downgrade_group",
@@ -637,6 +688,7 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "sub_high", PrevUserGroup: "", DowngradeGroup: "default"},
 			},
 			wantBaseline: "",
+			wantUsable:   true,
 		},
 		{
 			name:         "re-entry cycle A->B->C->B across 3 active subscriptions recovers special baseline A",
@@ -647,6 +699,7 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "pro", PrevUserGroup: "enterprise"},
 			},
 			wantBaseline: "vip_custom",
+			wantUsable:   true,
 		},
 		{
 			name:         "sequential re-entry cycle A->B->C->B where first B already expired recovers special baseline A",
@@ -657,6 +710,7 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "pro", PrevUserGroup: "enterprise"},
 			},
 			wantBaseline: "vip_custom",
+			wantUsable:   true,
 		},
 		{
 			name:         "stale expired same-group history does not pollute manual group on new subscription",
@@ -666,6 +720,7 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 				{PlanId: 1, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "sub_high", PrevUserGroup: ""},
 			},
 			wantBaseline: "",
+			wantUsable:   true,
 		},
 		{
 			name:         "native default buying default plan then overlapping vip plan preserves default baseline",
@@ -675,6 +730,7 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 				{PlanId: 2, Status: "active", StartTime: now - 100, EndTime: now + 3600, UpgradeGroup: "vip", PrevUserGroup: "default"},
 			},
 			wantBaseline: "default",
+			wantUsable:   true,
 		},
 	}
 
@@ -691,6 +747,11 @@ func TestResolveUserWalletBaselineGroup(t *testing.T) {
 			got, err := ResolveUserWalletBaselineGroup(user.Id, tc.currentGroup)
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantBaseline, got)
+
+			hasUsable, stateBaseline, err := GetActiveSubscriptionBillingState(user.Id, tc.currentGroup)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantUsable, hasUsable)
+			assert.Equal(t, tc.wantBaseline, stateBaseline)
 		})
 	}
 }

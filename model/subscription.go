@@ -474,30 +474,40 @@ func activeSubscriptionUpgradeGroupTx(tx *gorm.DB, userId int, excludeId int, no
 	return strings.TrimSpace(subs[0].UpgradeGroup), nil
 }
 
-func maxSubscriptionStartTime(subs []UserSubscription, group string) int64 {
+func maxSubscriptionStart(subs []UserSubscription, group string) (int64, int) {
 	var anchor int64
+	var anchorID int
 	for _, s := range subs {
 		if group != "" && strings.TrimSpace(s.UpgradeGroup) != group {
 			continue
 		}
-		if s.StartTime > anchor {
+		if s.StartTime > anchor || (s.StartTime == anchor && s.Id > anchorID) {
 			anchor = s.StartTime
+			anchorID = s.Id
 		}
 	}
-	return anchor
+	return anchor, anchorID
+}
+
+func subscriptionsOverlap(a, b UserSubscription) bool {
+	if a.EndTime > 0 && b.StartTime > 0 && a.EndTime < b.StartTime {
+		return false
+	}
+	if b.EndTime > 0 && a.StartTime > 0 && b.EndTime < a.StartTime {
+		return false
+	}
+	return true
 }
 
 // resolveOriginalUserGroupTx recovers the pre-upgrade baseline group for a user
 // currently in upgradedGroup by walking backwards through the uninterrupted
-// overlapping subscription chain anchored at anchorTime.
+// overlapping subscription chain anchored at (anchorTime, anchorID).
 //
 // Each hop expands the connected overlapping spell of subscriptions granting
-// the current group at anchorTime (preventing gaps from pulling in stale
-// pre-manual-change history even on the first hop) and traverses unvisited
-// subscriptions by ID (recovering the true baseline across multi-subscription
-// re-entry cycles such as A -> B -> C -> B while still rejecting pure cycles
-// with no external baseline).
-func resolveOriginalUserGroupTx(tx *gorm.DB, userId int, upgradedGroup string, anchorTime int64) (string, error) {
+// the current group at (anchorTime, anchorID) — using (StartTime, ID) order to
+// break same-second ties and keeping unswept active rows linked across
+// pre-sweep renewals — and traverses unvisited subscriptions by ID.
+func resolveOriginalUserGroupTx(tx *gorm.DB, userId int, upgradedGroup string, anchorTime int64, anchorID int) (string, error) {
 	startGroup := strings.TrimSpace(upgradedGroup)
 	if tx == nil || userId <= 0 || startGroup == "" {
 		return "", nil
@@ -515,9 +525,10 @@ func resolveOriginalUserGroupTx(tx *gorm.DB, userId int, upgradedGroup string, a
 	}
 
 	visitedSubs := make(map[int]struct{}, len(subs))
-	var walk func(group string, ts int64) string
-	walk = func(group string, ts int64) string {
+	var walk func(group string, ts int64, cutoffID int) string
+	walk = func(group string, ts int64, cutoffID int) string {
 		earliest := ts
+		earliestCutoffID := cutoffID
 		inSpell := make(map[int]struct{})
 		for {
 			added := false
@@ -528,13 +539,19 @@ func resolveOriginalUserGroupTx(tx *gorm.DB, userId int, upgradedGroup string, a
 				if _, ok := inSpell[s.Id]; ok {
 					continue
 				}
-				if earliest > 0 && s.StartTime > 0 && (s.StartTime > earliest || (s.EndTime != 0 && s.EndTime < earliest)) {
-					continue
+				if earliest > 0 && s.StartTime > 0 {
+					if s.StartTime > earliest || (s.StartTime == earliest && earliestCutoffID > 0 && s.Id >= earliestCutoffID) {
+						continue
+					}
+					if s.EndTime != 0 && s.EndTime < earliest && s.Status != "active" {
+						continue
+					}
 				}
 				inSpell[s.Id] = struct{}{}
 				added = true
 				if s.StartTime > 0 && (earliest == 0 || s.StartTime < earliest) {
 					earliest = s.StartTime
+					earliestCutoffID = 0
 				}
 			}
 			if !added {
@@ -563,7 +580,7 @@ func resolveOriginalUserGroupTx(tx *gorm.DB, userId int, upgradedGroup string, a
 				continue
 			}
 			visitedSubs[s.Id] = struct{}{}
-			if resolved := walk(prev, s.StartTime); resolved != "" && resolved != startGroup {
+			if resolved := walk(prev, s.StartTime, s.Id); resolved != "" && resolved != startGroup {
 				return resolved
 			}
 		}
@@ -573,32 +590,68 @@ func resolveOriginalUserGroupTx(tx *gorm.DB, userId int, upgradedGroup string, a
 		return ""
 	}
 
-	return walk(startGroup, anchorTime), nil
+	initialCutoffID := 0
+	if anchorID > 0 {
+		initialCutoffID = anchorID + 1
+	}
+	return walk(startGroup, anchorTime, initialCutoffID), nil
 }
 
-// ResolveUserWalletBaselineGroup returns the pre-upgrade baseline group for a
-// user when currentGroup is currently granted by a non-gift subscription whose
-// status is still "active" (including subscriptions awaiting the periodic
-// expiry sweep). It returns "" when currentGroup was not granted by an active
-// subscription (such as normal users, users already natively in currentGroup,
-// or manually assigned groups) or when no distinct pre-upgrade baseline exists.
-func ResolveUserWalletBaselineGroup(userId int, currentGroup string) (string, error) {
-	current := strings.TrimSpace(currentGroup)
-	if userId <= 0 || current == "" {
+func resolveWalletBaselineFromActiveRows(userId int, current string, activeRows []UserSubscription) (string, error) {
+	if userId <= 0 || current == "" || len(activeRows) == 0 {
 		return "", nil
 	}
-	var activeSubs []UserSubscription
-	if err := DB.Where(
-		"user_id = ? AND status = ? AND upgrade_group = ? AND (source IS NULL OR source <> ?)",
-		userId, "active", current, UserSubscriptionSourcePccAgentGift,
-	).Order("end_time desc, id desc").Find(&activeSubs).Error; err != nil {
+	var matching, activeUpgraded []UserSubscription
+	for _, r := range activeRows {
+		ug := strings.TrimSpace(r.UpgradeGroup)
+		if ug == "" {
+			continue
+		}
+		activeUpgraded = append(activeUpgraded, r)
+		if ug == current {
+			matching = append(matching, r)
+		}
+	}
+	if len(matching) > 0 {
+		anchorTime, anchorID := maxSubscriptionStart(matching, current)
+		target, err := resolveOriginalUserGroupTx(DB, userId, current, anchorTime, anchorID)
+		if err != nil {
+			return "", err
+		}
+		target = strings.TrimSpace(target)
+		if target != "" && target != current {
+			return target, nil
+		}
+		return "", nil
+	}
+	if len(activeUpgraded) == 0 {
+		return "", nil
+	}
+	// A shorter upgrade (for example enterprise) can expire while another active
+	// upgrade (for example pro) keeps users.group at enterprise. Check for an
+	// expired grant of currentGroup that overlapped an active upgrade spell.
+	var expiredMatching []UserSubscription
+	if err := DB.Select("id, start_time, end_time, upgrade_group, prev_user_group").
+		Where("user_id = ? AND status = ? AND upgrade_group = ? AND (source IS NULL OR source <> ?)",
+			userId, "expired", current, UserSubscriptionSourcePccAgentGift).
+		Order("end_time desc, id desc").
+		Find(&expiredMatching).Error; err != nil {
 		return "", err
 	}
-	if len(activeSubs) == 0 {
+	var overlapping []UserSubscription
+	for _, exp := range expiredMatching {
+		for _, act := range activeUpgraded {
+			if subscriptionsOverlap(exp, act) {
+				overlapping = append(overlapping, exp)
+				break
+			}
+		}
+	}
+	if len(overlapping) == 0 {
 		return "", nil
 	}
-	anchorTime := maxSubscriptionStartTime(activeSubs, current)
-	target, err := resolveOriginalUserGroupTx(DB, userId, current, anchorTime)
+	anchorTime, anchorID := maxSubscriptionStart(overlapping, current)
+	target, err := resolveOriginalUserGroupTx(DB, userId, current, anchorTime, anchorID)
 	if err != nil {
 		return "", err
 	}
@@ -607,6 +660,28 @@ func ResolveUserWalletBaselineGroup(userId int, currentGroup string) (string, er
 		return target, nil
 	}
 	return "", nil
+}
+
+// ResolveUserWalletBaselineGroup returns the pre-upgrade baseline group for a
+// user when currentGroup is currently granted by a non-gift subscription whose
+// status is still "active" (including subscriptions awaiting the periodic
+// expiry sweep or a shorter expired upgrade kept active by an overlapping
+// active subscription). It returns "" when currentGroup was not granted by an
+// active subscription chain or when no distinct pre-upgrade baseline exists.
+func ResolveUserWalletBaselineGroup(userId int, currentGroup string) (string, error) {
+	current := strings.TrimSpace(currentGroup)
+	if userId <= 0 || current == "" {
+		return "", nil
+	}
+	var activeSubs []UserSubscription
+	if err := DB.Select("id, start_time, end_time, upgrade_group, prev_user_group").
+		Where("user_id = ? AND status = ? AND upgrade_group <> '' AND (source IS NULL OR source <> ?)",
+			userId, "active", UserSubscriptionSourcePccAgentGift).
+		Order("end_time desc, id desc").
+		Find(&activeSubs).Error; err != nil {
+		return "", err
+	}
+	return resolveWalletBaselineFromActiveRows(userId, current, activeSubs)
 }
 
 type ExpiredGroupReconcileItem struct {
@@ -681,8 +756,8 @@ func ReconcileExpiredSubscriptionGroups(limit int, dryRun bool) ([]ExpiredGroupR
 				}
 			}
 			if target == "" {
-				anchorTime := maxSubscriptionStartTime(expiredSubs, currentGroup)
-				target, err = resolveOriginalUserGroupTx(tx, userId, currentGroup, anchorTime)
+				anchorTime, anchorID := maxSubscriptionStart(expiredSubs, currentGroup)
+				target, err = resolveOriginalUserGroupTx(tx, userId, currentGroup, anchorTime, anchorID)
 				if err != nil {
 					return err
 				}
@@ -758,7 +833,7 @@ func downgradeUserGroupForSubscriptionTx(tx *gorm.DB, sub *UserSubscription, now
 		if currentGroup != upgradeGroup {
 			return "", nil
 		}
-		target, err = resolveOriginalUserGroupTx(tx, sub.UserId, upgradeGroup, sub.StartTime)
+		target, err = resolveOriginalUserGroupTx(tx, sub.UserId, upgradeGroup, sub.StartTime, sub.Id)
 		if err != nil {
 			return "", err
 		}
@@ -831,7 +906,7 @@ func createUserSubscriptionFromPlanTx(tx *gorm.DB, userId int, plan *Subscriptio
 			// User is already in upgradeGroup (renewal or stacking another plan that
 			// grants the same group). Inherit the original baseline from the currently
 			// active overlapping subscription chain without pulling in stale history.
-			inherited, err := resolveOriginalUserGroupTx(tx, userId, upgradeGroup, nowUnix)
+			inherited, err := resolveOriginalUserGroupTx(tx, userId, upgradeGroup, nowUnix, 0)
 			if err != nil {
 				return nil, err
 			}
@@ -1278,28 +1353,14 @@ func GetActiveSubscriptionBillingState(userId int, currentGroup string) (hasUsab
 		Find(&rows).Error; err != nil {
 		return false, "", err
 	}
-	var matching []UserSubscription
 	for _, r := range rows {
 		if r.EndTime > now {
 			hasUsable = true
-		}
-		if current != "" && strings.TrimSpace(r.UpgradeGroup) == current {
-			matching = append(matching, r)
+			break
 		}
 	}
-	if len(matching) == 0 {
-		return hasUsable, "", nil
-	}
-	anchorTime := maxSubscriptionStartTime(matching, current)
-	target, err := resolveOriginalUserGroupTx(DB, userId, current, anchorTime)
-	if err != nil {
-		return hasUsable, "", err
-	}
-	target = strings.TrimSpace(target)
-	if target != "" && target != current {
-		return hasUsable, target, nil
-	}
-	return hasUsable, "", nil
+	baselineGroup, err = resolveWalletBaselineFromActiveRows(userId, current, rows)
+	return hasUsable, baselineGroup, err
 }
 
 // UserActiveSubscriptionsAllowWalletOverflow returns whether wallet balance may be used
@@ -1668,8 +1729,8 @@ func ExpireDueSubscriptions(limit int) (int, error) {
 				}) {
 					return nil
 				}
-				anchorTime := maxSubscriptionStartTime(dueSubs, currentGroup)
-				target, err = resolveOriginalUserGroupTx(tx, userId, currentGroup, anchorTime)
+				anchorTime, anchorID := maxSubscriptionStart(dueSubs, currentGroup)
+				target, err = resolveOriginalUserGroupTx(tx, userId, currentGroup, anchorTime, anchorID)
 				if err != nil {
 					return err
 				}

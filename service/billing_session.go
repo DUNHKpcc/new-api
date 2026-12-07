@@ -175,17 +175,29 @@ func (s *BillingSession) Reserve(targetQuota int) error {
 		return nil
 	}
 
+	acquiredSubNow := false
+	if sub, ok := s.funding.(*SubscriptionFunding); ok && sub.subscriptionId == 0 {
+		acquiredSubNow = true
+	}
 	if err := s.reserveFunding(delta, imageRequest); err != nil {
 		return err
 	}
 	if err := s.reserveToken(delta); err != nil {
-		s.rollbackFundingReserve(delta)
+		if acquiredSubNow {
+			if refundErr := s.funding.Refund(); refundErr != nil {
+				common.SysLog("error rolling back newly acquired subscription funding: " + refundErr.Error())
+			}
+		} else {
+			s.rollbackFundingReserve(delta)
+		}
 		return err
 	}
 
 	s.preConsumedQuota += delta
 	s.tokenConsumed += delta
-	s.extraReserved += delta
+	if !acquiredSubNow {
+		s.extraReserved += delta
+	}
 	if imageRequest {
 		s.trusted = false
 	}
@@ -281,6 +293,23 @@ func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) e
 		funding.consumed += delta
 		return nil
 	case *SubscriptionFunding:
+		if funding.subscriptionId == 0 {
+			funding.amount = int64(delta)
+			if err := funding.PreConsume(delta); err != nil {
+				if errors.Is(err, model.ErrNoActiveSubscription) || errors.Is(err, model.ErrSubscriptionQuotaInsufficient) ||
+					strings.Contains(err.Error(), "no active subscription") || strings.Contains(err.Error(), "subscription quota insufficient") {
+					return types.NewErrorWithStatusCode(
+						fmt.Errorf("订阅额度不足或未配置订阅: %s", err.Error()),
+						types.ErrorCodeInsufficientUserQuota,
+						http.StatusForbidden,
+						types.ErrOptionWithSkipRetry(),
+						types.ErrOptionWithNoRecordErrorLog(),
+					)
+				}
+				return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+			}
+			return nil
+		}
 		if err := model.PostConsumeUserSubscriptionDelta(funding.subscriptionId, int64(delta)); err != nil {
 			return types.NewErrorWithStatusCode(
 				fmt.Errorf("订阅额度不足或未配置订阅: %s", err.Error()),
@@ -560,7 +589,8 @@ func applyBillingGroupForFunding(c *gin.Context, info *relaycommon.RelayInfo, fu
 
 	switch {
 	case isTiered:
-		freeModel = !enableFreePreConsume && newRatio == 0
+		fixedZeroRequest := snap.EstimatedBillingUnit == billingexpr.BillingUnitRequest && snap.EstimatedFixedPrice != nil && *snap.EstimatedFixedPrice == 0
+		freeModel = !enableFreePreConsume && (newRatio == 0 || fixedZeroRequest)
 		updateTaskCopy = snap.TaskUsageBilling
 		if !freeModel {
 			if snap.TaskUsageBilling {
@@ -722,23 +752,33 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 		return session, nil
 	}
 
-	trySubscription := func(scope model.SubscriptionUsageScope) (*BillingSession, *types.NewAPIError) {
+	trySubscription := func(scope model.SubscriptionUsageScope, hasConfirmedActiveSub bool) (*BillingSession, *types.NewAPIError) {
 		subPreConsume, repriceErr := applyBillingGroupForFunding(c, relayInfo, BillingSourceSubscription, preConsumedQuota)
 		if repriceErr != nil {
 			return nil, repriceErr
 		}
 		if relayInfo.PriceData.FreeModel && subPreConsume == 0 {
-			session := &BillingSession{
-				relayInfo: relayInfo,
-				funding: &SubscriptionFunding{
-					requestId: relayInfo.RequestId,
-					userId:    relayInfo.UserId,
-					modelName: relayInfo.GetBillingModelName(),
-					scope:     scope,
-				},
+			hasActive := hasConfirmedActiveSub
+			if !hasActive {
+				var checkErr error
+				hasActive, checkErr = model.HasActiveUserSubscription(relayInfo.UserId)
+				if checkErr != nil {
+					return nil, types.NewError(checkErr, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+				}
 			}
-			session.syncRelayInfo()
-			return session, nil
+			if hasActive {
+				session := &BillingSession{
+					relayInfo: relayInfo,
+					funding: &SubscriptionFunding{
+						requestId: relayInfo.RequestId,
+						userId:    relayInfo.UserId,
+						modelName: relayInfo.GetBillingModelName(),
+						scope:     scope,
+					},
+				}
+				session.syncRelayInfo()
+				return session, nil
+			}
 		}
 		subConsume := int64(subPreConsume)
 		if subConsume <= 0 {
@@ -767,7 +807,7 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 		return nil, types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
 	}
 	if isPccAgentToken {
-		session, apiErr := trySubscription(model.SubscriptionUsageScopePccAgentGift)
+		session, apiErr := trySubscription(model.SubscriptionUsageScopePccAgentGift, false)
 		if apiErr == nil {
 			return session, nil
 		}
@@ -778,7 +818,7 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 
 	switch pref {
 	case "subscription_only":
-		return trySubscription(model.SubscriptionUsageScopeStandard)
+		return trySubscription(model.SubscriptionUsageScopeStandard, false)
 	case "wallet_only":
 		return tryWallet(true)
 	case "wallet_first":
@@ -787,7 +827,7 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 			var clamp *common.QuotaClamp
 			if err.GetErrorCode() == types.ErrorCodeInsufficientUserQuota ||
 				(err.GetErrorCode() == types.ErrorCodeModelPriceError && errors.As(err.Err, &clamp)) {
-				return trySubscription(model.SubscriptionUsageScopeStandard)
+				return trySubscription(model.SubscriptionUsageScopeStandard, false)
 			}
 			return nil, err
 		}
@@ -806,7 +846,7 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 		if !hasSub {
 			return tryWallet(relayInfo.WalletBaselineGroup != "")
 		}
-		session, apiErr := trySubscription(model.SubscriptionUsageScopeStandard)
+		session, apiErr := trySubscription(model.SubscriptionUsageScopeStandard, true)
 		if apiErr != nil {
 			if apiErr.GetErrorCode() == types.ErrorCodeInsufficientUserQuota {
 				// 仅当用户的活跃订阅允许钱包回退时才回退到钱包，否则返回订阅额度不足错误

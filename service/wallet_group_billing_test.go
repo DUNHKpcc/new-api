@@ -879,5 +879,52 @@ func TestWalletGroupRepricingZeroRatioGuardAndModes(t *testing.T) {
 		assert.Equal(t, "sub_low", overflowInfo.UsingGroup)
 		assert.Equal(t, 500_000_000, overflowInfo.FinalPreConsumedQuota)
 		assert.Nil(t, overflowInfo.QuotaClamp)
+
+		// 6) Reserve on a free 0x subscription session acquires a real subscription ID instead of calling delta with ID 0.
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"sub_free":0}`))
+		user5 := model.User{Username: "free-then-reserve-user", Password: "unused", Status: common.UserStatusEnabled, Group: "sub_free", Quota: 0, AuthVersion: 1, AffCode: "free-res-aff"}
+		require.NoError(t, db.Create(&user5).Error)
+		sub5 := model.UserSubscription{
+			UserId: user5.Id, PlanId: plan.Id, Status: "active", StartTime: now - 60, EndTime: now + 3600,
+			UpgradeGroup: "sub_free", PrevUserGroup: "default", AmountTotal: 10000, AmountUsed: 0, AllowWalletOverflow: true,
+		}
+		require.NoError(t, db.Create(&sub5).Error)
+		freeReserveInfo := &relaycommon.RelayInfo{
+			RequestId: "req-free-then-reserve", UserId: user5.Id, IsPlayground: true,
+			UserGroup: "sub_free", UsingGroup: "sub_free", OriginalUserGroup: "sub_free", OriginalUsingGroup: "sub_free",
+			OriginModelName: "paid-per-call",
+			UserSetting:     dto.UserSetting{BillingPreference: "subscription_first"},
+			PriceData:       hosttypes.PriceData{FreeModel: true, UsePrice: true, ModelPrice: 0.002, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 0, GroupSpecialRatio: -1}},
+		}
+		require.Nil(t, PreConsumeBilling(c, 0, freeReserveInfo))
+		assert.Equal(t, 0, freeReserveInfo.SubscriptionId)
+		require.NoError(t, freeReserveInfo.Billing.Reserve(1000))
+		assert.Equal(t, sub5.Id, freeReserveInfo.SubscriptionId)
+		assert.Equal(t, 1000, freeReserveInfo.FinalPreConsumedQuota)
+		assert.Equal(t, int64(1000), freeReserveInfo.SubscriptionPreConsumed)
+
+		// 7) Explicit fixed(0) stays free on non-zero wallet baseline even with an empty wallet.
+		user6 := model.User{Username: "fixed0-empty-wallet", Password: "unused", Status: common.UserStatusEnabled, Group: "sub_free", Quota: 0, AuthVersion: 1, AffCode: "fixed0-empty-aff"}
+		require.NoError(t, db.Create(&user6).Error)
+		require.NoError(t, db.Create(&model.UserSubscription{
+			UserId: user6.Id, PlanId: plan.Id, Status: "active", StartTime: now - 60, EndTime: now + 3600,
+			UpgradeGroup: "sub_free", PrevUserGroup: "default", AmountTotal: 1000, AllowWalletOverflow: true,
+		}).Error)
+		zeroFixedWalletInfo := &relaycommon.RelayInfo{
+			RequestId: "req-fixed0-empty-wallet", UserId: user6.Id, IsPlayground: true,
+			UserGroup: "sub_free", UsingGroup: "sub_free", OriginalUserGroup: "sub_free", OriginalUsingGroup: "sub_free",
+			OriginModelName: "free-fixed-model",
+			UserSetting:     dto.UserSetting{BillingPreference: "wallet_only"},
+			PriceData:       hosttypes.PriceData{FreeModel: false, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 0, GroupSpecialRatio: -1}},
+			TieredBillingSnapshot: &billingexpr.BillingSnapshot{
+				BillingMode:          billing_setting.BillingModeTieredExpr,
+				EstimatedBillingUnit: billingexpr.BillingUnitRequest,
+				EstimatedFixedPrice:  &zeroFixed,
+			},
+		}
+		require.Nil(t, PreConsumeBilling(c, 0, zeroFixedWalletInfo))
+		assert.Equal(t, BillingSourceWallet, zeroFixedWalletInfo.BillingSource)
+		assert.True(t, zeroFixedWalletInfo.PriceData.FreeModel)
+		assert.Equal(t, 0, zeroFixedWalletInfo.FinalPreConsumedQuota)
 	})
 }
