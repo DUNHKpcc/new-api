@@ -30,8 +30,9 @@ type GuardianResellerSale struct {
 }
 
 type GuardianResellerOrderView struct {
-	IPOptionPriceCents int64 `json:"ip_option_price_cents"`
-	SettlementFeeCents int64 `json:"settlement_fee_cents" gorm:"-"`
+	OrderKind          string `json:"order_kind"`
+	IPOptionPriceCents int64  `json:"ip_option_price_cents"`
+	SettlementFeeCents int64  `json:"settlement_fee_cents" gorm:"-"`
 	GuardianResellerSale
 	RefundReason  string `json:"refund_reason,omitempty" gorm:"-"`
 	TradeNo       string `json:"trade_no"`
@@ -57,7 +58,7 @@ func (order GuardianResellerOrderView) settlementFee() int64 {
 
 // Keep customer contact, notes, credentials and internal delivery notes out of this projection.
 func guardianResellerOrders(db *gorm.DB) *gorm.DB {
-	return db.Table("guardian_reseller_sales AS sale").Joins("JOIN guardian_service_orders AS orders ON orders.id = sale.order_id").Select("sale.*, orders.trade_no, orders.service_title, orders.billing_period, orders.amount_cents, orders.ip_option_price_cents, orders.status, orders.created_at, orders.paid_at, orders.delivered_at")
+	return db.Table("guardian_reseller_sales AS sale").Joins("JOIN guardian_service_orders AS orders ON orders.id = sale.order_id").Select("sale.*, orders.order_kind, orders.trade_no, orders.service_title, orders.billing_period, orders.amount_cents, orders.ip_option_price_cents, orders.status, orders.created_at, orders.paid_at, orders.delivered_at")
 }
 
 func ListGuardianResellerOrders(resellerID, page, size int) ([]GuardianResellerOrderView, int64, error) {

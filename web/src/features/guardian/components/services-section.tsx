@@ -34,7 +34,11 @@ import { useAuthStore } from '@/stores/auth-store'
 import { getGuardianCatalog } from '../api'
 import { GUARDIAN_QUERY_KEYS } from '../constants'
 import { useGuardianLabels } from '../hooks/use-guardian-labels'
-import { formatCny, guardianPeriodPrice } from '../lib/price'
+import {
+  formatCny,
+  guardianPeriodPrice,
+  resolveGuardianIPMode,
+} from '../lib/price'
 import { getResellerCatalog } from '../reseller-api'
 import type { GuardianService, GuardianBillingPeriod } from '../types'
 import { CheckoutDialog } from './checkout-dialog'
@@ -192,10 +196,10 @@ function ServiceCard(props: {
     bookingLabel = t('Temporarily out of stock')
   }
 
+  const ipMode = resolveGuardianIPMode(props.service)
   const bookingDisabled =
     !props.purchaseEnabled ||
-    (!macMini &&
-      !!props.service.ip_enabled &&
+    (ipMode === 'required' &&
       !(props.service.ip_options ?? []).some((option) => option.enabled)) ||
     props.service.out_of_stock ||
     (addClaudePro && props.service.claude_pro_out_of_stock) ||

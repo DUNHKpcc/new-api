@@ -17,6 +17,14 @@ type GuardianIPOption struct {
 	AnnualPriceCents  int64  `json:"annual_price_cents"`
 	PriceCents        int64  `json:"price_cents"`
 	Enabled           bool   `json:"enabled"`
+	RenewalEnabled    *bool  `json:"renewal_enabled,omitempty"`
+}
+
+func (option GuardianIPOption) AllowsRenewal() bool {
+	if option.RenewalEnabled != nil {
+		return *option.RenewalEnabled
+	}
+	return option.Enabled
 }
 
 type GuardianIPOptions []GuardianIPOption

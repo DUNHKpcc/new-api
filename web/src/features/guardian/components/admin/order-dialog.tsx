@@ -30,13 +30,17 @@ import {
   FieldError,
   FieldLabel,
 } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatTimestampToDate } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 
-import { updateAdminGuardianOrder } from '../../api'
+import {
+  confirmAdminGuardianRenewalOrder,
+  updateAdminGuardianOrder,
+} from '../../api'
 import { GUARDIAN_ADMIN_TRANSITIONS } from '../../constants'
 import { useGuardianLabels } from '../../hooks/use-guardian-labels'
 import {
@@ -45,11 +49,20 @@ import {
   serializeMacDelivery,
   type MacDeliveryData,
 } from '../../lib/mac-delivery'
-import { formatCny } from '../../lib/price'
+import {
+  computeRecommendedRenewalExpiry,
+  formatBeijingTimestamp,
+  formatCny,
+  parseBeijingTimestampInput,
+} from '../../lib/price'
 import type { AdminGuardianOrder, GuardianOrderStatus } from '../../types'
 import { DiscoveryLabel } from '../discovery-options'
 import { OrderStatusBadge } from '../order-status-badge'
 import { ReceiptLink } from '../receipt-link'
+import {
+  BackfillCustomerServiceDialog,
+  type DraftProvisionItem,
+} from './backfill-customer-service-dialog'
 import { MacDeliveryFields } from './mac-delivery-fields'
 import { GuardianOrderHistory } from './order-history'
 import { GuardianOrderResellerFinance } from './order-reseller-finance'
@@ -65,15 +78,90 @@ export function GuardianOrderDialog(props: {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const labels = useGuardianLabels()
   const order = props.order
-  const isMacOrder = order.route === 'mac_mini'
+  const isRenewal = order.order_kind === 'renewal'
+  const isMacOrder = !isRenewal && order.route === 'mac_mini'
   const [status, setStatus] = useState<GuardianOrderStatus>(order.status)
   const [adminNote, setAdminNote] = useState(order.admin_note)
   const [macDelivery, setMacDelivery] = useState<MacDeliveryData>(
     () => parseMacDelivery(order.admin_note).data
   )
+  const [renewalExpiryInputs, setRenewalExpiryInputs] = useState<
+    Record<number, string>
+  >({})
+  const [backfillOpen, setBackfillOpen] = useState(false)
+  const buildBackfillItems = (): DraftProvisionItem[] => {
+    if (order.route === 'mac_mini') {
+      const list: DraftProvisionItem[] = [
+        {
+          key: crypto.randomUUID(),
+          item_type: 'mac_machine',
+          plan_code: '',
+          label: order.service_title,
+          resource_ref: macDelivery.machineId || '',
+          expires_at_input: macDelivery.expiresAt || '',
+        },
+      ]
+      if ((order.claude_pro_price_cents ?? 0) > 0) {
+        list.push({
+          key: crypto.randomUUID(),
+          item_type: 'mac_account',
+          plan_code: 'claude_pro',
+          label: 'Claude Pro',
+          resource_ref: macDelivery.claudeAccount || '',
+          expires_at_input: '',
+        })
+      }
+      if ((order.claude_max_price_cents ?? 0) > 0) {
+        list.push({
+          key: crypto.randomUUID(),
+          item_type: 'mac_account',
+          plan_code: 'claude_max',
+          label: 'Claude MAX',
+          resource_ref: macDelivery.claudeAccount || '',
+          expires_at_input: '',
+        })
+      }
+      if ((order.claude_ultra_price_cents ?? 0) > 0) {
+        list.push({
+          key: crypto.randomUUID(),
+          item_type: 'mac_account',
+          plan_code: 'claude_ultra',
+          label: 'Claude Ultra',
+          resource_ref: macDelivery.claudeAccount || '',
+          expires_at_input: '',
+        })
+      }
+      return list
+    }
+    const list: DraftProvisionItem[] = [
+      {
+        key: crypto.randomUUID(),
+        item_type: 'finished_account',
+        plan_code: '',
+        label: order.service_title,
+        resource_ref: '',
+        expires_at_input: '',
+      },
+    ]
+    if (order.ip_option_id) {
+      list.push({
+        key: crypto.randomUUID(),
+        item_type: 'ip',
+        plan_code: order.ip_option_id,
+        label: order.ip_option_name || '',
+        resource_ref: '',
+        expires_at_input: '',
+      })
+    }
+    return list
+  }
+  const allowedNext =
+    isRenewal && order.status === 'paid'
+      ? (['in_progress', 'delivered', 'refunded'] as GuardianOrderStatus[])
+      : GUARDIAN_ADMIN_TRANSITIONS[order.status]
   const statusOptions = [
     order.status,
-    ...GUARDIAN_ADMIN_TRANSITIONS[order.status].filter(
+    ...allowedNext.filter(
       (next) => !order.reseller_code || next !== 'refunded'
     ),
   ]
@@ -81,6 +169,33 @@ export function GuardianOrderDialog(props: {
   const noteTooLong = isMacOrder
     ? serializedMacNote.length > MAX_ADMIN_NOTE
     : adminNote.length > MAX_ADMIN_NOTE
+  const confirmRenewal = useMutation({
+    mutationFn: () => {
+      const items = (order.renewal_items ?? []).map((ri) => {
+        const raw = renewalExpiryInputs[ri.id] ?? ''
+        const parsed = parseBeijingTimestampInput(raw)
+        if (parsed === null) {
+          throw new Error(
+            t(
+              'Invalid Beijing date format. Use YYYY-MM-DD or YYYY-MM-DD HH:mm.'
+            )
+          )
+        }
+        return { renewal_item_id: ri.id, applied_expires_at: parsed }
+      })
+      return confirmAdminGuardianRenewalOrder(order.id, {
+        admin_note: adminNote.trim(),
+        items,
+      })
+    },
+    onSuccess: () => {
+      toast.success(t('Renewal confirmed and expiry extended'))
+      props.onSaved()
+      props.onClose()
+    },
+    onError: (error) =>
+      handleServerError(error, t('Failed to confirm renewal')),
+  })
   const save = useMutation({
     mutationFn: () =>
       updateAdminGuardianOrder(order.id, {
@@ -186,6 +301,112 @@ export function GuardianOrderDialog(props: {
           </div>
         )}
 
+        {isRenewal && order.renewal_items && order.renewal_items.length > 0 && (
+          <section className='space-y-3 rounded-lg border p-3.5'>
+            <div className='flex flex-wrap items-center justify-between gap-2'>
+              <h3 className='text-sm font-medium'>{t('Renewal items')}</h3>
+              {(order.status === 'paid' || order.status === 'in_progress') && (
+                <Button
+                  size='sm'
+                  disabled={confirmRenewal.isPending || noteTooLong}
+                  onClick={() => confirmRenewal.mutate()}
+                >
+                  {confirmRenewal.isPending
+                    ? t('Saving...')
+                    : t('Confirm renewal & extend')}
+                </Button>
+              )}
+            </div>
+            <div className='space-y-2.5 text-xs'>
+              {order.renewal_items.map((item) => (
+                <div key={item.id} className='space-y-2 rounded border p-2.5'>
+                  <div className='flex flex-wrap items-center justify-between gap-2'>
+                    <span className='font-medium'>
+                      {item.item_label} ·{' '}
+                      {labels.billingPeriod[item.billing_period]}
+                    </span>
+                    <span className='font-semibold'>
+                      {formatCny(item.amount_cents, locale)}
+                    </span>
+                  </div>
+                  <p className='text-muted-foreground'>
+                    {item.before_expires_at > 0
+                      ? t('Before renewal: {{date}} (Beijing time)', {
+                          date: formatBeijingTimestamp(item.before_expires_at),
+                        })
+                      : t('Expiry date pending confirmation')}
+                    {item.applied_expires_at > 0 &&
+                      ` → ${formatBeijingTimestamp(item.applied_expires_at)}`}
+                  </p>
+                  {(order.status === 'paid' ||
+                    order.status === 'in_progress') && (
+                    <>
+                      <p className='text-xs font-medium text-[var(--g-accent)]'>
+                        {t('Auto-extend target: {{date}} (Beijing time)', {
+                          date: formatBeijingTimestamp(
+                            computeRecommendedRenewalExpiry(
+                              item.before_expires_at,
+                              item.period_months
+                            )
+                          ),
+                        })}
+                      </p>
+                      <Field>
+                        <FieldLabel
+                          htmlFor={`renewal-apply-${item.id}`}
+                          className='text-xs'
+                        >
+                          {t('Override new expiry (optional, Beijing time)')}
+                        </FieldLabel>
+                        <Input
+                          id={`renewal-apply-${item.id}`}
+                          placeholder={t(
+                            'Leave blank to auto-extend by purchased period'
+                          )}
+                          value={renewalExpiryInputs[item.id] ?? ''}
+                          onChange={(e) =>
+                            setRenewalExpiryInputs((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value,
+                            }))
+                          }
+                        />
+                      </Field>
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {isRenewal && order.status === 'refunded' && order.delivered_at > 0 && (
+          <Alert variant='destructive'>
+            <AlertDescription>
+              {t(
+                'This renewal order was previously confirmed. Expiry dates are not automatically rolled back on refund — review and adjust the customer service profile manually if needed.'
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {!isRenewal &&
+          order.status === 'delivered' &&
+          !order.customer_service_id && (
+            <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm'>
+              <span className='text-muted-foreground text-xs'>
+                {t('No renewable service profile linked to this order yet.')}
+              </span>
+              <Button
+                size='sm'
+                variant='outline'
+                onClick={() => setBackfillOpen(true)}
+              >
+                {t('Create renewal profile')}
+              </Button>
+            </div>
+          )}
+
         <Field>
           <FieldLabel htmlFor='guardian-order-status'>{t('Status')}</FieldLabel>
           <NativeSelect
@@ -253,6 +474,23 @@ export function GuardianOrderDialog(props: {
         <GuardianOrderHistory orderId={order.id} />
         {order.paid_at > 0 && <ReceiptLink orderId={order.id} admin />}
       </div>
+      {backfillOpen && (
+        <BackfillCustomerServiceDialog
+          initialOrderId={order.id}
+          initialUserId={order.user_id}
+          initialServiceId={order.service_id}
+          initialTitle={order.service_title}
+          initialAssetLabel={
+            order.route === 'mac_mini' ? macDelivery.machineId : undefined
+          }
+          initialItems={buildBackfillItems()}
+          onClose={() => setBackfillOpen(false)}
+          onSaved={() => {
+            setBackfillOpen(false)
+            props.onSaved()
+          }}
+        />
+      )}
     </Dialog>
   )
 }

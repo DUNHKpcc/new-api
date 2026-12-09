@@ -100,12 +100,24 @@ interface ResellerOffer {
   max_supply_cents: number
   pro_supply_cents?: number
   ultra_supply_cents?: number
+  pro_renewal_supply_cents?: number
+  max_renewal_supply_cents?: number
+  ultra_renewal_supply_cents?: number
+  account_renewal_supply_cents?: number
+  account_renewal_quarter_supply_cents?: number
+  account_renewal_annual_supply_cents?: number
   retail_cents: number
   quarter_retail_cents: number
   annual_retail_cents: number
   max_retail_cents: number
   pro_retail_cents?: number
   ultra_retail_cents?: number
+  pro_renewal_retail_cents?: number
+  max_renewal_retail_cents?: number
+  ultra_renewal_retail_cents?: number
+  account_renewal_retail_cents?: number
+  account_renewal_quarter_retail_cents?: number
+  account_renewal_annual_retail_cents?: number
 }
 export interface ResellerOffers {
   offers: ResellerOffer[]
@@ -113,6 +125,7 @@ export interface ResellerOffers {
   setting: { fee_bps: number } | null
 }
 export interface ResellerOrder {
+  order_kind?: string
   order_id: number
   reseller_id: number
   trade_no: string

@@ -40,7 +40,11 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { createGuardianOrder, getGuardianCatalog } from '../api'
 import { useGuardianLabels } from '../hooks/use-guardian-labels'
-import { formatCny, guardianPeriodPrice } from '../lib/price'
+import {
+  formatCny,
+  guardianPeriodPrice,
+  resolveGuardianIPMode,
+} from '../lib/price'
 import { guardianOrderSchema, type GuardianOrderForm } from '../lib/schema'
 import { resellerRead } from '../reseller-api'
 import type {
@@ -76,11 +80,13 @@ export function CheckoutDialog(props: {
   const [accepted, setAccepted] = useState(false)
   const [ipOptionId, setIPOptionId] = useState('')
   const [ipPeriod, setIPPeriod] = useState<GuardianBillingPeriod>('monthly')
-  const ipRequired =
-    !!props.service.ip_enabled && props.service.route !== 'mac_mini'
-  const ipOptions = !ipRequired
-    ? []
-    : (props.service.ip_options ?? []).filter((option) => option.enabled)
+  const ipMode = resolveGuardianIPMode(props.service)
+  const ipRequired = ipMode === 'required'
+  const ipOptions =
+    ipMode === 'off'
+      ? []
+      : (props.service.ip_options ?? []).filter((option) => option.enabled)
+  const ipShown = ipRequired || (ipMode === 'optional' && ipOptions.length > 0)
   const ipOption = ipOptions.find((option) => option.id === ipOptionId)
   const ipPrice = ipOption ? guardianPeriodPrice(ipOption, ipPeriod).total : 0
   const ipMissing = ipRequired && (!ipOption || ipPrice <= 0)
@@ -256,11 +262,13 @@ export function CheckoutDialog(props: {
         })}
       >
         <div className='min-w-0 space-y-5 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:px-1 lg:pb-1'>
-          {ipRequired && (
+          {ipShown && (
             <Field>
               <FieldLabel id='guardian-ip-label'>{t('IP add-ons')}</FieldLabel>
               <p className='text-muted-foreground text-sm'>
-                {t('Choose an IP type and billing period')}
+                {ipRequired
+                  ? t('Choose an IP type and billing period')
+                  : t('Optional. Choose an IP add-on or continue without one.')}
               </p>
               <RadioGroup
                 aria-labelledby='guardian-ip-label'
@@ -268,6 +276,22 @@ export function CheckoutDialog(props: {
                 onValueChange={(value) => setIPOptionId(String(value))}
                 className='auto-rows-fr grid-cols-1 sm:grid-cols-2'
               >
+                {!ipRequired && (
+                  <label className='flex h-full cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm has-data-checked:border-[var(--g-ink)]'>
+                    <RadioGroupItem value='' />
+                    <span className='flex min-w-0 flex-1 flex-col gap-1 self-stretch'>
+                      <span className='block font-medium'>
+                        {t('No IP add-on')}
+                      </span>
+                      <span className='block text-[var(--g-ink-soft)]'>
+                        {t('Purchase the main service only')}
+                      </span>
+                      <span className='mt-auto block pt-1 font-semibold'>
+                        +{formatCny(0, locale)}
+                      </span>
+                    </span>
+                  </label>
+                )}
                 {ipOptions.map((option) => (
                   <label
                     key={option.id}
@@ -291,19 +315,21 @@ export function CheckoutDialog(props: {
                   </label>
                 ))}
               </RadioGroup>
-              {ipOptions.length === 0 && (
+              {ipRequired && ipOptions.length === 0 && (
                 <p role='status'>
                   {t(
                     'No IP plans available. Ordering is temporarily disabled.'
                   )}
                 </p>
               )}
-              <GuardianPeriodSelector
-                prices={ipOption}
-                value={ipPeriod}
-                onChange={setIPPeriod}
-                label={t('IP billing period')}
-              />
+              {(ipRequired || ipOption) && (
+                <GuardianPeriodSelector
+                  prices={ipOption}
+                  value={ipPeriod}
+                  onChange={setIPPeriod}
+                  label={t('IP billing period')}
+                />
+              )}
               <p className='text-muted-foreground text-sm'>
                 {t(
                   'Setup is charged once. IP is prepaid for the selected period; no automatic renewal.'

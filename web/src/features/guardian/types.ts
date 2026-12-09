@@ -31,6 +31,14 @@ export type GuardianOrderStatus =
   | 'refunded'
 
 export type GuardianBillingPeriod = 'monthly' | 'quarterly' | 'yearly'
+export type GuardianIPMode = 'off' | 'optional' | 'required'
+export type GuardianOrderKind = '' | 'new' | 'renewal'
+export type GuardianCustomerServiceItemType =
+  | 'mac_machine'
+  | 'mac_account'
+  | 'finished_account'
+  | 'ip'
+export type GuardianCustomerServiceStatus = 'active' | 'paused' | 'terminated'
 
 export type GuardianMacChip = 'm4' | 'm6'
 
@@ -38,8 +46,16 @@ export type GuardianMacRegion = 'kr_seoul' | 'au_sydney'
 export type GuardianMacConfig = '16_256'
 
 export interface GuardianService {
+  ip_mode?: GuardianIPMode | ''
   ip_enabled?: boolean
   ip_options?: GuardianIPOption[]
+  renewable_account_enabled?: boolean
+  account_renewal_price_cents?: number
+  account_renewal_quarter_cents?: number
+  account_renewal_annual_cents?: number
+  claude_pro_renewal_cents?: number
+  claude_max_renewal_cents?: number
+  claude_ultra_renewal_cents?: number
   tags?: string[]
   out_of_stock?: boolean
   stock_note?: string
@@ -123,6 +139,8 @@ export interface GuardianOrderCheckout {
 }
 
 export interface GuardianOrder {
+  order_kind?: GuardianOrderKind
+  renewal_items?: GuardianOrderRenewalItem[]
   ip_billing_period?: GuardianBillingPeriod
   ip_option_id?: string
   ip_option_name?: string
@@ -191,6 +209,7 @@ export interface GuardianPage<T> {
 export interface GuardianOrderUpdate {
   status: GuardianOrderStatus
   admin_note: string
+  provision_items?: GuardianProvisionItemInput[]
 }
 
 export type GuardianContactUpdate = Pick<
@@ -253,7 +272,16 @@ export interface GuardianAccountStatistics {
   updated_at: number
 }
 
+export interface GuardianReceiptLineItem {
+  label: string
+  resource_ref?: string
+  billing_period?: GuardianBillingPeriod | ''
+  amount_cents: number
+}
+
 export interface GuardianReceipt {
+  order_kind?: GuardianOrderKind
+  line_items?: GuardianReceiptLineItem[]
   ip_billing_period?: GuardianBillingPeriod
   ip_option_name?: string
   ip_option_price_cents?: number
@@ -288,5 +316,184 @@ export interface GuardianIPOption {
   name: string
   description: string
   price_cents: number
+  enabled: boolean
+  renewal_enabled?: boolean
+}
+
+export interface GuardianCustomerServiceItem {
+  id: number
+  customer_service_id: number
+  user_id: number
+  item_type: GuardianCustomerServiceItemType
+  plan_code: string
+  label: string
+  resource_ref: string
+  status: GuardianCustomerServiceStatus
+  expires_at: number
+  last_renewed_order_id: number
+  created_at: number
+  updated_at: number
+  pending_order_id?: number
+  pending_order_trade_no?: string
+  pending_order_status?: GuardianOrderStatus
+}
+
+export interface GuardianCustomerService {
+  id: number
+  user_id: number
+  service_id: number
+  initial_order_id: number | null
+  title: string
+  kind: 'mac_mini' | 'deployment' | ''
+  asset_label: string
+  status: GuardianCustomerServiceStatus
+  source: 'order' | 'backfill' | ''
+  admin_note?: string
+  reseller_id: number
+  created_at: number
+  updated_at: number
+  items?: GuardianCustomerServiceItem[]
+  username?: string
+  initial_trade_no?: string
+  reseller_username?: string
+}
+
+export interface GuardianOrderRenewalItem {
+  id: number
+  order_id: number
+  customer_service_id: number
+  customer_service_item_id: number
+  item_type: GuardianCustomerServiceItemType
+  plan_code: string
+  item_label: string
+  resource_ref: string
+  billing_period: GuardianBillingPeriod
+  period_months: number
+  amount_cents: number
+  supply_cents: number
+  before_expires_at: number
+  applied_expires_at: number
+  created_at: number
+}
+
+export interface GuardianProvisionItemInput {
+  item_type: GuardianCustomerServiceItemType
+  plan_code: string
+  label: string
+  resource_ref: string
+  expires_at: number
+}
+
+export interface GuardianRenewalPeriodQuote {
+  billing_period: GuardianBillingPeriod
+  period_months: number
+  amount_cents: number
+  recommended_expires_at: number
+}
+
+export interface GuardianRenewalItemQuote {
+  item: GuardianCustomerServiceItem
+  renewable: boolean
+  unavailable_reason?: string
+  pass_through: boolean
+  periods: GuardianRenewalPeriodQuote[]
+}
+
+export interface GuardianCustomerServiceRenewalQuote {
+  customer_service: GuardianCustomerService
+  service_title: string
+  service_route: GuardianServiceRoute
+  invoice_enabled: boolean
+  reseller_code: string
+  direct_confirmation_required: boolean
+  after_sales_terms: string
+  default_contact_type?: GuardianContactType
+  default_contact?: string
+  items: GuardianRenewalItemQuote[]
+}
+
+export interface GuardianCustomerServiceRenewalQuoteResponse {
+  quote: GuardianCustomerServiceRenewalQuote
+  pay_methods: GuardianPayMethod[]
+  purchase_enabled: boolean
+}
+
+export interface GuardianRenewalOrderRequest {
+  customer_service_id: number
+  items: {
+    customer_service_item_id: number
+    billing_period: GuardianBillingPeriod
+  }[]
+  expected_amount_cents: number
+  payment_method: string
+  contact_type: GuardianContactType
+  contact: string
+  note: string
+  invoice_information?: string
+  accept_after_sales_terms: boolean
+  after_sales_terms: string
+  accept_refund_fee: boolean
+  accept_direct_renewal: boolean
+}
+
+export interface GuardianConfirmRenewalRequest {
+  admin_note: string
+  items: {
+    renewal_item_id: number
+    applied_expires_at: number
+  }[]
+}
+
+export interface AdminGuardianCustomerServiceSummary {
+  active_items: number
+  expiring_7d: number
+  expired_items: number
+  pending_renewals: number
+}
+
+export interface AdminGuardianCustomerServiceList {
+  items: GuardianCustomerService[]
+  total: number
+  summary: AdminGuardianCustomerServiceSummary
+}
+
+export interface GuardianRenewalReminder {
+  id: number
+  customer_service_id: number
+  customer_service_item_id: number
+  cycle_expires_at: number
+  stage: 'd7' | 'd3' | 'd1'
+  masked_email?: string
+  email_status: string
+  attempts: number
+  next_attempt_at: number
+  sent_at: number
+  created_at: number
+  updated_at: number
+}
+
+export interface GuardianServiceLifecycleEvent {
+  id: number
+  customer_service_id: number
+  customer_service_item_id: number
+  order_id: number
+  actor_id: number
+  actor_type: string
+  action: string
+  before_expires_at: number
+  after_expires_at: number
+  before_status: string
+  after_status: string
+  note: string
+  created_at: number
+}
+
+export interface AdminCustomerServiceEventsView {
+  orders: AdminGuardianOrder[]
+  events: GuardianServiceLifecycleEvent[]
+  reminders: GuardianRenewalReminder[]
+}
+
+export interface GuardianRenewalReminderSetting {
   enabled: boolean
 }

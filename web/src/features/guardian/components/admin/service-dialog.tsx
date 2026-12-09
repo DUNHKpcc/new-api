@@ -42,7 +42,11 @@ import { handleServerError } from '@/lib/handle-server-error'
 
 import { saveGuardianService } from '../../api'
 import { useGuardianLabels } from '../../hooks/use-guardian-labels'
-import { centsToYuanInput, yuanToCents } from '../../lib/price'
+import {
+  centsToYuanInput,
+  resolveGuardianIPMode,
+  yuanToCents,
+} from '../../lib/price'
 import {
   guardianServiceSchema,
   splitFeatureLines,
@@ -56,8 +60,16 @@ const FORM_ID = 'guardian-service'
 function toFormValues(service?: GuardianService): GuardianServiceForm {
   if (!service) {
     return {
+      ip_mode: 'off',
       ip_enabled: false,
       ip_options: [],
+      renewable_account_enabled: false,
+      account_renewal_price: '',
+      account_renewal_quarter_price: '',
+      account_renewal_annual_price: '',
+      claude_pro_renewal_price: '',
+      claude_max_renewal_price: '',
+      claude_ultra_renewal_price: '',
       chip: 'm4',
       region: '',
       hardware_config: '16_256',
@@ -86,10 +98,13 @@ function toFormValues(service?: GuardianService): GuardianServiceForm {
       sort_order: 0,
     }
   }
+  const ipMode = resolveGuardianIPMode(service)
   return {
-    ip_enabled: service.ip_enabled ?? false,
+    ip_mode: ipMode,
+    ip_enabled: ipMode === 'required',
     ip_options: (service.ip_options ?? []).map((option) => ({
       ...option,
+      renewal_enabled: option.renewal_enabled ?? option.enabled,
       price: centsToYuanInput(option.price_cents),
       quarter_price: option.quarter_price_cents
         ? centsToYuanInput(option.quarter_price_cents)
@@ -98,6 +113,25 @@ function toFormValues(service?: GuardianService): GuardianServiceForm {
         ? centsToYuanInput(option.annual_price_cents)
         : '',
     })),
+    renewable_account_enabled: service.renewable_account_enabled ?? false,
+    account_renewal_price: service.account_renewal_price_cents
+      ? centsToYuanInput(service.account_renewal_price_cents)
+      : '',
+    account_renewal_quarter_price: service.account_renewal_quarter_cents
+      ? centsToYuanInput(service.account_renewal_quarter_cents)
+      : '',
+    account_renewal_annual_price: service.account_renewal_annual_cents
+      ? centsToYuanInput(service.account_renewal_annual_cents)
+      : '',
+    claude_pro_renewal_price: service.claude_pro_renewal_cents
+      ? centsToYuanInput(service.claude_pro_renewal_cents)
+      : '',
+    claude_max_renewal_price: service.claude_max_renewal_cents
+      ? centsToYuanInput(service.claude_max_renewal_cents)
+      : '',
+    claude_ultra_renewal_price: service.claude_ultra_renewal_cents
+      ? centsToYuanInput(service.claude_ultra_renewal_cents)
+      : '',
     chip: service.chip ?? '',
     region: service.region ?? '',
     hardware_config: service.hardware_config ?? '',
@@ -157,7 +191,14 @@ export function GuardianServiceDialog(props: {
           region: values.route === 'mac_mini' ? values.region : '',
           hardware_config:
             values.route === 'mac_mini' ? values.hardware_config : '',
-          ip_enabled: values.route !== 'mac_mini' && !!values.ip_enabled,
+          ip_mode:
+            values.route === 'mac_mini'
+              ? 'off'
+              : (values.ip_mode ?? (values.ip_enabled ? 'required' : 'off')),
+          ip_enabled:
+            values.route !== 'mac_mini' &&
+            (values.ip_mode === 'required' ||
+              (!values.ip_mode && !!values.ip_enabled)),
           ip_options:
             values.route === 'mac_mini'
               ? []
@@ -166,10 +207,37 @@ export function GuardianServiceDialog(props: {
                   name: option.name,
                   description: option.description,
                   enabled: option.enabled,
+                  renewal_enabled: option.renewal_enabled ?? option.enabled,
                   price_cents: yuanToCents(option.price) ?? 0,
                   quarter_price_cents: yuanToCents(option.quarter_price) ?? 0,
                   annual_price_cents: yuanToCents(option.annual_price) ?? 0,
                 })),
+          renewable_account_enabled:
+            values.route !== 'mac_mini' && !!values.renewable_account_enabled,
+          account_renewal_price_cents:
+            values.route !== 'mac_mini' && values.renewable_account_enabled
+              ? (yuanToCents(values.account_renewal_price) ?? 0)
+              : 0,
+          account_renewal_quarter_cents:
+            values.route !== 'mac_mini' && values.renewable_account_enabled
+              ? (yuanToCents(values.account_renewal_quarter_price) ?? 0)
+              : 0,
+          account_renewal_annual_cents:
+            values.route !== 'mac_mini' && values.renewable_account_enabled
+              ? (yuanToCents(values.account_renewal_annual_price) ?? 0)
+              : 0,
+          claude_pro_renewal_cents:
+            values.route === 'mac_mini'
+              ? (yuanToCents(values.claude_pro_renewal_price) ?? 0)
+              : 0,
+          claude_max_renewal_cents:
+            values.route === 'mac_mini'
+              ? (yuanToCents(values.claude_max_renewal_price) ?? 0)
+              : 0,
+          claude_ultra_renewal_cents:
+            values.route === 'mac_mini'
+              ? (yuanToCents(values.claude_ultra_renewal_price) ?? 0)
+              : 0,
           base_sales: values.base_sales,
           title: values.title,
           subtitle: values.subtitle,
@@ -224,6 +292,7 @@ export function GuardianServiceDialog(props: {
     keyName: 'fieldKey',
   })
   const route = form.watch('route')
+  const renewableAccountEnabled = form.watch('renewable_account_enabled')
   const baseSales = form.watch('base_sales')
   const actualSales = props.service ? props.service.actual_sales : 0
   const errors = form.formState.errors
@@ -351,6 +420,107 @@ export function GuardianServiceDialog(props: {
               {fieldError(errors[field]?.message)}
             </Field>
           ))}
+        {route === 'mac_mini' && (
+          <fieldset className='space-y-3 rounded-lg border p-4'>
+            <legend className='px-1 text-sm font-medium'>
+              {t('Claude account renewal prices')}
+            </legend>
+            <FieldDescription>
+              {t(
+                'Optional monthly renewal price override for accounts bound to this Mac. Leave blank to reuse the first-month add-on price.'
+              )}
+            </FieldDescription>
+            <div className='grid gap-4 sm:grid-cols-3'>
+              {(
+                [
+                  {
+                    field: 'claude_pro_renewal_price',
+                    label: 'Claude Pro renewal (CNY/mo)',
+                  },
+                  {
+                    field: 'claude_max_renewal_price',
+                    label: 'Claude MAX renewal (CNY/mo)',
+                  },
+                  {
+                    field: 'claude_ultra_renewal_price',
+                    label: 'Claude Ultra renewal (CNY/mo)',
+                  },
+                ] as const
+              ).map(({ field, label }) => (
+                <Field key={field} data-invalid={!!errors[field]}>
+                  <FieldLabel htmlFor={`guardian-service-${field}`}>
+                    {t(label)}
+                  </FieldLabel>
+                  <Input
+                    id={`guardian-service-${field}`}
+                    inputMode='decimal'
+                    {...form.register(field)}
+                    aria-invalid={!!errors[field]}
+                  />
+                  {fieldError(errors[field]?.message)}
+                </Field>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        {route !== 'mac_mini' && (
+          <fieldset className='space-y-3 rounded-lg border p-4'>
+            <legend className='px-1 text-sm font-medium'>
+              {t('Renewable finished account')}
+            </legend>
+            <FieldDescription>
+              {t(
+                'Enable when this product delivers a renewable Claude account. Renewal prices are separate from the initial purchase price.'
+              )}
+            </FieldDescription>
+            <Field orientation='horizontal'>
+              <Controller
+                control={form.control}
+                name='renewable_account_enabled'
+                render={({ field }) => (
+                  <Switch
+                    id='guardian-renewable-account-enabled'
+                    checked={!!field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                )}
+              />
+              <FieldLabel htmlFor='guardian-renewable-account-enabled'>
+                {t('Includes renewable finished account')}
+              </FieldLabel>
+            </Field>
+            {renewableAccountEnabled && (
+              <div className='grid gap-4 sm:grid-cols-3'>
+                {(
+                  [
+                    ['account_renewal_price', t('Monthly renewal price (CNY)')],
+                    [
+                      'account_renewal_quarter_price',
+                      t('Quarterly renewal price (CNY)'),
+                    ],
+                    [
+                      'account_renewal_annual_price',
+                      t('Annual renewal price (CNY)'),
+                    ],
+                  ] as const
+                ).map(([name, label]) => (
+                  <Field key={name} data-invalid={!!errors[name]}>
+                    <FieldLabel htmlFor={`guardian-service-${name}`}>
+                      {label}
+                    </FieldLabel>
+                    <Input
+                      id={`guardian-service-${name}`}
+                      inputMode='decimal'
+                      {...form.register(name)}
+                      aria-invalid={!!errors[name]}
+                    />
+                    {fieldError(errors[name]?.message)}
+                  </Field>
+                ))}
+              </div>
+            )}
+          </fieldset>
+        )}
         {route !== 'mac_mini' && (
           <fieldset className='space-y-3 rounded-lg border p-4'>
             <legend className='px-1 text-sm font-medium'>
@@ -358,24 +528,41 @@ export function GuardianServiceDialog(props: {
             </legend>
             <FieldDescription>
               {t(
-                'When enabled, customers must choose an IP type and billing period. Resellers use platform IP prices without a markup.'
+                'Choose whether customers cannot add an IP, may optionally add an IP, or must select an IP. Resellers use platform IP prices without a markup.'
               )}
             </FieldDescription>
-            <Field orientation='horizontal'>
+            <Field>
+              <FieldLabel htmlFor='guardian-ip-mode'>
+                {t('IP add-on mode')}
+              </FieldLabel>
               <Controller
                 control={form.control}
-                name='ip_enabled'
+                name='ip_mode'
                 render={({ field }) => (
-                  <Switch
-                    id='guardian-ip-enabled'
-                    checked={!!field.value}
-                    onCheckedChange={field.onChange}
-                  />
+                  <NativeSelect
+                    id='guardian-ip-mode'
+                    value={field.value ?? 'off'}
+                    onChange={(event) => {
+                      const nextMode = event.target.value as
+                        | 'off'
+                        | 'optional'
+                        | 'required'
+                      field.onChange(nextMode)
+                      form.setValue('ip_enabled', nextMode === 'required')
+                    }}
+                  >
+                    <NativeSelectOption value='off'>
+                      {labels.ipMode.off}
+                    </NativeSelectOption>
+                    <NativeSelectOption value='optional'>
+                      {labels.ipMode.optional}
+                    </NativeSelectOption>
+                    <NativeSelectOption value='required'>
+                      {labels.ipMode.required}
+                    </NativeSelectOption>
+                  </NativeSelect>
                 )}
               />
-              <FieldLabel htmlFor='guardian-ip-enabled'>
-                {t('Require IP for this product')}
-              </FieldLabel>
             </Field>
             {ipOptions.fields.map((option, index) => (
               <div
@@ -438,6 +625,20 @@ export function GuardianServiceDialog(props: {
                   <FieldLabel htmlFor={`ip-enabled-${index}`}>
                     {t('List this IP option')}
                   </FieldLabel>
+                  <Controller
+                    control={form.control}
+                    name={`ip_options.${index}.renewal_enabled`}
+                    render={({ field }) => (
+                      <Switch
+                        id={`ip-renewal-enabled-${index}`}
+                        checked={field.value ?? true}
+                        onCheckedChange={field.onChange}
+                      />
+                    )}
+                  />
+                  <FieldLabel htmlFor={`ip-renewal-enabled-${index}`}>
+                    {t('Allow renewal')}
+                  </FieldLabel>
                   <Button
                     type='button'
                     variant='outline'
@@ -461,6 +662,7 @@ export function GuardianServiceDialog(props: {
                   quarter_price: '',
                   annual_price: '',
                   enabled: true,
+                  renewal_enabled: true,
                 })
               }
             >

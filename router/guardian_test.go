@@ -458,7 +458,7 @@ func TestGuardianLifecycle(t *testing.T) {
 				require.NoError(t, db.Create(&guardianRC54Receipt{Legacy: guardianRC53Receipt{OrderID: rc54Order.Legacy.ID, Number: "rc54-" + suffix, AmountCents: 30000, PaidAt: 123}, ProCents: 10000}).Error)
 			}
 			for range 2 {
-				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReseller{}, &model.GuardianResellerEvent{}, &model.GuardianResellerOperation{}, &model.GuardianResellerSetting{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}, &model.GuardianReceipt{}, &model.GuardianResellerSale{}, &model.GuardianResellerWithdrawal{}, &model.GuardianCustomerService{}))
+				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReseller{}, &model.GuardianResellerEvent{}, &model.GuardianResellerOperation{}, &model.GuardianResellerSetting{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}, &model.GuardianReceipt{}, &model.GuardianResellerSale{}, &model.GuardianResellerWithdrawal{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
 			}
 			if rc54Order.Legacy.ID != 0 {
 				var migrated model.GuardianServiceOrder
@@ -1338,7 +1338,7 @@ func TestGuardianLifecycle(t *testing.T) {
 			assert.Equal(t, "进度说明", change["before"].(map[string]any)["admin_note"])
 			assert.Equal(t, "refund note", change["after"].(map[string]any)["admin_note"])
 			for range 2 {
-				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReseller{}, &model.GuardianResellerEvent{}, &model.GuardianResellerOperation{}, &model.GuardianResellerSetting{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}, &model.GuardianReceipt{}, &model.GuardianResellerSale{}, &model.GuardianResellerWithdrawal{}, &model.GuardianCustomerService{}))
+				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReseller{}, &model.GuardianResellerEvent{}, &model.GuardianResellerOperation{}, &model.GuardianResellerSetting{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}, &model.GuardianReceipt{}, &model.GuardianResellerSale{}, &model.GuardianResellerWithdrawal{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
 			}
 			var persistedAnomaly model.GuardianPaymentAnomaly
 			require.NoError(t, db.Where("order_id = ?", order.ID).First(&persistedAnomaly).Error)
@@ -1413,7 +1413,7 @@ func TestGuardianLifecycle(t *testing.T) {
 			assert.NotContains(t, accessLog.String(), operation_setting.EpayKey)
 			// Repeated migrations preserve rows, zero-valued fields, JSON arrays and unique order numbers.
 			for range 2 {
-				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReseller{}, &model.GuardianResellerEvent{}, &model.GuardianResellerOperation{}, &model.GuardianResellerSetting{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}, &model.GuardianReceipt{}, &model.GuardianResellerSale{}, &model.GuardianResellerWithdrawal{}, &model.GuardianCustomerService{}))
+				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReseller{}, &model.GuardianResellerEvent{}, &model.GuardianResellerOperation{}, &model.GuardianResellerSetting{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}, &model.GuardianReceipt{}, &model.GuardianResellerSale{}, &model.GuardianResellerWithdrawal{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
 			}
 			require.NoError(t, db.First(&order, order.ID).Error)
 			replacement := strings.Replace(payload, `"enabled":true,`, ``, 1)
@@ -1839,7 +1839,7 @@ func TestGuardianLifecycle(t *testing.T) {
 				assert.Empty(t, quote.ResellerCode)
 				assert.False(t, quote.DirectConfirmationRequired)
 				for range 2 {
-					require.NoError(t, db.AutoMigrate(&model.GuardianReseller{}, &model.GuardianResellerEvent{}, &model.GuardianResellerOperation{}, &model.GuardianResellerSetting{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}, &model.GuardianReceipt{}, &model.GuardianResellerSale{}, &model.GuardianResellerWithdrawal{}, &model.GuardianCustomerService{}))
+					require.NoError(t, db.AutoMigrate(&model.GuardianReseller{}, &model.GuardianResellerEvent{}, &model.GuardianResellerOperation{}, &model.GuardianResellerSetting{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}, &model.GuardianReceipt{}, &model.GuardianResellerSale{}, &model.GuardianResellerWithdrawal{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
 				}
 				var preservedSale model.GuardianResellerSale
 				require.NoError(t, db.First(&preservedSale, order.ID).Error)
@@ -1890,7 +1890,7 @@ func TestGuardianLifecycle(t *testing.T) {
 				receipt, err := model.GetGuardianReceipt(order.ID, buyer.Id, false)
 				require.NoError(t, err)
 				assert.EqualValues(t, 12000, receipt.ProCents)
-				renewal := model.GuardianCustomerService{UserID: buyer.Id, ServiceID: product.ID, InitialOrderID: order.ID, Title: product.Title}
+				renewal := model.GuardianCustomerService{UserID: buyer.Id, ServiceID: product.ID, InitialOrderID: &order.ID, Title: product.Title}
 				require.NoError(t, db.Create(&renewal).Error)
 				req.AddClaudePro = false
 				req.CustomerServiceID, req.ExpectedAmountCents = renewal.ID, &product.PriceCents
@@ -1985,7 +1985,7 @@ func TestGuardianLifecycle(t *testing.T) {
 				assert.Equal(t, "pending", view.EmailStatus)
 				contextResponse := decode(request("GET", "/api/guardian/checkout-context", tokens[0], ""))
 				assert.Equal(t, "github", contextResponse["data"].(map[string]any)["discovery_channel"])
-				filtered, _, err := model.ListAdminGuardianOrders("", "", 1, 50, false, "github")
+				filtered, _, err := model.ListAdminGuardianOrders("", "", 1, 50, false, "github", "")
 				require.NoError(t, err)
 				for _, row := range filtered {
 					assert.Equal(t, "github", row.DiscoveryChannel)
@@ -2124,6 +2124,272 @@ func TestGuardianLifecycle(t *testing.T) {
 				_, err = model.GetGuardianReceipt(order.ID, users[0].Id, false)
 				require.NoError(t, err)
 				assert.Error(t, db.Create(&model.GuardianReceipt{OrderID: order.ID, Number: "duplicate"}).Error)
+			})
+
+			t.Run("optional IP mode and full service renewal lifecycle", func(t *testing.T) {
+				// 1. Verify Beijing calendar month addition & end-of-month clamping.
+				jan31 := model.ParseBeijingExpiresAt("2027-01-31 23:59:59")
+				require.NotZero(t, jan31)
+				febEnd := model.AddBeijingMonths(jan31, 1)
+				assert.Equal(t, "2027-02-28 23:59", model.FormatBeijingDate(febEnd))
+
+				// 2. Verify optional IP add-on mode (both without IP and with IP).
+				optIP := model.GuardianIPOption{ID: "ip-us-opt", Name: "US Static IP", Description: "Clean residential", PriceCents: 6000, QuarterPriceCents: 16500, AnnualPriceCents: 60000, Enabled: true}
+				acctSvc := model.GuardianService{
+					Title:                      "Finished Account + Optional IP",
+					Route:                      "vps",
+					PriceCents:                 35000,
+					IPMode:                     "optional",
+					IPOptions:                  model.GuardianIPOptions{optIP},
+					RenewableAccountEnabled:    true,
+					AccountRenewalPriceCents:   22000,
+					AccountRenewalQuarterCents: 62000,
+					InvoiceEnabled:             true,
+					Enabled:                    true,
+				}
+				require.NoError(t, acctSvc.Validate())
+				assert.Equal(t, "optional", acctSvc.IPMode)
+				assert.False(t, acctSvc.IPEnabled)
+				require.NoError(t, db.Create(&acctSvc).Error)
+
+				buyerID, adminID := users[0].Id, users[1].Id
+				// Clear any residual pending orders from earlier subtests for clean pending count.
+				require.NoError(t, db.Model(&model.GuardianServiceOrder{}).Where("user_id = ? AND status = ?", buyerID, "pending_payment").Update("status", "cancelled").Error)
+
+				// 2a. Purchase optional-IP product WITHOUT selecting IP -> succeeds!
+				noIPOrder, err := model.CreateGuardianOrder(buyerID, model.GuardianOrderRequest{
+					ServiceID: acctSvc.ID, Route: "vps", OS: "macos", PaymentMethod: "alipay",
+					ContactType: "telegram", Contact: "@optbuyer", DiscoveryChannel: "github",
+					AcceptAfterSalesTerms: true, AfterSalesTerms: "test terms",
+				})
+				require.NoError(t, err)
+				assert.EqualValues(t, 35000, noIPOrder.AmountCents)
+				assert.Empty(t, noIPOrder.IPOptionID)
+				require.NoError(t, model.CompleteGuardianOrder(noIPOrder.TradeNo, "opt-no-ip", "350.00", "alipay"))
+				_, err = model.UpdateGuardianOrder(noIPOrder.ID, adminID, "in_progress", "")
+				require.NoError(t, err)
+				deliveredNoIP, err := model.UpdateGuardianOrder(noIPOrder.ID, adminID, "delivered", "delivered")
+				require.NoError(t, err)
+				require.Greater(t, deliveredNoIP.CustomerServiceID, 0)
+				noIPItems := []model.GuardianCustomerServiceItem{}
+				require.NoError(t, db.Where("customer_service_id = ?", deliveredNoIP.CustomerServiceID).Find(&noIPItems).Error)
+				require.Len(t, noIPItems, 1)
+				assert.Equal(t, model.GuardianItemTypeFinishedAccount, noIPItems[0].ItemType)
+
+				// 2b. Purchase optional-IP product WITH IP -> succeeds and provisions both finished_account + ip!
+				resellerUserID := users[2].Id
+				reseller, err := model.GetGuardianReseller(resellerUserID)
+				require.NoError(t, err)
+				require.NotNil(t, reseller)
+				require.NoError(t, model.SaveGuardianSupply(resellerUserID, acctSvc.ID, adminID, model.GuardianSupplyRequest{
+					Granted:                   true,
+					SupplyCents:               28000,
+					AccountRenewalSupplyCents: 18000,
+				}))
+				require.NoError(t, model.SaveGuardianRetail(resellerUserID, acctSvc.ID, model.GuardianRetailRequest{
+					Listed:                    true,
+					RetailCents:               34000,
+					AccountRenewalRetailCents: 23000,
+				}))
+				withIPExpected := int64(34000 + 6000)
+				withIPOrder, err := model.CreateGuardianOrder(buyerID, model.GuardianOrderRequest{
+					ServiceID: acctSvc.ID, Route: "vps", OS: "macos", PaymentMethod: "alipay",
+					ContactType: "telegram", Contact: "@optbuyer", DiscoveryChannel: "github",
+					IPOptionID: optIP.ID, IPBillingPeriod: "monthly",
+					ResellerCode: reseller.Code, ExpectedAmountCents: &withIPExpected, AcceptRefundFee: true,
+					AcceptAfterSalesTerms: true, AfterSalesTerms: "test terms",
+				})
+				require.NoError(t, err)
+				require.NoError(t, model.CompleteGuardianOrder(withIPOrder.TradeNo, "opt-with-ip", "400.00", "alipay"))
+				_, err = model.UpdateGuardianOrder(withIPOrder.ID, adminID, "in_progress", "")
+				require.NoError(t, err)
+				deliveredWithIP, err := model.UpdateGuardianOrder(withIPOrder.ID, adminID, "delivered", "delivered")
+				require.NoError(t, err)
+				require.Greater(t, deliveredWithIP.CustomerServiceID, 0)
+				var csWithIP model.GuardianCustomerService
+				require.NoError(t, db.First(&csWithIP, deliveredWithIP.CustomerServiceID).Error)
+				assert.Equal(t, resellerUserID, csWithIP.ResellerID)
+
+				// 3. Pure IP renewal on reseller-owned service -> platform price pass-through, NO GuardianResellerSale, ResellerID preserved!
+				quoteResp, err := model.GetGuardianCustomerServiceRenewalQuote(buyerID, csWithIP.ID)
+				require.NoError(t, err)
+				require.Len(t, quoteResp.Items, 2)
+				var acctItemID, ipItemID int
+				for _, iq := range quoteResp.Items {
+					if iq.Item.ItemType == model.GuardianItemTypeFinishedAccount {
+						acctItemID = iq.Item.ID
+					} else if iq.Item.ItemType == model.GuardianItemTypeIP {
+						ipItemID = iq.Item.ID
+						assert.True(t, iq.PassThrough)
+					}
+				}
+				require.Greater(t, acctItemID, 0)
+				require.Greater(t, ipItemID, 0)
+
+				ipExpected := int64(6000)
+				pureIPOrder, err := model.CreateGuardianRenewalOrder(buyerID, model.GuardianRenewalOrderRequest{
+					CustomerServiceID:   csWithIP.ID,
+					Items:               []model.GuardianRenewalOrderItemRequest{{CustomerServiceItemID: ipItemID, BillingPeriod: "monthly"}},
+					ExpectedAmountCents: &ipExpected, PaymentMethod: "wxpay",
+					ContactType: "telegram", Contact: "@optbuyer",
+					AcceptAfterSalesTerms: true, AfterSalesTerms: "test terms",
+				})
+				require.NoError(t, err)
+				assert.Equal(t, "renewal", pureIPOrder.OrderKind)
+				assert.Empty(t, pureIPOrder.ResellerCode)
+				var pureIPSaleCount int64
+				require.NoError(t, db.Model(&model.GuardianResellerSale{}).Where("order_id = ?", pureIPOrder.ID).Count(&pureIPSaleCount).Error)
+				assert.Zero(t, pureIPSaleCount)
+
+				// Duplicate pending renewal on same item is rejected.
+				_, err = model.CreateGuardianRenewalOrder(buyerID, model.GuardianRenewalOrderRequest{
+					CustomerServiceID:   csWithIP.ID,
+					Items:               []model.GuardianRenewalOrderItemRequest{{CustomerServiceItemID: ipItemID, BillingPeriod: "monthly"}},
+					ExpectedAmountCents: &ipExpected, PaymentMethod: "wxpay",
+					ContactType: "telegram", Contact: "@optbuyer",
+					AcceptAfterSalesTerms: true, AfterSalesTerms: "test terms",
+				})
+				require.ErrorContains(t, err, "待处理续费订单")
+
+				// Pay pure IP renewal -> does NOT join deployment queue (queue_seq == 0).
+				require.NoError(t, model.CompleteGuardianOrder(pureIPOrder.TradeNo, "ip-ren-pay", "60.00", "wxpay"))
+				var paidIPOrder model.GuardianServiceOrder
+				require.NoError(t, db.First(&paidIPOrder, pureIPOrder.ID).Error)
+				assert.Zero(t, paidIPOrder.QueueSeq)
+				queue, err := model.LoadGuardianQueue(operation_setting.GetGuardianQueueSetting(), time.Now())
+				require.NoError(t, err)
+				_, inQueue := queue.Slots[pureIPOrder.ID]
+				assert.False(t, inQueue)
+
+				// Confirm pure IP renewal -> extends expiry and stays idempotent on second confirm.
+				var ipBefore model.GuardianCustomerServiceItem
+				require.NoError(t, db.First(&ipBefore, ipItemID).Error)
+				confirmedIP, err := model.ConfirmGuardianRenewalOrder(pureIPOrder.ID, adminID, model.GuardianConfirmRenewalRequest{AdminNote: "IP renewed"})
+				require.NoError(t, err)
+				assert.Equal(t, "delivered", confirmedIP.Status)
+				var ipAfter model.GuardianCustomerServiceItem
+				require.NoError(t, db.First(&ipAfter, ipItemID).Error)
+				assert.Greater(t, ipAfter.ExpiresAt, ipBefore.ExpiresAt)
+				// Second confirm must fail (cannot double extend).
+				_, err = model.ConfirmGuardianRenewalOrder(pureIPOrder.ID, adminID, model.GuardianConfirmRenewalRequest{})
+				require.Error(t, err)
+				// ResellerID on customer service stays intact.
+				require.NoError(t, db.First(&csWithIP, csWithIP.ID).Error)
+				assert.Equal(t, resellerUserID, csWithIP.ResellerID)
+
+				// Renewal receipt contains structured line_items.
+				renReceipt, err := model.GetGuardianReceipt(pureIPOrder.ID, buyerID, false)
+				require.NoError(t, err)
+				assert.Equal(t, "renewal", renReceipt.OrderKind)
+				require.Len(t, renReceipt.LineItems, 1)
+				assert.EqualValues(t, 6000, renReceipt.LineItems[0].AmountCents)
+
+				// 4. Overseas Mac bundled renewal (machine + account in one order) & single account renewal!
+				macSvc := model.GuardianService{
+					Title:                 "Seoul Mac mini M4",
+					Route:                 "mac_mini",
+					PriceCents:            50000,
+					QuarterPriceCents:     140000,
+					ClaudeMaxPriceCents:   28000,
+					ClaudeMaxRenewalCents: 24000,
+					Enabled:               true,
+				}
+				require.NoError(t, macSvc.Validate())
+				require.NoError(t, db.Create(&macSvc).Error)
+
+				macOrder, err := model.CreateGuardianOrder(buyerID, model.GuardianOrderRequest{
+					ServiceID: macSvc.ID, Route: "mac_mini", OS: "macos", PaymentMethod: "alipay",
+					BillingPeriod: "monthly", AddClaudeMax: true,
+					ContactType: "telegram", Contact: "@macbuyer", DiscoveryChannel: "github",
+					AcceptAfterSalesTerms: true, AfterSalesTerms: "test terms",
+				})
+				require.NoError(t, err)
+				require.NoError(t, model.CompleteGuardianOrder(macOrder.TradeNo, "mac-init", "780.00", "alipay"))
+				_, err = model.UpdateGuardianOrder(macOrder.ID, adminID, "in_progress", "")
+				require.NoError(t, err)
+				deliveredMac, err := model.UpdateGuardianOrder(macOrder.ID, adminID, "delivered", `__guardian_mac_delivery_v1__:{"id":"kr-mac-099","ex":"2027-01-15 23:59","ca":"macuser@example.com"}`)
+				require.NoError(t, err)
+				macItems := []model.GuardianCustomerServiceItem{}
+				require.NoError(t, db.Where("customer_service_id = ?", deliveredMac.CustomerServiceID).Order("id ASC").Find(&macItems).Error)
+				require.Len(t, macItems, 2)
+				assert.Equal(t, model.GuardianItemTypeMacMachine, macItems[0].ItemType)
+				assert.Equal(t, "kr-mac-099", macItems[0].ResourceRef)
+				assert.Equal(t, model.GuardianItemTypeMacAccount, macItems[1].ItemType)
+				assert.Equal(t, "claude_max", macItems[1].PlanCode)
+
+				// Bundled Mac machine (quarterly 140000) + Mac Claude MAX account (override renewal 24000) = 164000!
+				bundleExpected := int64(140000 + 24000)
+				bundleOrder, err := model.CreateGuardianRenewalOrder(buyerID, model.GuardianRenewalOrderRequest{
+					CustomerServiceID: deliveredMac.CustomerServiceID,
+					Items: []model.GuardianRenewalOrderItemRequest{
+						{CustomerServiceItemID: macItems[0].ID, BillingPeriod: "quarterly"},
+						{CustomerServiceItemID: macItems[1].ID, BillingPeriod: "monthly"},
+					},
+					ExpectedAmountCents: &bundleExpected, PaymentMethod: "alipay",
+					ContactType: "telegram", Contact: "@macbuyer",
+					AcceptAfterSalesTerms: true, AfterSalesTerms: "test terms",
+				})
+				require.NoError(t, err)
+				assert.EqualValues(t, 164000, bundleOrder.AmountCents)
+				require.NoError(t, model.CompleteGuardianOrder(bundleOrder.TradeNo, "mac-bundle", "1640.00", "alipay"))
+				_, err = model.ConfirmGuardianRenewalOrder(bundleOrder.ID, adminID, model.GuardianConfirmRenewalRequest{AdminNote: "Bundled renewed"})
+				require.NoError(t, err)
+
+				// Sales counter ignores renewals (Mac service still has 1 actual sale, not 2).
+				salesSlice := []model.GuardianService{macSvc}
+				require.NoError(t, model.PopulateGuardianSales(salesSlice))
+				require.NotNil(t, salesSlice[0].ActualSales)
+				assert.EqualValues(t, 1, *salesSlice[0].ActualSales)
+
+				// 5. Offline backfill + expiry reminder preparation & grouping!
+				now := time.Now().Unix()
+				expSoon := now + 2*86400
+				backfilled, err := model.AdminCreateGuardianCustomerService(adminID, model.AdminCreateCustomerServiceRequest{
+					UserID:     buyerID,
+					ServiceID:  macSvc.ID,
+					AssetLabel: "kr-mac-legacy-1",
+					Items: []model.GuardianProvisionItemInput{
+						{ItemType: model.GuardianItemTypeMacMachine, Label: "Legacy Mac", ResourceRef: "kr-mac-legacy-1", ExpiresAt: expSoon},
+						{ItemType: model.GuardianItemTypeMacAccount, PlanCode: "claude_max", Label: "Legacy MAX", ResourceRef: "secretuser@example.test", ExpiresAt: expSoon},
+					},
+				})
+				require.NoError(t, err)
+				assert.Nil(t, backfilled.InitialOrderID)
+				require.Len(t, backfilled.Items, 2)
+
+				// Second offline backfill with nil InitialOrderID also succeeds (cross-DB NULL uniqueness).
+				backfilled2, err := model.AdminCreateGuardianCustomerService(adminID, model.AdminCreateCustomerServiceRequest{
+					UserID:    buyerID,
+					ServiceID: acctSvc.ID,
+					Items:     []model.GuardianProvisionItemInput{{ItemType: model.GuardianItemTypeFinishedAccount, Label: "Legacy Account", ExpiresAt: now + 30*86400}},
+				})
+				require.NoError(t, err)
+				assert.Nil(t, backfilled2.InitialOrderID)
+
+				// Prepare reminders -> both items under backfilled Mac are d3 and claimed in one grouped batch.
+				require.NoError(t, db.Model(&model.User{}).Where("id = ?", buyerID).Update("email", "remind@example.test").Error)
+				require.NoError(t, model.PrepareGuardianRenewalReminders(now))
+				batch, err := model.ClaimGuardianRenewalReminderBatch(now)
+				require.NoError(t, err)
+				require.NotNil(t, batch)
+				assert.Equal(t, backfilled.ID, batch.CustomerService.ID)
+				assert.Len(t, batch.Reminders, 2)
+				system_setting.ServerAddress = "https://guardian.example.test"
+				msg, err := service.BuildGuardianRenewalReminderMessage(*batch, now)
+				require.NoError(t, err)
+				assert.Contains(t, msg.HTMLBody, "s***@example.test")
+				assert.NotContains(t, msg.HTMLBody, "secretuser@example.test")
+				require.NoError(t, model.FinishGuardianRenewalReminderBatch(batch.Reminders, "sent"))
+				// Re-preparing same cycle does not duplicate reminders.
+				require.NoError(t, model.PrepareGuardianRenewalReminders(now))
+				nextBatch, err := model.ClaimGuardianRenewalReminderBatch(now)
+				require.NoError(t, err)
+				assert.Nil(t, nextBatch)
+
+				// Repeat AutoMigrate twice to confirm idempotency on new tables & nullable InitialOrderID.
+				for range 2 {
+					require.NoError(t, db.AutoMigrate(&model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}, &model.GuardianReceipt{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}))
+				}
 			})
 
 		})

@@ -37,48 +37,155 @@ func (f *GuardianFeatures) Scan(value any) error {
 }
 
 type GuardianService struct {
-	IPEnabled             bool              `json:"ip_enabled"`
-	IPOptions             GuardianIPOptions `json:"ip_options" gorm:"type:text"`
-	Tags                  GuardianFeatures  `json:"tags" gorm:"type:text"`
-	OutOfStock            bool              `json:"out_of_stock"`
-	StockNote             string            `json:"stock_note" gorm:"type:varchar(255)"`
-	ClaudeProOutOfStock   bool              `json:"claude_pro_out_of_stock"`
-	ClaudeMaxOutOfStock   bool              `json:"claude_max_out_of_stock"`
-	ClaudeUltraOutOfStock bool              `json:"claude_ultra_out_of_stock"`
-	InvoiceEnabled        bool              `json:"invoice_enabled"`
-	ClaudeProPriceCents   int64             `json:"claude_pro_price_cents"`
-	ClaudeUltraPriceCents int64             `json:"claude_ultra_price_cents"`
-	ClaudeMaxPriceCents   int64             `json:"claude_max_price_cents"`
-	QuarterPriceCents     int64             `json:"quarter_price_cents"`
-	AnnualPriceCents      int64             `json:"annual_price_cents"`
-	Region                string            `json:"region" gorm:"type:varchar(16)"`
-	HardwareConfig        string            `json:"hardware_config" gorm:"type:varchar(16)"`
-	Chip                  string            `json:"chip" gorm:"type:varchar(8)"`
-	BaseSales             int64             `json:"base_sales"`
-	ActualSales           *int64            `json:"actual_sales,omitempty" gorm:"-"`
-	SoldCount             *int64            `json:"sold_count,omitempty" gorm:"-"`
-	ID                    int               `json:"id"`
-	Title                 string            `json:"title" gorm:"type:varchar(128);not null"`
-	Subtitle              string            `json:"subtitle" gorm:"type:varchar(255)"`
-	Description           string            `json:"description" gorm:"type:text"`
-	Features              GuardianFeatures  `json:"features" gorm:"type:text"`
-	PriceCents            int64             `json:"price_cents" gorm:"not null"`
-	DeliveryNote          string            `json:"delivery_note" gorm:"type:varchar(128)"`
-	Badge                 string            `json:"badge" gorm:"type:varchar(32)"`
-	Route                 string            `json:"route" gorm:"type:varchar(16)"`
-	Enabled               bool              `json:"enabled"`
-	SortOrder             int               `json:"sort_order"`
-	CreatedAt             int64             `json:"created_at"`
-	UpdatedAt             int64             `json:"updated_at"`
+	IPMode                     string            `json:"ip_mode" gorm:"type:varchar(16)"`
+	IPEnabled                  bool              `json:"ip_enabled"`
+	IPOptions                  GuardianIPOptions `json:"ip_options" gorm:"type:text"`
+	RenewableAccountEnabled    bool              `json:"renewable_account_enabled"`
+	AccountRenewalPriceCents   int64             `json:"account_renewal_price_cents"`
+	AccountRenewalQuarterCents int64             `json:"account_renewal_quarter_cents"`
+	AccountRenewalAnnualCents  int64             `json:"account_renewal_annual_cents"`
+	ClaudeProRenewalCents      int64             `json:"claude_pro_renewal_cents"`
+	ClaudeMaxRenewalCents      int64             `json:"claude_max_renewal_cents"`
+	ClaudeUltraRenewalCents    int64             `json:"claude_ultra_renewal_cents"`
+	Tags                       GuardianFeatures  `json:"tags" gorm:"type:text"`
+	OutOfStock                 bool              `json:"out_of_stock"`
+	StockNote                  string            `json:"stock_note" gorm:"type:varchar(255)"`
+	ClaudeProOutOfStock        bool              `json:"claude_pro_out_of_stock"`
+	ClaudeMaxOutOfStock        bool              `json:"claude_max_out_of_stock"`
+	ClaudeUltraOutOfStock      bool              `json:"claude_ultra_out_of_stock"`
+	InvoiceEnabled             bool              `json:"invoice_enabled"`
+	ClaudeProPriceCents        int64             `json:"claude_pro_price_cents"`
+	ClaudeUltraPriceCents      int64             `json:"claude_ultra_price_cents"`
+	ClaudeMaxPriceCents        int64             `json:"claude_max_price_cents"`
+	QuarterPriceCents          int64             `json:"quarter_price_cents"`
+	AnnualPriceCents           int64             `json:"annual_price_cents"`
+	Region                     string            `json:"region" gorm:"type:varchar(16)"`
+	HardwareConfig             string            `json:"hardware_config" gorm:"type:varchar(16)"`
+	Chip                       string            `json:"chip" gorm:"type:varchar(8)"`
+	BaseSales                  int64             `json:"base_sales"`
+	ActualSales                *int64            `json:"actual_sales,omitempty" gorm:"-"`
+	SoldCount                  *int64            `json:"sold_count,omitempty" gorm:"-"`
+	ID                         int               `json:"id"`
+	Title                      string            `json:"title" gorm:"type:varchar(128);not null"`
+	Subtitle                   string            `json:"subtitle" gorm:"type:varchar(255)"`
+	Description                string            `json:"description" gorm:"type:text"`
+	Features                   GuardianFeatures  `json:"features" gorm:"type:text"`
+	PriceCents                 int64             `json:"price_cents" gorm:"not null"`
+	DeliveryNote               string            `json:"delivery_note" gorm:"type:varchar(128)"`
+	Badge                      string            `json:"badge" gorm:"type:varchar(32)"`
+	Route                      string            `json:"route" gorm:"type:varchar(16)"`
+	Enabled                    bool              `json:"enabled"`
+	SortOrder                  int               `json:"sort_order"`
+	CreatedAt                  int64             `json:"created_at"`
+	UpdatedAt                  int64             `json:"updated_at"`
+}
+
+func (s GuardianService) EffectiveIPMode() string {
+	if s.Route == "mac_mini" {
+		return "off"
+	}
+	switch s.IPMode {
+	case "off", "optional":
+		return s.IPMode
+	case "required":
+		if !s.IPEnabled {
+			return "off"
+		}
+		return "required"
+	default:
+		if s.IPEnabled {
+			return "required"
+		}
+		return "off"
+	}
+}
+
+func (s GuardianService) AccountRenewalPriceForPeriod(period string) (int64, string, error) {
+	if s.Route == "mac_mini" || !s.RenewableAccountEnabled {
+		return 0, "", errors.New("该商品未开启成品号续费")
+	}
+	if period == "" {
+		period = "monthly"
+	}
+	var amount int64
+	switch period {
+	case "monthly":
+		amount = s.AccountRenewalPriceCents
+	case "quarterly":
+		amount = s.AccountRenewalQuarterCents
+	case "yearly":
+		amount = s.AccountRenewalAnnualCents
+	default:
+		return 0, "", errors.New("付款周期无效")
+	}
+	if amount <= 0 {
+		return 0, "", errors.New("该成品号续费周期尚未开放")
+	}
+	return amount, period, nil
+}
+
+func (s GuardianService) MacAccountRenewalPrice(planCode string) (int64, error) {
+	if s.Route != "mac_mini" {
+		return 0, errors.New("该商品不支持 Mac 账号续费")
+	}
+	var amount int64
+	switch planCode {
+	case "claude_pro":
+		amount = s.ClaudeProRenewalCents
+		if amount == 0 {
+			amount = s.ClaudeProPriceCents
+		}
+	case "claude_max":
+		amount = s.ClaudeMaxRenewalCents
+		if amount == 0 {
+			amount = s.ClaudeMaxPriceCents
+		}
+	case "claude_ultra":
+		amount = s.ClaudeUltraRenewalCents
+		if amount == 0 {
+			amount = s.ClaudeUltraPriceCents
+		}
+	default:
+		return 0, errors.New("无效的 Claude 账号档位")
+	}
+	if amount <= 0 {
+		return 0, errors.New("该 Claude 账号档位暂未开放续费")
+	}
+	return amount, nil
 }
 
 func (s *GuardianService) Validate() error {
 	if err := s.IPOptions.Validate(); err != nil {
 		return err
 	}
+	s.IPMode = strings.TrimSpace(s.IPMode)
+	if !slices.Contains([]string{"", "off", "optional", "required"}, s.IPMode) {
+		return errors.New("IP 加购模式无效")
+	}
 	if s.Route == "mac_mini" {
 		s.IPOptions = GuardianIPOptions{}
 		s.IPEnabled = false
+		s.IPMode = "off"
+		s.RenewableAccountEnabled = false
+		s.AccountRenewalPriceCents, s.AccountRenewalQuarterCents, s.AccountRenewalAnnualCents = 0, 0, 0
+	} else {
+		mode := s.EffectiveIPMode()
+		s.IPMode = mode
+		s.IPEnabled = mode == "required"
+	}
+	for _, renewalPrice := range []int64{
+		s.AccountRenewalPriceCents, s.AccountRenewalQuarterCents, s.AccountRenewalAnnualCents,
+		s.ClaudeProRenewalCents, s.ClaudeMaxRenewalCents, s.ClaudeUltraRenewalCents,
+	} {
+		if renewalPrice < 0 || renewalPrice > 10000000 {
+			return errors.New("续费价格须在 0 至 100000 元之间")
+		}
+	}
+	if s.RenewableAccountEnabled && s.AccountRenewalPriceCents <= 0 {
+		return errors.New("开启成品号续费时须设置月续价格")
+	}
+	if !s.RenewableAccountEnabled {
+		s.AccountRenewalPriceCents, s.AccountRenewalQuarterCents, s.AccountRenewalAnnualCents = 0, 0, 0
 	}
 	if s.ClaudeProPriceCents < 0 || s.ClaudeProPriceCents > 10000000 {
 		return errors.New("Claude Pro 加购价须在 0 至 100000 元之间")
@@ -116,6 +223,7 @@ func (s *GuardianService) Validate() error {
 		s.Chip, s.Region, s.HardwareConfig = "", "", ""
 		s.QuarterPriceCents, s.AnnualPriceCents = 0, 0
 		s.ClaudeProPriceCents, s.ClaudeMaxPriceCents, s.ClaudeUltraPriceCents = 0, 0, 0
+		s.ClaudeProRenewalCents, s.ClaudeMaxRenewalCents, s.ClaudeUltraRenewalCents = 0, 0, 0
 		s.ClaudeProOutOfStock, s.ClaudeMaxOutOfStock, s.ClaudeUltraOutOfStock = false, false, false
 	}
 	if s.Title == "" || s.PriceCents < 1 || s.PriceCents > 10000000 || !slices.Contains([]string{"any", "local", "vm", "vps", "mac_mini"}, s.Route) {
@@ -166,7 +274,7 @@ func PopulateGuardianSales(services []GuardianService) error {
 		ServiceID int
 		Total     int64
 	}
-	if err := DB.Model(&GuardianServiceOrder{}).Select("service_id, COUNT(*) AS total").Where("service_id IN ? AND status IN ?", ids, []string{"paid", "scheduled", "in_progress", "delivered"}).Group("service_id").Scan(&counts).Error; err != nil {
+	if err := DB.Model(&GuardianServiceOrder{}).Select("service_id, COUNT(*) AS total").Where("service_id IN ? AND status IN ? AND (order_kind IS NULL OR order_kind <> ?)", ids, []string{"paid", "scheduled", "in_progress", "delivered"}, "renewal").Group("service_id").Scan(&counts).Error; err != nil {
 		return err
 	}
 	totals := make(map[int]int64, len(counts))
@@ -265,45 +373,47 @@ func (r *GuardianOrderRequest) Validate() error {
 }
 
 type GuardianServiceOrder struct {
-	IPBillingPeriod           string `json:"ip_billing_period" gorm:"type:varchar(16)"`
-	IPOptionID                string `json:"ip_option_id" gorm:"type:varchar(64)"`
-	IPOptionName              string `json:"ip_option_name" gorm:"type:varchar(128)"`
-	IPOptionDescription       string `json:"ip_option_description" gorm:"type:text"`
-	IPOptionPriceCents        int64  `json:"ip_option_price_cents"`
-	AfterSalesTerms           string `json:"after_sales_terms" gorm:"type:text"`
-	AfterSalesAcceptedAt      int64  `json:"after_sales_accepted_at"`
-	InvoiceInformation        string `json:"invoice_information" gorm:"type:text"`
-	DiscoveryChannel          string `json:"discovery_channel" gorm:"type:varchar(16)"`
-	ReceiptNotification       bool   `json:"-"`
-	ClaudeProPriceCents       int64  `json:"claude_pro_price_cents"`
-	ClaudeUltraPriceCents     int64  `json:"claude_ultra_price_cents"`
-	RenewalPreviousResellerID int    `json:"-"`
-	CustomerServiceID         int    `json:"customer_service_id" gorm:"index"`
-	ResellerCode              string `json:"reseller_code,omitempty" gorm:"type:varchar(32)"`
-	ClaudeMaxPriceCents       int64  `json:"claude_max_price_cents"`
-	BillingPeriod             string `json:"billing_period" gorm:"type:varchar(16)"`
-	RefundedAt                int64  `json:"refunded_at"`
-	HasPaymentAnomaly         bool   `json:"-" gorm:"index"`
-	ID                        int    `json:"id"`
-	TradeNo                   string `json:"trade_no" gorm:"type:varchar(64);uniqueIndex"`
-	UserID                    int    `json:"-" gorm:"index"`
-	ServiceID                 int    `json:"service_id" gorm:"index"`
-	ServiceTitle              string `json:"service_title" gorm:"type:varchar(128)"`
-	AmountCents               int64  `json:"amount_cents"`
-	PaymentMethod             string `json:"payment_method" gorm:"type:varchar(32)"`
-	Status                    string `json:"status" gorm:"type:varchar(24);index"`
-	Route                     string `json:"route" gorm:"type:varchar(16)"`
-	OS                        string `json:"os" gorm:"type:varchar(32)"`
-	ContactType               string `json:"contact_type" gorm:"type:varchar(16)"`
-	Contact                   string `json:"contact" gorm:"type:varchar(128)"`
-	Note                      string `json:"note" gorm:"type:text"`
-	AdminNote                 string `json:"admin_note" gorm:"type:text"`
-	ProviderPayload           string `json:"-" gorm:"type:text"`
-	CreatedAt                 int64  `json:"created_at"`
-	PaidAt                    int64  `json:"paid_at"`
-	QueueSeq                  int64  `json:"-" gorm:"index"`
-	DeliveredAt               int64  `json:"delivered_at"`
-	UpdatedAt                 int64  `json:"updated_at"`
+	OrderKind                 string                     `json:"order_kind" gorm:"type:varchar(16);index"`
+	RenewalItems              []GuardianOrderRenewalItem `json:"renewal_items,omitempty" gorm:"-"`
+	IPBillingPeriod           string                     `json:"ip_billing_period" gorm:"type:varchar(16)"`
+	IPOptionID                string                     `json:"ip_option_id" gorm:"type:varchar(64)"`
+	IPOptionName              string                     `json:"ip_option_name" gorm:"type:varchar(128)"`
+	IPOptionDescription       string                     `json:"ip_option_description" gorm:"type:text"`
+	IPOptionPriceCents        int64                      `json:"ip_option_price_cents"`
+	AfterSalesTerms           string                     `json:"after_sales_terms" gorm:"type:text"`
+	AfterSalesAcceptedAt      int64                      `json:"after_sales_accepted_at"`
+	InvoiceInformation        string                     `json:"invoice_information" gorm:"type:text"`
+	DiscoveryChannel          string                     `json:"discovery_channel" gorm:"type:varchar(16)"`
+	ReceiptNotification       bool                       `json:"-"`
+	ClaudeProPriceCents       int64                      `json:"claude_pro_price_cents"`
+	ClaudeUltraPriceCents     int64                      `json:"claude_ultra_price_cents"`
+	RenewalPreviousResellerID int                        `json:"-"`
+	CustomerServiceID         int                        `json:"customer_service_id" gorm:"index"`
+	ResellerCode              string                     `json:"reseller_code,omitempty" gorm:"type:varchar(32)"`
+	ClaudeMaxPriceCents       int64                      `json:"claude_max_price_cents"`
+	BillingPeriod             string                     `json:"billing_period" gorm:"type:varchar(16)"`
+	RefundedAt                int64                      `json:"refunded_at"`
+	HasPaymentAnomaly         bool                       `json:"-" gorm:"index"`
+	ID                        int                        `json:"id"`
+	TradeNo                   string                     `json:"trade_no" gorm:"type:varchar(64);uniqueIndex"`
+	UserID                    int                        `json:"-" gorm:"index"`
+	ServiceID                 int                        `json:"service_id" gorm:"index"`
+	ServiceTitle              string                     `json:"service_title" gorm:"type:varchar(128)"`
+	AmountCents               int64                      `json:"amount_cents"`
+	PaymentMethod             string                     `json:"payment_method" gorm:"type:varchar(32)"`
+	Status                    string                     `json:"status" gorm:"type:varchar(24);index"`
+	Route                     string                     `json:"route" gorm:"type:varchar(16)"`
+	OS                        string                     `json:"os" gorm:"type:varchar(32)"`
+	ContactType               string                     `json:"contact_type" gorm:"type:varchar(16)"`
+	Contact                   string                     `json:"contact" gorm:"type:varchar(128)"`
+	Note                      string                     `json:"note" gorm:"type:text"`
+	AdminNote                 string                     `json:"admin_note" gorm:"type:text"`
+	ProviderPayload           string                     `json:"-" gorm:"type:text"`
+	CreatedAt                 int64                      `json:"created_at"`
+	PaidAt                    int64                      `json:"paid_at"`
+	QueueSeq                  int64                      `json:"-" gorm:"index"`
+	DeliveredAt               int64                      `json:"delivered_at"`
+	UpdatedAt                 int64                      `json:"updated_at"`
 }
 
 type AdminGuardianOrder struct {
@@ -398,18 +508,19 @@ func CreateGuardianOrder(userID int, req GuardianOrderRequest) (*GuardianService
 		}
 		var ipOption GuardianIPOption
 		var ipPrice int64
-		if service.IPEnabled && req.IPOptionID == "" {
+		ipMode := service.EffectiveIPMode()
+		if ipMode == "required" && req.IPOptionID == "" {
 			return errors.New("该商品必须选择 IP 类型和付款周期")
 		}
 		if req.IPOptionID == "" && req.IPBillingPeriod != "" {
 			return errors.New("请先选择 IP 类型")
 		}
 		if req.IPOptionID != "" {
-			if !service.IPEnabled {
-				return errors.New("该商品未开启 IP 服务")
-			}
 			if service.Route == "mac_mini" {
 				return errors.New("Mac 服务不支持环境部署 IP 加购")
+			}
+			if ipMode == "off" {
+				return errors.New("该商品未开启 IP 服务")
 			}
 			for _, option := range service.IPOptions {
 				if option.ID == req.IPOptionID && option.Enabled {
@@ -447,8 +558,13 @@ func CreateGuardianOrder(userID int, req GuardianOrderRequest) (*GuardianService
 				return err
 			}
 		}
+		orderKind := "new"
+		if req.CustomerServiceID > 0 {
+			orderKind = "renewal"
+		}
 		now := time.Now().Unix()
 		*order = GuardianServiceOrder{
+			OrderKind:                 orderKind,
 			IPBillingPeriod:           req.IPBillingPeriod,
 			IPOptionID:                ipOption.ID,
 			IPOptionName:              ipOption.Name,
@@ -568,14 +684,18 @@ func CompleteGuardianOrder(tradeNo, payload, paidMoney, paymentMethod string) er
 		if !slices.Contains([]string{"pending_payment", "expired", "cancelled"}, order.Status) {
 			return nil
 		}
-		// A paid order joins the end of the delivery queue.
-		var lastSeq int64
-		if err := tx.Model(&GuardianServiceOrder{}).Select("COALESCE(MAX(queue_seq), 0)").Scan(&lastSeq).Error; err != nil {
-			return err
+		// Only new setup/provisioning orders join the delivery queue; renewals stay out of queue_seq.
+		var nextSeq int64
+		if order.OrderKind != "renewal" {
+			var lastSeq int64
+			if err := tx.Model(&GuardianServiceOrder{}).Select("COALESCE(MAX(queue_seq), 0)").Scan(&lastSeq).Error; err != nil {
+				return err
+			}
+			nextSeq = lastSeq + 1
 		}
 		before := order
 		now := time.Now().Unix()
-		order.Status, order.PaidAt, order.UpdatedAt, order.ProviderPayload, order.PaymentMethod, order.QueueSeq = "paid", now, now, payload, paymentMethod, lastSeq+1
+		order.Status, order.PaidAt, order.UpdatedAt, order.ProviderPayload, order.PaymentMethod, order.QueueSeq = "paid", now, now, payload, paymentMethod, nextSeq
 		if err := tx.Model(&order).Select("status", "paid_at", "updated_at", "provider_payload", "payment_method", "queue_seq").Updates(&order).Error; err != nil {
 			return err
 		}
@@ -637,6 +757,10 @@ func CancelGuardianOrder(userID, id int) (*GuardianServiceOrder, error) {
 }
 
 func UpdateGuardianOrder(id, actorID int, status, note string) (*GuardianServiceOrder, error) {
+	return UpdateGuardianOrderWithProvision(id, actorID, status, note, nil)
+}
+
+func UpdateGuardianOrderWithProvision(id, actorID int, status, note string, provisionItems []GuardianProvisionItemInput) (*GuardianServiceOrder, error) {
 	if utf8.RuneCountInString(note) > 2000 {
 		return nil, errors.New("交付备注最多 2000 字")
 	}
@@ -646,6 +770,9 @@ func UpdateGuardianOrder(id, actorID int, status, note string) (*GuardianService
 			return err
 		}
 		transitions := map[string][]string{"pending_payment": {"cancelled"}, "paid": {"scheduled", "in_progress", "refunded"}, "scheduled": {"in_progress", "refunded"}, "in_progress": {"delivered", "refunded"}, "delivered": {"refunded"}}
+		if order.OrderKind == "renewal" {
+			transitions["paid"] = []string{"in_progress", "delivered", "refunded"}
+		}
 		if status != order.Status && !slices.Contains(transitions[order.Status], status) {
 			return errors.New("不允许的订单状态变更")
 		}
@@ -659,19 +786,14 @@ func UpdateGuardianOrder(id, actorID int, status, note string) (*GuardianService
 		}
 		if status == "delivered" && order.Status != status {
 			order.DeliveredAt = now
-			if order.Route == "mac_mini" && order.CustomerServiceID == 0 {
-				item := GuardianCustomerService{UserID: order.UserID, ServiceID: order.ServiceID, InitialOrderID: order.ID, Title: order.ServiceTitle, CreatedAt: now, UpdatedAt: now}
-				if order.ResellerCode != "" {
-					var sale GuardianResellerSale
-					if err := tx.First(&sale, order.ID).Error; err != nil {
-						return err
-					}
-					item.ResellerID = sale.ResellerID
-				}
-				if err := tx.Create(&item).Error; err != nil {
+			if order.OrderKind == "renewal" {
+				if err := applyGuardianRenewalConfirmationTx(tx, order, actorID, nil, now); err != nil {
 					return err
 				}
-				order.CustomerServiceID = item.ID
+			} else if order.CustomerServiceID == 0 {
+				if err := provisionGuardianCustomerServiceOnDeliveryTx(tx, order, actorID, provisionItems, note, now); err != nil {
+					return err
+				}
 			}
 		}
 		order.Status, order.AdminNote, order.UpdatedAt = status, note, now
@@ -680,6 +802,9 @@ func UpdateGuardianOrder(id, actorID int, status, note string) (*GuardianService
 		}
 		return recordGuardianOrderEvent(tx, before, *order, actorID, "admin", "admin_updated")
 	})
+	if err == nil {
+		_ = hydrateGuardianOrderRenewalItems([]*GuardianServiceOrder{order})
+	}
 	return order, err
 }
 
@@ -712,14 +837,22 @@ func ListUserGuardianOrders(userID, page, pageSize int, filter GuardianOrderFilt
 	if err := query.Order("id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&orders).Error; err != nil {
 		return nil, 0, err
 	}
+	if err := hydrateGuardianOrderRenewalItemsSlice(orders); err != nil {
+		return nil, 0, err
+	}
 	return orders, total, nil
 }
 
-func ListAdminGuardianOrders(status, keyword string, page, pageSize int, anomaliesOnly bool, discovery string) ([]AdminGuardianOrder, int64, error) {
+func ListAdminGuardianOrders(status, keyword string, page, pageSize int, anomaliesOnly bool, discovery, orderKind string) ([]AdminGuardianOrder, int64, error) {
 	if err := expireGuardianOrders(DB, 0); err != nil {
 		return nil, 0, err
 	}
 	query := DB.Model(&GuardianServiceOrder{})
+	if orderKind == "renewal" {
+		query = query.Where("order_kind = ?", "renewal")
+	} else if orderKind == "new" {
+		query = query.Where("order_kind IS NULL OR order_kind <> ?", "renewal")
+	}
 	if discovery != "" {
 		if discovery == "unrecorded" {
 			query = query.Where("discovery_channel IS NULL OR discovery_channel = ?", "")
@@ -743,6 +876,9 @@ func ListAdminGuardianOrders(status, keyword string, page, pageSize int, anomali
 	}
 	orders := []GuardianServiceOrder{}
 	if err := query.Order("id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&orders).Error; err != nil {
+		return nil, 0, err
+	}
+	if err := hydrateGuardianOrderRenewalItemsSlice(orders); err != nil {
 		return nil, 0, err
 	}
 	result, err := AdminGuardianOrders(orders)

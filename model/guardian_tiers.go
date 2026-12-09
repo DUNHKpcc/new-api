@@ -89,6 +89,8 @@ func applyGuardianTierSupply(offer *GuardianResellerOffer, price GuardianTierSup
 	offer.Granted = price.Granted
 	offer.SupplyCents, offer.QuarterSupplyCents, offer.AnnualSupplyCents = price.SupplyCents, price.QuarterSupplyCents, price.AnnualSupplyCents
 	offer.MaxSupplyCents, offer.UltraSupplyCents = price.MaxSupplyCents, price.UltraSupplyCents
+	offer.ProRenewalSupplyCents, offer.MaxRenewalSupplyCents, offer.UltraRenewalSupplyCents = price.ProRenewalSupplyCents, price.MaxRenewalSupplyCents, price.UltraRenewalSupplyCents
+	offer.AccountRenewalSupplyCents, offer.AccountRenewalQuarterSupplyCents, offer.AccountRenewalAnnualSupplyCents = price.AccountRenewalSupplyCents, price.AccountRenewalQuarterSupplyCents, price.AccountRenewalAnnualSupplyCents
 }
 
 func effectiveGuardianOffer(tx *gorm.DB, resellerID, serviceID int, offer *GuardianResellerOffer) error {
@@ -191,12 +193,21 @@ func ChangeGuardianTier(actorID int, req GuardianTierChange) (*GuardianTierPrevi
 				if err := tx.First(&product, p.ServiceID).Error; err != nil {
 					return err
 				}
-				if product.Route != "mac_mini" && (p.QuarterSupplyCents != 0 || p.AnnualSupplyCents != 0 || p.MaxSupplyCents != 0 || p.UltraSupplyCents != 0 || p.ProSupplyCents != 0) {
+				if product.Route != "mac_mini" && (p.QuarterSupplyCents != 0 || p.AnnualSupplyCents != 0 || p.MaxSupplyCents != 0 || p.UltraSupplyCents != 0 || p.ProSupplyCents != 0 || p.ProRenewalSupplyCents != 0 || p.MaxRenewalSupplyCents != 0 || p.UltraRenewalSupplyCents != 0) {
 					return errors.New("部署服务不支持周期和加购价")
+				}
+				if (product.Route == "mac_mini" || !product.RenewableAccountEnabled) && (p.AccountRenewalSupplyCents != 0 || p.AccountRenewalQuarterSupplyCents != 0 || p.AccountRenewalAnnualSupplyCents != 0) {
+					return errors.New("该商品未开启成品号续费")
 				}
 				p.Tier = req.Tier
 				p.UpdatedAt = time.Now().UnixNano()
-				if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tier"}, {Name: "service_id"}}, DoUpdates: clause.AssignmentColumns([]string{"granted", "supply_cents", "quarter_supply_cents", "annual_supply_cents", "max_supply_cents", "ultra_supply_cents", "pro_supply_cents", "updated_at"})}).Create(&p).Error; err != nil {
+				if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tier"}, {Name: "service_id"}}, DoUpdates: clause.AssignmentColumns([]string{
+					"granted", "supply_cents", "quarter_supply_cents", "annual_supply_cents",
+					"max_supply_cents", "ultra_supply_cents", "pro_supply_cents",
+					"pro_renewal_supply_cents", "max_renewal_supply_cents", "ultra_renewal_supply_cents",
+					"account_renewal_supply_cents", "account_renewal_quarter_supply_cents", "account_renewal_annual_supply_cents",
+					"updated_at",
+				})}).Create(&p).Error; err != nil {
 					return err
 				}
 			}
@@ -235,7 +246,7 @@ func ChangeGuardianTier(actorID int, req GuardianTierChange) (*GuardianTierPrevi
 			for _, o := range effective {
 				if len(req.Prices) == 0 {
 					before := previousOffers[r.UserID][o.ServiceID]
-					if before.ProSupplyCents != o.ProSupplyCents || before.FollowTier != o.FollowTier || before.Granted != o.Granted || before.SupplyCents != o.SupplyCents || before.QuarterSupplyCents != o.QuarterSupplyCents || before.AnnualSupplyCents != o.AnnualSupplyCents || before.MaxSupplyCents != o.MaxSupplyCents || before.UltraSupplyCents != o.UltraSupplyCents {
+					if before.ProSupplyCents != o.ProSupplyCents || before.FollowTier != o.FollowTier || before.Granted != o.Granted || before.SupplyCents != o.SupplyCents || before.QuarterSupplyCents != o.QuarterSupplyCents || before.AnnualSupplyCents != o.AnnualSupplyCents || before.MaxSupplyCents != o.MaxSupplyCents || before.UltraSupplyCents != o.UltraSupplyCents || before.ProRenewalSupplyCents != o.ProRenewalSupplyCents || before.MaxRenewalSupplyCents != o.MaxRenewalSupplyCents || before.UltraRenewalSupplyCents != o.UltraRenewalSupplyCents || before.AccountRenewalSupplyCents != o.AccountRenewalSupplyCents || before.AccountRenewalQuarterSupplyCents != o.AccountRenewalQuarterSupplyCents || before.AccountRenewalAnnualSupplyCents != o.AccountRenewalAnnualSupplyCents {
 						result.OfferChanges = append(result.OfferChanges, GuardianOfferChange{ResellerID: r.UserID, ServiceID: o.ServiceID, Before: before, After: o})
 					}
 				}
@@ -283,7 +294,12 @@ func validateGuardianTierChange(req GuardianTierChange) error {
 			return errors.New("商品列表无效")
 		}
 		seen[p.ServiceID] = true
-		for _, amount := range []int64{p.SupplyCents, p.QuarterSupplyCents, p.AnnualSupplyCents, p.MaxSupplyCents, p.UltraSupplyCents, p.ProSupplyCents} {
+		for _, amount := range []int64{
+			p.SupplyCents, p.QuarterSupplyCents, p.AnnualSupplyCents,
+			p.MaxSupplyCents, p.UltraSupplyCents, p.ProSupplyCents,
+			p.ProRenewalSupplyCents, p.MaxRenewalSupplyCents, p.UltraRenewalSupplyCents,
+			p.AccountRenewalSupplyCents, p.AccountRenewalQuarterSupplyCents, p.AccountRenewalAnnualSupplyCents,
+		} {
 			if amount < 0 || amount > 10000000 {
 				return errors.New("供货金额须在 0 至 100000 元之间")
 			}
@@ -302,7 +318,31 @@ func guardianOfferNeedsRetailUpdate(offer GuardianResellerOffer, feeBPS int64) b
 	if !offer.Granted || !guardianResalePriceAvailable(offer.RetailCents, offer.SupplyCents, feeBPS) {
 		return true
 	}
-	for _, price := range [][2]int64{{offer.QuarterRetailCents, offer.QuarterSupplyCents}, {offer.AnnualRetailCents, offer.AnnualSupplyCents}, {offer.MaxRetailCents, offer.MaxSupplyCents}, {offer.UltraRetailCents, offer.UltraSupplyCents}, {offer.ProRetailCents, offer.ProSupplyCents}} {
+	proRenewalSupply := offer.ProRenewalSupplyCents
+	if proRenewalSupply == 0 {
+		proRenewalSupply = offer.ProSupplyCents
+	}
+	maxRenewalSupply := offer.MaxRenewalSupplyCents
+	if maxRenewalSupply == 0 {
+		maxRenewalSupply = offer.MaxSupplyCents
+	}
+	ultraRenewalSupply := offer.UltraRenewalSupplyCents
+	if ultraRenewalSupply == 0 {
+		ultraRenewalSupply = offer.UltraSupplyCents
+	}
+	for _, price := range [][2]int64{
+		{offer.QuarterRetailCents, offer.QuarterSupplyCents},
+		{offer.AnnualRetailCents, offer.AnnualSupplyCents},
+		{offer.MaxRetailCents, offer.MaxSupplyCents},
+		{offer.UltraRetailCents, offer.UltraSupplyCents},
+		{offer.ProRetailCents, offer.ProSupplyCents},
+		{offer.ProRenewalRetailCents, proRenewalSupply},
+		{offer.MaxRenewalRetailCents, maxRenewalSupply},
+		{offer.UltraRenewalRetailCents, ultraRenewalSupply},
+		{offer.AccountRenewalRetailCents, offer.AccountRenewalSupplyCents},
+		{offer.AccountRenewalQuarterRetailCents, offer.AccountRenewalQuarterSupplyCents},
+		{offer.AccountRenewalAnnualRetailCents, offer.AccountRenewalAnnualSupplyCents},
+	} {
 		if price[0] > 0 && !guardianResalePriceAvailable(price[0], price[1], feeBPS) {
 			return true
 		}

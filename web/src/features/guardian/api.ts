@@ -20,6 +20,8 @@ import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import type {
+  AdminCustomerServiceEventsView,
+  AdminGuardianCustomerServiceList,
   GuardianAfterSalesTerms,
   GuardianAccountFlags,
   GuardianAccountStatus,
@@ -27,7 +29,11 @@ import type {
   AdminGuardianOrder,
   AdminGuardianQueue,
   GuardianCatalog,
+  GuardianConfirmRenewalRequest,
   GuardianContactUpdate,
+  GuardianCustomerService,
+  GuardianCustomerServiceItem,
+  GuardianCustomerServiceRenewalQuoteResponse,
   GuardianOrderEvent,
   GuardianPaymentAnomaly,
   GuardianOrder,
@@ -35,6 +41,9 @@ import type {
   GuardianOrderRequest,
   GuardianOrderStatus,
   GuardianOrderUpdate,
+  GuardianProvisionItemInput,
+  GuardianRenewalOrderRequest,
+  GuardianRenewalReminderSetting,
   GuardianMyOrders,
   GuardianPage,
   GuardianQueueSetting,
@@ -128,6 +137,7 @@ export async function listAdminGuardianOrders(params: {
   keyword: string
   discovery_channel?: string
   payment_anomaly?: boolean
+  order_kind?: string
 }) {
   return requireServerSuccess(
     (
@@ -272,6 +282,174 @@ export async function saveGuardianAfterSalesTerms(
       await api.put<Response<GuardianAfterSalesTerms>>(
         `${base}/admin/after-sales-terms`,
         terms
+      )
+    ).data
+  ).data
+}
+
+export async function listMyGuardianCustomerServices() {
+  return requireServerSuccess(
+    (
+      await api.get<Response<GuardianCustomerService[]>>(
+        `${base}/customer-services`
+      )
+    ).data
+  ).data
+}
+
+export async function getGuardianCustomerServiceRenewalQuote(id: number) {
+  return requireServerSuccess(
+    (
+      await api.get<Response<GuardianCustomerServiceRenewalQuoteResponse>>(
+        `${base}/customer-services/${id}/renewal-quote`
+      )
+    ).data
+  ).data
+}
+
+export async function createGuardianRenewalOrder(
+  request: GuardianRenewalOrderRequest
+) {
+  return requireServerSuccess(
+    (
+      await api.post<Response<GuardianOrderCheckout>>(
+        `${base}/orders/renewal`,
+        request
+      )
+    ).data
+  ).data
+}
+
+export async function confirmAdminGuardianRenewalOrder(
+  id: number,
+  request: GuardianConfirmRenewalRequest
+) {
+  return requireServerSuccess(
+    (
+      await api.post<Response<AdminGuardianOrder>>(
+        `${base}/admin/orders/${id}/confirm-renewal`,
+        request
+      )
+    ).data
+  ).data
+}
+
+export async function listAdminGuardianCustomerServices(params: {
+  p: number
+  page_size: number
+  keyword?: string
+  item_type?: string
+  expiry_bucket?: string
+  status?: string
+  source?: string
+}) {
+  return requireServerSuccess(
+    (
+      await api.get<Response<AdminGuardianCustomerServiceList>>(
+        `${base}/admin/customer-services`,
+        { params }
+      )
+    ).data
+  ).data
+}
+
+export async function createAdminGuardianCustomerService(payload: {
+  user_id?: number
+  service_id?: number
+  initial_order_id?: number | null
+  title?: string
+  asset_label?: string
+  reseller_id?: number
+  admin_note?: string
+  items: GuardianProvisionItemInput[]
+}) {
+  return requireServerSuccess(
+    (
+      await api.post<Response<GuardianCustomerService>>(
+        `${base}/admin/customer-services`,
+        payload
+      )
+    ).data
+  ).data
+}
+
+export async function updateAdminGuardianCustomerService(
+  id: number,
+  payload: { asset_label: string; status: string; admin_note: string }
+) {
+  return requireServerSuccess(
+    (
+      await api.put<Response<GuardianCustomerService>>(
+        `${base}/admin/customer-services/${id}`,
+        payload
+      )
+    ).data
+  ).data
+}
+
+export async function addAdminGuardianCustomerServiceItem(
+  customerServiceId: number,
+  payload: GuardianProvisionItemInput
+) {
+  return requireServerSuccess(
+    (
+      await api.post<Response<GuardianCustomerServiceItem>>(
+        `${base}/admin/customer-services/${customerServiceId}/items`,
+        payload
+      )
+    ).data
+  ).data
+}
+
+export async function updateAdminGuardianCustomerServiceItem(
+  itemId: number,
+  payload: {
+    label: string
+    resource_ref: string
+    plan_code: string
+    status: string
+    expires_at: number
+    note: string
+  }
+) {
+  return requireServerSuccess(
+    (
+      await api.put<Response<GuardianCustomerServiceItem>>(
+        `${base}/admin/customer-service-items/${itemId}`,
+        payload
+      )
+    ).data
+  ).data
+}
+
+export async function getAdminGuardianCustomerServiceEvents(id: number) {
+  return requireServerSuccess(
+    (
+      await api.get<Response<AdminCustomerServiceEventsView>>(
+        `${base}/admin/customer-services/${id}/events`
+      )
+    ).data
+  ).data
+}
+
+export async function getAdminGuardianRenewalReminderSetting() {
+  return requireServerSuccess(
+    (
+      await api.get<Response<GuardianRenewalReminderSetting>>(
+        `${base}/admin/renewal-reminder-setting`
+      )
+    ).data
+  ).data
+}
+
+export async function updateAdminGuardianRenewalReminderSetting(
+  setting: GuardianRenewalReminderSetting
+) {
+  return requireServerSuccess(
+    (
+      await api.put<Response<GuardianRenewalReminderSetting>>(
+        `${base}/admin/renewal-reminder-setting`,
+        setting
       )
     ).data
   ).data

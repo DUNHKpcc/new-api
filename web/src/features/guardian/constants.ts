@@ -49,6 +49,13 @@ export const GUARDIAN_QUERY_KEYS = {
   adminOrders: ['guardian', 'admin', 'orders'] as const,
   /** Nested under adminOrders so order changes also refresh the queue. */
   adminQueue: ['guardian', 'admin', 'orders', 'queue'] as const,
+  customerServices: ['guardian', 'customer-services'] as const,
+  adminCustomerServices: ['guardian', 'admin', 'customer-services'] as const,
+  adminRenewalReminderSetting: [
+    'guardian',
+    'admin',
+    'renewal-reminder-setting',
+  ] as const,
   githubStars: ['guardian', 'github-stars'] as const,
 }
 
@@ -74,6 +81,13 @@ export const GUARDIAN_ORDER_TRACK: GuardianOrderStatus[] = [
   'pending_payment',
   'paid',
   'scheduled',
+  'in_progress',
+  'delivered',
+]
+
+export const GUARDIAN_RENEWAL_ORDER_TRACK: GuardianOrderStatus[] = [
+  'pending_payment',
+  'paid',
   'in_progress',
   'delivered',
 ]

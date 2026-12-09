@@ -46,6 +46,12 @@ export interface TierPrice {
   max_supply_cents: number
   pro_supply_cents: number
   ultra_supply_cents: number
+  pro_renewal_supply_cents?: number
+  max_renewal_supply_cents?: number
+  ultra_renewal_supply_cents?: number
+  account_renewal_supply_cents?: number
+  account_renewal_quarter_supply_cents?: number
+  account_renewal_annual_supply_cents?: number
 }
 export interface TierChange {
   tier: number
@@ -259,6 +265,12 @@ function TierPriceForm(props: {
           price?.pro_supply_cents,
           price?.max_supply_cents,
           price?.ultra_supply_cents,
+          price?.pro_renewal_supply_cents,
+          price?.max_renewal_supply_cents,
+          price?.ultra_renewal_supply_cents,
+          price?.account_renewal_supply_cents,
+          price?.account_renewal_quarter_supply_cents,
+          price?.account_renewal_annual_supply_cents,
         ].map((n) => (n ? centsToYuanInput(n) : '')),
       }
     })
@@ -279,6 +291,12 @@ function TierPriceForm(props: {
     t('Claude Pro subscription'),
     t('Claude MAX subscription'),
     t('Claude Ultra subscription'),
+    t('Claude Pro renewal (CNY/mo)'),
+    t('Claude MAX renewal (CNY/mo)'),
+    t('Claude Ultra renewal (CNY/mo)'),
+    t('Monthly renewal price (CNY)'),
+    t('Quarterly renewal price (CNY)'),
+    t('Annual renewal price (CNY)'),
   ]
   const invalid = values.some(
     (row) =>
@@ -307,6 +325,12 @@ function TierPriceForm(props: {
               pro_supply_cents: a[3],
               max_supply_cents: a[4],
               ultra_supply_cents: a[5],
+              pro_renewal_supply_cents: a[6],
+              max_renewal_supply_cents: a[7],
+              ultra_renewal_supply_cents: a[8],
+              account_renewal_supply_cents: a[9],
+              account_renewal_quarter_supply_cents: a[10],
+              account_renewal_annual_supply_cents: a[11],
             }
           }),
         })
@@ -333,7 +357,15 @@ function TierPriceForm(props: {
           </label>
           <div className='grid gap-3 sm:grid-cols-3 lg:grid-cols-3'>
             {labels.map((label, k) => {
-              if (k > 0 && props.products[i].route !== 'mac_mini') return null
+              const product = props.products[i]
+              if (k >= 1 && k <= 8 && product.route !== 'mac_mini') return null
+              if (
+                k >= 9 &&
+                (product.route === 'mac_mini' ||
+                  !product.renewable_account_enabled)
+              ) {
+                return null
+              }
               return (
                 <Field key={label}>
                   <FieldLabel htmlFor={`tier-${row.service_id}-${k}`}>
@@ -398,11 +430,25 @@ function SupplyPriceChanges(props: {
     ['max_supply_cents', t('Claude MAX subscription')],
     ['ultra_supply_cents', t('Claude Ultra subscription')],
     ['pro_supply_cents', t('Claude Pro subscription')],
+    ['pro_renewal_supply_cents', t('Claude Pro renewal (CNY/mo)')],
+    ['max_renewal_supply_cents', t('Claude MAX renewal (CNY/mo)')],
+    ['ultra_renewal_supply_cents', t('Claude Ultra renewal (CNY/mo)')],
+    ['account_renewal_supply_cents', t('Monthly renewal price (CNY)')],
+    [
+      'account_renewal_quarter_supply_cents',
+      t('Quarterly renewal price (CNY)'),
+    ],
+    ['account_renewal_annual_supply_cents', t('Annual renewal price (CNY)')],
   ] as const
-  return fields.map(([key, label]) => (
-    <p key={key}>
-      {label}: {formatCny(props.before?.[key] ?? 0, locale)} →{' '}
-      {formatCny(props.after[key], locale)}
-    </p>
-  ))
+  return fields
+    .filter(
+      ([key]) =>
+        (props.before?.[key] ?? 0) !== 0 || (props.after[key] ?? 0) !== 0
+    )
+    .map(([key, label]) => (
+      <p key={key}>
+        {label}: {formatCny(props.before?.[key] ?? 0, locale)} →{' '}
+        {formatCny(props.after[key] ?? 0, locale)}
+      </p>
+    ))
 }

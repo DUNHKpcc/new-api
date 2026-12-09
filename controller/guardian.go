@@ -104,7 +104,7 @@ func AdminUpdateGuardianService(c *gin.Context) {
 	service.ID = id
 	service.CreatedAt = previous.CreatedAt
 	service.UpdatedAt = time.Now().Unix()
-	if err := model.DB.Model(&previous).Select("ip_enabled", "ip_options", "tags", "out_of_stock", "stock_note", "claude_pro_out_of_stock", "claude_max_out_of_stock", "claude_ultra_out_of_stock", "claude_pro_price_cents", "invoice_enabled", "claude_ultra_price_cents", "claude_max_price_cents", "quarter_price_cents", "annual_price_cents", "region", "hardware_config", "chip", "base_sales", "title", "subtitle", "description", "features", "price_cents", "delivery_note", "badge", "route", "enabled", "sort_order", "updated_at").Updates(&service).Error; err != nil {
+	if err := model.DB.Model(&previous).Select("ip_mode", "ip_enabled", "ip_options", "renewable_account_enabled", "account_renewal_price_cents", "account_renewal_quarter_cents", "account_renewal_annual_cents", "claude_pro_renewal_cents", "claude_max_renewal_cents", "claude_ultra_renewal_cents", "tags", "out_of_stock", "stock_note", "claude_pro_out_of_stock", "claude_max_out_of_stock", "claude_ultra_out_of_stock", "claude_pro_price_cents", "invoice_enabled", "claude_ultra_price_cents", "claude_max_price_cents", "quarter_price_cents", "annual_price_cents", "region", "hardware_config", "chip", "base_sales", "title", "subtitle", "description", "features", "price_cents", "delivery_note", "badge", "route", "enabled", "sort_order", "updated_at").Updates(&service).Error; err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -232,7 +232,7 @@ func ListMyGuardianOrders(c *gin.Context) {
 	var queue *model.GuardianQueue
 	for _, order := range orders {
 		view := guardianOrderView{GuardianServiceOrder: order}
-		if order.Status == "paid" || order.Status == "scheduled" {
+		if order.OrderKind != "renewal" && (order.Status == "paid" || order.Status == "scheduled") {
 			if queue == nil {
 				if queue, err = model.LoadGuardianQueue(setting, now); err != nil {
 					common.ApiError(c, err)
@@ -250,7 +250,7 @@ func ListMyGuardianOrders(c *gin.Context) {
 func AdminListGuardianOrders(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("p", "1"))
 	size, _ := strconv.Atoi(c.DefaultQuery("page_size", "10"))
-	orders, total, err := model.ListAdminGuardianOrders(c.Query("status"), c.Query("keyword"), max(1, page), min(50, max(1, size)), c.Query("payment_anomaly") == "true", c.Query("discovery_channel"))
+	orders, total, err := model.ListAdminGuardianOrders(c.Query("status"), c.Query("keyword"), max(1, page), min(50, max(1, size)), c.Query("payment_anomaly") == "true", c.Query("discovery_channel"), c.Query("order_kind"))
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -264,14 +264,15 @@ func AdminUpdateGuardianOrder(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Status    string `json:"status"`
-		AdminNote string `json:"admin_note"`
+		Status         string                             `json:"status"`
+		AdminNote      string                             `json:"admin_note"`
+		ProvisionItems []model.GuardianProvisionItemInput `json:"provision_items"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		common.ApiErrorMsg(c, "参数错误")
 		return
 	}
-	order, err := model.UpdateGuardianOrder(id, c.GetInt("id"), req.Status, req.AdminNote)
+	order, err := model.UpdateGuardianOrderWithProvision(id, c.GetInt("id"), req.Status, req.AdminNote, req.ProvisionItems)
 	if err != nil {
 		common.ApiError(c, err)
 		return

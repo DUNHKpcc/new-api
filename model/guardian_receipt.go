@@ -1,35 +1,78 @@
 package model
 
 import (
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
 )
 
+type GuardianReceiptLineItem struct {
+	Label         string `json:"label"`
+	ResourceRef   string `json:"resource_ref,omitempty"`
+	BillingPeriod string `json:"billing_period,omitempty"`
+	AmountCents   int64  `json:"amount_cents"`
+}
+
+type GuardianReceiptLineItems []GuardianReceiptLineItem
+
+func (items GuardianReceiptLineItems) Value() (driver.Value, error) {
+	if len(items) == 0 {
+		return "[]", nil
+	}
+	b, err := common.Marshal(items)
+	return string(b), err
+}
+
+func (items *GuardianReceiptLineItems) Scan(value any) error {
+	switch v := value.(type) {
+	case string:
+		if strings.TrimSpace(v) == "" {
+			*items = GuardianReceiptLineItems{}
+			return nil
+		}
+		return common.UnmarshalJsonStr(v, items)
+	case []byte:
+		if len(v) == 0 {
+			*items = GuardianReceiptLineItems{}
+			return nil
+		}
+		return common.Unmarshal(v, items)
+	case nil:
+		*items = GuardianReceiptLineItems{}
+		return nil
+	default:
+		return errors.New("invalid guardian receipt line items")
+	}
+}
+
 type GuardianReceipt struct {
-	IPBillingPeriod    string `json:"ip_billing_period" gorm:"type:varchar(16)"`
-	IPOptionName       string `json:"ip_option_name" gorm:"type:varchar(128)"`
-	IPOptionPriceCents int64  `json:"ip_option_price_cents"`
-	OrderID            int    `json:"order_id" gorm:"primaryKey;autoIncrement:false"`
-	Number             string `json:"number" gorm:"type:varchar(96);uniqueIndex"`
-	TradeNo            string `json:"trade_no" gorm:"type:varchar(64)"`
-	ServiceTitle       string `json:"service_title" gorm:"type:varchar(128)"`
-	BillingPeriod      string `json:"billing_period" gorm:"type:varchar(16)"`
-	AmountCents        int64  `json:"amount_cents"`
-	MaxCents           int64  `json:"max_cents"`
-	ProCents           int64  `json:"pro_cents"`
-	UltraCents         int64  `json:"ultra_cents"`
-	PaymentMethod      string `json:"payment_method" gorm:"type:varchar(32)"`
-	PaidAt             int64  `json:"paid_at"`
-	CreatedAt          int64  `json:"created_at"`
-	Email              string `json:"-" gorm:"type:varchar(254)"`
-	EmailStatus        string `json:"email_status" gorm:"type:varchar(24)"`
-	Attempts           int    `json:"-"`
-	NextAttemptAt      int64  `json:"-"`
-	RequestedAt        int64  `json:"-"`
+	OrderKind          string                   `json:"order_kind" gorm:"type:varchar(16)"`
+	LineItems          GuardianReceiptLineItems `json:"line_items,omitempty" gorm:"type:text"`
+	IPBillingPeriod    string                   `json:"ip_billing_period" gorm:"type:varchar(16)"`
+	IPOptionName       string                   `json:"ip_option_name" gorm:"type:varchar(128)"`
+	IPOptionPriceCents int64                    `json:"ip_option_price_cents"`
+	OrderID            int                      `json:"order_id" gorm:"primaryKey;autoIncrement:false"`
+	Number             string                   `json:"number" gorm:"type:varchar(96);uniqueIndex"`
+	TradeNo            string                   `json:"trade_no" gorm:"type:varchar(64)"`
+	ServiceTitle       string                   `json:"service_title" gorm:"type:varchar(128)"`
+	BillingPeriod      string                   `json:"billing_period" gorm:"type:varchar(16)"`
+	AmountCents        int64                    `json:"amount_cents"`
+	MaxCents           int64                    `json:"max_cents"`
+	ProCents           int64                    `json:"pro_cents"`
+	UltraCents         int64                    `json:"ultra_cents"`
+	PaymentMethod      string                   `json:"payment_method" gorm:"type:varchar(32)"`
+	PaidAt             int64                    `json:"paid_at"`
+	CreatedAt          int64                    `json:"created_at"`
+	Email              string                   `json:"-" gorm:"type:varchar(254)"`
+	EmailStatus        string                   `json:"email_status" gorm:"type:varchar(24)"`
+	Attempts           int                      `json:"-"`
+	NextAttemptAt      int64                    `json:"-"`
+	RequestedAt        int64                    `json:"-"`
 }
 
 type GuardianReceiptView struct {
@@ -98,7 +141,24 @@ func ensureGuardianReceipt(tx *gorm.DB, order GuardianServiceOrder) (*GuardianRe
 		return nil, err
 	}
 	now := time.Now().Unix()
+	lineItems := GuardianReceiptLineItems{}
+	if order.OrderKind == "renewal" {
+		renewalRows := []GuardianOrderRenewalItem{}
+		if err := tx.Where("order_id = ?", order.ID).Order("id ASC").Find(&renewalRows).Error; err != nil {
+			return nil, err
+		}
+		for _, row := range renewalRows {
+			lineItems = append(lineItems, GuardianReceiptLineItem{
+				Label:         row.ItemLabel,
+				ResourceRef:   row.ResourceRef,
+				BillingPeriod: row.BillingPeriod,
+				AmountCents:   row.AmountCents,
+			})
+		}
+	}
 	receipt = GuardianReceipt{
+		OrderKind:          order.OrderKind,
+		LineItems:          lineItems,
 		IPBillingPeriod:    order.IPBillingPeriod,
 		IPOptionName:       order.IPOptionName,
 		IPOptionPriceCents: order.IPOptionPriceCents,

@@ -32,10 +32,10 @@ type GuardianQueue struct {
 
 func LoadGuardianQueue(setting operation_setting.GuardianQueueSetting, now time.Time) (*GuardianQueue, error) {
 	queue := &GuardianQueue{Setting: setting, Paused: setting.PausedAt(now.Unix()), Slots: map[int]GuardianQueueSlot{}}
-	if err := DB.Where("status = ?", "in_progress").Order("id").Find(&queue.InProgress).Error; err != nil {
+	if err := DB.Where("status = ? AND (order_kind IS NULL OR order_kind <> ?)", "in_progress", "renewal").Order("id").Find(&queue.InProgress).Error; err != nil {
 		return nil, err
 	}
-	if err := DB.Where("status IN ?", guardianWaitingStatuses).Order(guardianWaitingOrder).Find(&queue.Waiting).Error; err != nil {
+	if err := DB.Where("status IN ? AND (order_kind IS NULL OR order_kind <> ?)", guardianWaitingStatuses, "renewal").Order(guardianWaitingOrder).Find(&queue.Waiting).Error; err != nil {
 		return nil, err
 	}
 	year, month, day := now.Date()
@@ -83,7 +83,7 @@ func (q *GuardianQueue) startDate(upcoming int, today time.Time) string {
 func MoveGuardianQueueOrder(id, position int) error {
 	return DB.Transaction(func(tx *gorm.DB) error {
 		var waiting []GuardianServiceOrder
-		if err := lockForUpdate(tx).Where("status IN ?", guardianWaitingStatuses).Order(guardianWaitingOrder).Find(&waiting).Error; err != nil {
+		if err := lockForUpdate(tx).Where("status IN ? AND (order_kind IS NULL OR order_kind <> ?)", guardianWaitingStatuses, "renewal").Order(guardianWaitingOrder).Find(&waiting).Error; err != nil {
 			return err
 		}
 		from := slices.IndexFunc(waiting, func(order GuardianServiceOrder) bool { return order.ID == id })

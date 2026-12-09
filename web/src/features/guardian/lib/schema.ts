@@ -83,93 +83,116 @@ const optionalPeriodPrice = z
     'Enter a price between 0.01 and 100000 yuan'
   )
 
-export const guardianServiceSchema = z.object({
-  ip_enabled: z.boolean().optional(),
-  ip_options: z
-    .array(
-      z.object({
-        id: z.string().min(1).max(64),
-        name: z
+export const guardianServiceSchema = z
+  .object({
+    ip_mode: z.enum(['off', 'optional', 'required']).optional(),
+    ip_enabled: z.boolean().optional(),
+    ip_options: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(64),
+          name: z
+            .string()
+            .trim()
+            .min(1, 'Enter a service name')
+            .max(128, 'Service name must be at most 128 characters'),
+          description: z
+            .string()
+            .trim()
+            .max(1000, 'Note must be at most 1000 characters'),
+          price: requiredPrice,
+          quarter_price: requiredPrice,
+          annual_price: requiredPrice,
+          enabled: z.boolean(),
+          renewal_enabled: z.boolean().optional(),
+        })
+      )
+      .max(12)
+      .optional(),
+    renewable_account_enabled: z.boolean().optional(),
+    account_renewal_price: optionalPeriodPrice,
+    account_renewal_quarter_price: optionalPeriodPrice,
+    account_renewal_annual_price: optionalPeriodPrice,
+    claude_pro_renewal_price: optionalPeriodPrice,
+    claude_max_renewal_price: optionalPeriodPrice,
+    claude_ultra_renewal_price: optionalPeriodPrice,
+    claude_pro_price: optionalPeriodPrice,
+    out_of_stock: z.boolean(),
+    stock_note: z
+      .string()
+      .trim()
+      .max(255, 'Stock notice must be at most 255 characters'),
+    claude_pro_out_of_stock: z.boolean(),
+    claude_max_out_of_stock: z.boolean(),
+    claude_ultra_out_of_stock: z.boolean(),
+    claude_max_price: optionalPeriodPrice,
+    claude_ultra_price: optionalPeriodPrice,
+    quarter_price: optionalPeriodPrice,
+    annual_price: optionalPeriodPrice,
+    chip: z.enum(['', 'm4', 'm6']),
+    region: z.enum(['', 'kr_seoul', 'au_sydney']),
+    hardware_config: z.enum(['', '16_256']),
+    base_sales: z.number().int().min(0).max(1000000000),
+    title: z
+      .string()
+      .trim()
+      .min(1, 'Enter a service name')
+      .max(128, 'Service name must be at most 128 characters'),
+    subtitle: z
+      .string()
+      .trim()
+      .max(255, 'Subtitle must be at most 255 characters'),
+    description: z
+      .string()
+      .trim()
+      .max(5000, 'Description must be at most 5000 characters'),
+    tags: z
+      .array(
+        z
           .string()
           .trim()
-          .min(1, 'Enter a service name')
-          .max(128, 'Service name must be at most 128 characters'),
-        description: z
-          .string()
-          .trim()
-          .max(1000, 'Note must be at most 1000 characters'),
-        price: requiredPrice,
-        quarter_price: requiredPrice,
-        annual_price: requiredPrice,
-        enabled: z.boolean(),
+          .min(1)
+          .max(24, 'Each display tag must be at most 24 characters')
+      )
+      .max(8, 'Use at most 8 display tags'),
+    features: z
+      .string()
+      .refine(
+        (value) => splitFeatureLines(value).length <= GUARDIAN_MAX_FEATURES,
+        'Use at most 12 specification lines'
+      )
+      .refine(
+        (value) => splitFeatureLines(value).every((line) => line.length <= 120),
+        'Each specification line must be at most 120 characters'
+      ),
+    price: requiredPrice,
+    delivery_note: z
+      .string()
+      .trim()
+      .max(128, 'Delivery note must be at most 128 characters'),
+    badge: z.string().trim().max(32, 'Badge must be at most 32 characters'),
+    route: z.enum(['any', 'local', 'vm', 'vps', 'mac_mini']),
+    invoice_enabled: z.boolean().optional(),
+    enabled: z.boolean(),
+    sort_order: z
+      .number({ message: 'Enter a whole number' })
+      .int('Enter a whole number')
+      .min(-9999)
+      .max(9999),
+  })
+  .superRefine((value, ctx) => {
+    if (
+      value.route !== 'mac_mini' &&
+      value.renewable_account_enabled &&
+      yuanToCents(value.account_renewal_price) === null
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['account_renewal_price'],
+        message: 'Enter a price between 0.01 and 100000 yuan',
       })
-    )
-    .max(12)
-    .optional(),
-  claude_pro_price: optionalPeriodPrice,
-  out_of_stock: z.boolean(),
-  stock_note: z
-    .string()
-    .trim()
-    .max(255, 'Stock notice must be at most 255 characters'),
-  claude_pro_out_of_stock: z.boolean(),
-  claude_max_out_of_stock: z.boolean(),
-  claude_ultra_out_of_stock: z.boolean(),
-  claude_max_price: optionalPeriodPrice,
-  claude_ultra_price: optionalPeriodPrice,
-  quarter_price: optionalPeriodPrice,
-  annual_price: optionalPeriodPrice,
-  chip: z.enum(['', 'm4', 'm6']),
-  region: z.enum(['', 'kr_seoul', 'au_sydney']),
-  hardware_config: z.enum(['', '16_256']),
-  base_sales: z.number().int().min(0).max(1000000000),
-  title: z
-    .string()
-    .trim()
-    .min(1, 'Enter a service name')
-    .max(128, 'Service name must be at most 128 characters'),
-  subtitle: z
-    .string()
-    .trim()
-    .max(255, 'Subtitle must be at most 255 characters'),
-  description: z
-    .string()
-    .trim()
-    .max(5000, 'Description must be at most 5000 characters'),
-  tags: z
-    .array(
-      z
-        .string()
-        .trim()
-        .min(1)
-        .max(24, 'Each display tag must be at most 24 characters')
-    )
-    .max(8, 'Use at most 8 display tags'),
-  features: z
-    .string()
-    .refine(
-      (value) => splitFeatureLines(value).length <= GUARDIAN_MAX_FEATURES,
-      'Use at most 12 specification lines'
-    )
-    .refine(
-      (value) => splitFeatureLines(value).every((line) => line.length <= 120),
-      'Each specification line must be at most 120 characters'
-    ),
-  price: requiredPrice,
-  delivery_note: z
-    .string()
-    .trim()
-    .max(128, 'Delivery note must be at most 128 characters'),
-  badge: z.string().trim().max(32, 'Badge must be at most 32 characters'),
-  route: z.enum(['any', 'local', 'vm', 'vps', 'mac_mini']),
-  invoice_enabled: z.boolean().optional(),
-  enabled: z.boolean(),
-  sort_order: z
-    .number({ message: 'Enter a whole number' })
-    .int('Enter a whole number')
-    .min(-9999)
-    .max(9999),
-})
+    }
+  })
 export type GuardianServiceForm = z.infer<typeof guardianServiceSchema>
 
 export const guardianContactSchema = guardianOrderSchema.pick({

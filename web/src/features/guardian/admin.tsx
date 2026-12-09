@@ -27,6 +27,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { GuardianAccountScreenshotsPanel } from './components/admin/account-screenshots-panel'
 import { GuardianAccountStatusPanel } from './components/admin/account-status-panel'
 import { GuardianAfterSalesTermsPanel } from './components/admin/after-sales-terms-panel'
+import { GuardianCustomerServicesPanel } from './components/admin/customer-services-panel'
 import { GuardianOrdersPanel } from './components/admin/orders-panel'
 import { GuardianQueuePanel } from './components/admin/queue-panel'
 import { GuardianResellerAdminPanel } from './components/admin/reseller-panel'
@@ -54,6 +55,9 @@ export function GuardianAdmin() {
         <Tabs defaultValue='orders'>
           <TabsList>
             <TabsTrigger value='orders'>{t('Order')}</TabsTrigger>
+            <TabsTrigger value='customer-services'>
+              {t('Customer services')}
+            </TabsTrigger>
             <TabsTrigger value='resellers'>{t('Resellers')}</TabsTrigger>
             <TabsTrigger value='queue'>{t('Queue')}</TabsTrigger>
             <TabsTrigger value='after-sales-terms'>
@@ -69,6 +73,9 @@ export function GuardianAdmin() {
           </TabsContent>
           <TabsContent value='orders' className='mt-4'>
             <GuardianOrdersPanel />
+          </TabsContent>
+          <TabsContent value='customer-services' className='mt-4'>
+            <GuardianCustomerServicesPanel />
           </TabsContent>
           <TabsContent value='queue' className='mt-4'>
             <GuardianQueuePanel />

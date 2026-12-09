@@ -69,12 +69,14 @@ it('lets administrators add, edit, disable and remove IP options', async () => {
   )
   await userEvent.type(screen.getByLabelText('Quarterly price (CNY)'), '140')
   await userEvent.type(screen.getByLabelText('Annual price (CNY)'), '500')
-  await userEvent.click(
-    screen.getByRole('switch', { name: 'Require IP for this product' })
+  await userEvent.selectOptions(
+    screen.getByLabelText('IP add-on mode'),
+    'required'
   )
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(saved).toHaveBeenCalledOnce())
   const payload = put.mock.calls[0][1] as GuardianService
+  expect(payload.ip_mode).toBe('required')
   expect(payload.ip_enabled).toBe(true)
   expect(payload.ip_options).toEqual([
     {
@@ -85,6 +87,7 @@ it('lets administrators add, edit, disable and remove IP options', async () => {
       quarter_price_cents: 14000,
       annual_price_cents: 50000,
       enabled: true,
+      renewal_enabled: true,
     },
   ])
   view.unmount()
@@ -105,6 +108,7 @@ it('lets administrators add, edit, disable and remove IP options', async () => {
   expect((put.mock.calls[1][1] as GuardianService).ip_options?.[0]).toEqual({
     ...payload.ip_options?.[0],
     enabled: false,
+    renewal_enabled: true,
   })
   await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))

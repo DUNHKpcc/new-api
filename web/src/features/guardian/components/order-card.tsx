@@ -20,14 +20,18 @@ import { MessageSquareText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
+import { Badge } from '@/components/ui/badge'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatTimestampToDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-import { GUARDIAN_ORDER_TRACK } from '../constants'
+import {
+  GUARDIAN_ORDER_TRACK,
+  GUARDIAN_RENEWAL_ORDER_TRACK,
+} from '../constants'
 import { useGuardianLabels } from '../hooks/use-guardian-labels'
 import { parseMacDelivery } from '../lib/mac-delivery'
-import { formatCny } from '../lib/price'
+import { formatBeijingTimestamp, formatCny } from '../lib/price'
 import type { GuardianOrder, GuardianQueueState } from '../types'
 import { EditGuardianContact } from './contact-dialog'
 import { DiscoveryLabel } from './discovery-options'
@@ -40,12 +44,17 @@ import { ReceiptLink } from './receipt-link'
 function OrderProgress(props: { order: GuardianOrder }) {
   const { t } = useTranslation()
   const labels = useGuardianLabels()
-  const current = GUARDIAN_ORDER_TRACK.indexOf(props.order.status)
+  const isRenewal = props.order.order_kind === 'renewal'
+  const track = isRenewal ? GUARDIAN_RENEWAL_ORDER_TRACK : GUARDIAN_ORDER_TRACK
+  const current = track.indexOf(props.order.status)
   if (current === -1) return null
 
   return (
-    <ol aria-label={t('Order progress')} className='grid grid-cols-5 gap-2'>
-      {GUARDIAN_ORDER_TRACK.map((step, index) => (
+    <ol
+      aria-label={t('Order progress')}
+      className={cn('grid gap-2', isRenewal ? 'grid-cols-4' : 'grid-cols-5')}
+    >
+      {track.map((step, index) => (
         <li
           key={step}
           aria-current={index === current ? 'step' : undefined}
@@ -82,8 +91,9 @@ export function OrderCard(props: {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const labels = useGuardianLabels()
   const order = props.order
+  const isRenewal = order.order_kind === 'renewal'
   const macDelivery =
-    order.route === 'mac_mini' && order.admin_note
+    !isRenewal && order.route === 'mac_mini' && order.admin_note
       ? parseMacDelivery(order.admin_note)
       : null
   const details = [
@@ -156,9 +166,12 @@ export function OrderCard(props: {
     <article className='g-rule rounded-2xl border bg-[var(--g-paper-raised)] p-5 sm:p-6'>
       <div className='flex flex-wrap items-start justify-between gap-3'>
         <div className='min-w-0'>
-          <h2 className='g-heading text-xl break-words'>
-            {order.service_title}
-          </h2>
+          <div className='flex flex-wrap items-center gap-2'>
+            <h2 className='g-heading text-xl break-words'>
+              {order.service_title}
+            </h2>
+            {isRenewal && <Badge variant='secondary'>{t('Renewal')}</Badge>}
+          </div>
           <p className='g-mono mt-1 flex items-center gap-1 text-xs text-[var(--g-ink-soft)]'>
             <span className='truncate'>{order.trade_no}</span>
             <CopyButton
@@ -182,7 +195,44 @@ export function OrderCard(props: {
         <OrderProgress order={order} />
       </div>
 
-      <QueueTracker order={order} queue={props.queue} />
+      {!isRenewal && <QueueTracker order={order} queue={props.queue} />}
+      {isRenewal && order.renewal_items && order.renewal_items.length > 0 && (
+        <div className='mt-4 space-y-2 rounded-xl border bg-[var(--g-paper-sunk)]/50 p-3.5 text-sm'>
+          <p className='text-xs font-medium text-[var(--g-ink-soft)]'>
+            {t('Renewal items')}
+          </p>
+          <ul className='space-y-1.5'>
+            {order.renewal_items.map((item) => (
+              <li
+                key={item.id}
+                className='flex flex-wrap items-center justify-between gap-2'
+              >
+                <span className='min-w-0'>
+                  <span className='font-medium'>{item.item_label}</span>
+                  {item.resource_ref && (
+                    <span className='g-mono ml-1.5 text-xs text-[var(--g-ink-soft)]'>
+                      {item.resource_ref}
+                    </span>
+                  )}
+                  <span className='ml-1.5 text-xs text-[var(--g-ink-soft)]'>
+                    · {labels.billingPeriod[item.billing_period]}
+                  </span>
+                  {item.applied_expires_at > 0 && (
+                    <span className='block text-xs text-[var(--g-accent)]'>
+                      {t('Extended to {{date}} (Beijing time)', {
+                        date: formatBeijingTimestamp(item.applied_expires_at),
+                      })}
+                    </span>
+                  )}
+                </span>
+                <span className='shrink-0 font-medium tabular-nums'>
+                  {formatCny(item.amount_cents, locale)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {order.paid_at > 0 && <ReceiptLink orderId={order.id} />}
 
       {order.status === 'pending_payment' && (

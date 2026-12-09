@@ -148,6 +148,43 @@ export function ResellerOffersPanel({
                   disabled={suspended || (!userId && !offer?.granted)}
                   onClick={() => {
                     const suffix = userId ? 'supply_cents' : 'retail_cents'
+                    const extraSpecs: { prefix: string; label: string }[] = []
+                    if (s.route === 'mac_mini') {
+                      extraSpecs.push(
+                        { prefix: 'quarter_', label: 'Quarterly price (CNY)' },
+                        { prefix: 'annual_', label: 'Annual price (CNY)' },
+                        { prefix: 'max_', label: 'MAX add-on price (CNY)' },
+                        { prefix: 'pro_', label: 'Pro add-on price (CNY)' },
+                        { prefix: 'ultra_', label: 'Ultra add-on price (CNY)' },
+                        {
+                          prefix: 'pro_renewal_',
+                          label: 'Claude Pro renewal (CNY/mo)',
+                        },
+                        {
+                          prefix: 'max_renewal_',
+                          label: 'Claude MAX renewal (CNY/mo)',
+                        },
+                        {
+                          prefix: 'ultra_renewal_',
+                          label: 'Claude Ultra renewal (CNY/mo)',
+                        }
+                      )
+                    } else if (s.renewable_account_enabled) {
+                      extraSpecs.push(
+                        {
+                          prefix: 'account_renewal_',
+                          label: 'Monthly renewal price (CNY)',
+                        },
+                        {
+                          prefix: 'account_renewal_quarter_',
+                          label: 'Quarterly renewal price (CNY)',
+                        },
+                        {
+                          prefix: 'account_renewal_annual_',
+                          label: 'Annual renewal price (CNY)',
+                        }
+                      )
+                    }
                     const specs = [
                       {
                         prefix: '',
@@ -156,24 +193,7 @@ export function ResellerOffersPanel({
                             ? 'Monthly price (CNY)'
                             : 'Price (CNY)',
                       },
-                      ...(s.route === 'mac_mini'
-                        ? [
-                            {
-                              prefix: 'quarter_',
-                              label: 'Quarterly price (CNY)',
-                            },
-                            { prefix: 'annual_', label: 'Annual price (CNY)' },
-                            { prefix: 'max_', label: 'MAX add-on price (CNY)' },
-                            {
-                              prefix: 'pro_',
-                              label: 'Pro add-on price (CNY)',
-                            },
-                            {
-                              prefix: 'ultra_',
-                              label: 'Ultra add-on price (CNY)',
-                            },
-                          ]
-                        : []),
+                      ...extraSpecs,
                     ]
                     const flag = userId ? 'granted' : 'listed'
                     setAction({

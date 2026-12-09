@@ -20,131 +20,251 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import { ErrorState } from '@/components/error-state'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { Checkbox } from '@/components/ui/checkbox'
+import { handleServerError } from '@/lib/handle-server-error'
 
-import { getGuardianCatalog } from '../api'
-import { useGuardianLabels } from '../hooks/use-guardian-labels'
 import {
-  resellerRead,
-  type CustomerService,
-  type RenewalQuote,
-} from '../reseller-api'
-import type { GuardianBillingPeriod } from '../types'
-import { CheckoutDialog } from './checkout-dialog'
+  getGuardianCustomerServiceRenewalQuote,
+  listMyGuardianCustomerServices,
+} from '../api'
+import { GUARDIAN_QUERY_KEYS } from '../constants'
+import { useGuardianLabels } from '../hooks/use-guardian-labels'
+import { formatBeijingTimestamp } from '../lib/price'
+import type { GuardianCustomerServiceRenewalQuoteResponse } from '../types'
+import { RenewalCheckoutDialog } from './renewal-checkout-dialog'
+import { ServiceItemExpiryBadge } from './service-item-expiry-badge'
 
 export function GuardianCustomerServices() {
   const { t } = useTranslation()
   const labels = useGuardianLabels()
-  const [selected, setSelected] = useState<{
-    id: number
-    quote: RenewalQuote
+  const [selectedByService, setSelectedByService] = useState<
+    Record<number, number[]>
+  >({})
+  const [activeDialog, setActiveDialog] = useState<{
+    data: GuardianCustomerServiceRenewalQuoteResponse
+    initialItemIds: number[]
   } | null>(null)
-  const [period, setPeriod] = useState<GuardianBillingPeriod>('monthly')
-  const items = useQuery({
-    queryKey: ['guardian', 'customer-services'],
-    queryFn: () => resellerRead<CustomerService[]>('/customer-services'),
-  })
-  const catalog = useQuery({
-    queryKey: ['guardian', 'renewal-payment'],
-    queryFn: getGuardianCatalog,
-  })
-  const quote = useMutation({
-    mutationFn: async (id: number) => ({
-      id,
-      quote: await resellerRead<RenewalQuote>(`/customer-services/${id}/quote`),
-    }),
-    onSuccess: (value) => {
-      setPeriod('monthly')
-      setSelected(value)
-    },
-  })
-  if (items.isError) return <ErrorState onRetry={() => void items.refetch()} />
-  if (!items.data?.length) return null
-  return (
-    <section className='my-6 space-y-4'>
-      <h2 className='text-xl font-semibold'>{t('My services and renewals')}</h2>
-      {items.data.map((item) => (
-        <div
-          key={item.id}
-          className='flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4'
-        >
-          <div>
-            <p>{item.title}</p>
-            <p className='text-muted-foreground text-sm'>
-              {t('Customer service ID')}: {item.id} ·{' '}
-              {item.reseller_id ? t('Reseller renewal') : t('Direct renewal')}
-            </p>
-          </div>
-          <Button
-            disabled={quote.isPending || !catalog.data?.purchase_enabled}
-            onClick={() => quote.mutate(item.id)}
-          >
-            {t('Renew')}
-          </Button>
-        </div>
-      ))}
-      {selected && catalog.data && (
-        <div className='space-y-4 rounded-lg border p-4'>
-          <p>{t('Choose renewal period')}</p>
-          <NativeSelect
-            aria-label={t('Billing period')}
-            value={period}
-            onChange={(e) => setPeriod(e.target.value as GuardianBillingPeriod)}
-          >
-            <NativeSelectOption value='monthly'>
-              {labels.billingPeriod.monthly}
-            </NativeSelectOption>
-            {!!selected.quote.service.quarter_price_cents && (
-              <NativeSelectOption value='quarterly'>
-                {labels.billingPeriod.quarterly}
-              </NativeSelectOption>
-            )}
-            {!!selected.quote.service.annual_price_cents && (
-              <NativeSelectOption value='yearly'>
-                {labels.billingPeriod.yearly}
-              </NativeSelectOption>
-            )}
-          </NativeSelect>
-          <RenewalCheckout
-            selected={selected}
-            period={period}
-            onClose={() => setSelected(null)}
-            payMethods={catalog.data.pay_methods.filter(
-              (m) => !selected.quote.reseller_code || m.type === 'alipay'
-            )}
-          />
-        </div>
-      )}
-    </section>
-  )
-}
 
-function RenewalCheckout(props: {
-  selected: { id: number; quote: RenewalQuote }
-  period: GuardianBillingPeriod
-  onClose: () => void
-  payMethods: import('../types').GuardianPayMethod[]
-}) {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
+  const services = useQuery({
+    queryKey: GUARDIAN_QUERY_KEYS.customerServices,
+    queryFn: listMyGuardianCustomerServices,
+  })
+
+  const openQuote = useMutation({
+    mutationFn: async (params: {
+      serviceId: number
+      initialItemIds: number[]
+    }) => ({
+      data: await getGuardianCustomerServiceRenewalQuote(params.serviceId),
+      initialItemIds: params.initialItemIds,
+    }),
+    onSuccess: (result) => {
+      setActiveDialog(result)
+    },
+    onError: (error) =>
+      handleServerError(error, t('Failed to load renewal quote')),
+  })
+
+  if (services.isError) {
+    return <ErrorState onRetry={() => void services.refetch()} />
+  }
+  if (!services.data?.length) return null
+
+  const toggleItem = (
+    customerServiceId: number,
+    itemId: number,
+    checked: boolean
+  ) => {
+    setSelectedByService((prev) => {
+      const current = prev[customerServiceId] ?? []
+      return {
+        ...prev,
+        [customerServiceId]: checked
+          ? [...new Set([...current, itemId])]
+          : current.filter((id) => id !== itemId),
+      }
+    })
+  }
+
   return (
-    <>
-      <Button onClick={() => setOpen(true)}>{t('Continue to checkout')}</Button>
-      {open && (
-        <CheckoutDialog
-          customerServiceId={props.selected.id}
-          resellerCode={props.selected.quote.reseller_code}
-          directConfirmationRequired={
-            props.selected.quote.direct_confirmation_required
-          }
-          service={props.selected.quote.service}
-          billingPeriod={props.period}
-          payMethods={props.payMethods}
-          onClose={props.onClose}
+    <section id='services' className='my-6 scroll-mt-24 space-y-4'>
+      <div className='flex flex-wrap items-baseline justify-between gap-2'>
+        <h2 className='text-xl font-semibold'>
+          {t('My services and renewals')}
+        </h2>
+        <p className='text-muted-foreground text-xs'>
+          {t(
+            'Select a single item or multiple items under the same service to renew together.'
+          )}
+        </p>
+      </div>
+      <div className='space-y-4'>
+        {services.data.map((service) => {
+          const items = service.items ?? []
+          const selectableIds = items
+            .filter(
+              (item) =>
+                service.status === 'active' &&
+                item.status === 'active' &&
+                !item.pending_order_id
+            )
+            .map((item) => item.id)
+          const checkedIds = (selectedByService[service.id] ?? []).filter(
+            (id) => selectableIds.includes(id)
+          )
+
+          return (
+            <article
+              key={service.id}
+              className='g-rule rounded-2xl border bg-[var(--g-paper-raised)] p-4 sm:p-5'
+            >
+              <div className='flex flex-wrap items-start justify-between gap-3'>
+                <div className='min-w-0 space-y-1'>
+                  <div className='flex flex-wrap items-center gap-2'>
+                    <h3 className='g-heading text-lg'>{service.title}</h3>
+                    {service.asset_label && (
+                      <span className='g-mono text-xs text-[var(--g-ink-soft)]'>
+                        {service.asset_label}
+                      </span>
+                    )}
+                    <Badge variant='outline'>
+                      {labels.serviceStatus[service.status] ?? service.status}
+                    </Badge>
+                  </div>
+                  <p className='text-muted-foreground text-xs'>
+                    {t('Customer service ID')}: #{service.id} ·{' '}
+                    {service.reseller_id
+                      ? t('Reseller renewal')
+                      : t('Direct renewal')}
+                  </p>
+                </div>
+                {selectableIds.length > 1 && (
+                  <Button
+                    size='sm'
+                    variant={checkedIds.length > 0 ? 'default' : 'outline'}
+                    disabled={openQuote.isPending}
+                    onClick={() =>
+                      openQuote.mutate({
+                        serviceId: service.id,
+                        initialItemIds:
+                          checkedIds.length > 0 ? checkedIds : selectableIds,
+                      })
+                    }
+                  >
+                    {checkedIds.length > 0
+                      ? t('Renew selected ({{count}})', {
+                          count: checkedIds.length,
+                        })
+                      : t('Renew all')}
+                  </Button>
+                )}
+              </div>
+
+              {items.length > 0 && (
+                <div className='mt-4 divide-y border-t'>
+                  {items.map((item) => {
+                    const isSelectable = selectableIds.includes(item.id)
+                    const isChecked = checkedIds.includes(item.id)
+                    return (
+                      <div
+                        key={item.id}
+                        className='flex flex-wrap items-center justify-between gap-3 py-3 first:pt-3 last:pb-0'
+                      >
+                        <div className='flex min-w-0 flex-1 items-start gap-2.5'>
+                          {selectableIds.length > 1 && (
+                            <Checkbox
+                              className='mt-0.5'
+                              checked={isChecked}
+                              disabled={!isSelectable}
+                              aria-label={item.label}
+                              onCheckedChange={(value) =>
+                                toggleItem(service.id, item.id, !!value)
+                              }
+                            />
+                          )}
+                          <div className='min-w-0 space-y-1'>
+                            <div className='flex flex-wrap items-center gap-1.5'>
+                              <span className='text-sm font-medium'>
+                                {item.label}
+                              </span>
+                              <Badge variant='outline' className='text-[11px]'>
+                                {labels.itemType[item.item_type]}
+                              </Badge>
+                              <ServiceItemExpiryBadge item={item} />
+                              {item.pending_order_id && (
+                                <Badge
+                                  variant='secondary'
+                                  className='text-[11px]'
+                                >
+                                  {item.pending_order_status ===
+                                  'pending_payment'
+                                    ? t('Renewal awaiting payment')
+                                    : t('Renewal in progress')}
+                                </Badge>
+                              )}
+                            </div>
+                            <p className='text-muted-foreground text-xs'>
+                              {item.resource_ref && (
+                                <span className='g-mono mr-2'>
+                                  {item.resource_ref}
+                                </span>
+                              )}
+                              {item.expires_at > 0 &&
+                                t('Expires: {{date}} (Beijing time)', {
+                                  date: formatBeijingTimestamp(item.expires_at),
+                                })}
+                            </p>
+                            {item.pending_order_trade_no && (
+                              <div className='text-muted-foreground flex flex-wrap items-center gap-1 text-xs'>
+                                <span>{t('Renewal order')}:</span>
+                                <span className='g-mono'>
+                                  {item.pending_order_trade_no}
+                                </span>
+                                <CopyButton
+                                  value={item.pending_order_trade_no}
+                                  size='icon'
+                                  className='size-5'
+                                  iconClassName='size-3'
+                                  aria-label={t('Copy order number')}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          disabled={!isSelectable || openQuote.isPending}
+                          onClick={() =>
+                            openQuote.mutate({
+                              serviceId: service.id,
+                              initialItemIds: [item.id],
+                            })
+                          }
+                        >
+                          {t('Renew')}
+                        </Button>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </article>
+          )
+        })}
+      </div>
+
+      {activeDialog && (
+        <RenewalCheckoutDialog
+          data={activeDialog.data}
+          initialItemIds={activeDialog.initialItemIds}
+          onClose={() => setActiveDialog(null)}
         />
       )}
-    </>
+    </section>
   )
 }

@@ -68,6 +68,7 @@ export function GuardianOrdersPanel() {
   const queryClient = useQueryClient()
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 })
   const [status, setStatus] = useState<GuardianOrderStatus | ''>('')
+  const [orderKind, setOrderKind] = useState('')
   const [discovery, setDiscovery] = useState('')
   const [anomaliesOnly, setAnomaliesOnly] = useState(false)
   const [keywordInput, setKeywordInput] = useState('')
@@ -78,6 +79,7 @@ export function GuardianOrdersPanel() {
       ...GUARDIAN_QUERY_KEYS.adminOrders,
       pagination,
       status,
+      orderKind,
       keyword,
       anomaliesOnly,
       discovery,
@@ -87,6 +89,7 @@ export function GuardianOrdersPanel() {
         p: pagination.pageIndex + 1,
         page_size: pagination.pageSize,
         status,
+        order_kind: orderKind,
         keyword,
         payment_anomaly: anomaliesOnly,
         discovery_channel: discovery,
@@ -106,11 +109,12 @@ export function GuardianOrdersPanel() {
   const resetPage = () => setPagination((value) => ({ ...value, pageIndex: 0 }))
 
   const hasActiveFilters = Boolean(
-    status || discovery || anomaliesOnly || keyword
+    status || orderKind || discovery || anomaliesOnly || keyword
   )
 
   const handleResetFilters = () => {
     setStatus('')
+    setOrderKind('')
     setDiscovery('')
     setAnomaliesOnly(false)
     setKeywordInput('')
@@ -120,6 +124,21 @@ export function GuardianOrdersPanel() {
 
   const selectFilters = useMemo<OrderSelectFilterConfig[]>(
     () => [
+      {
+        id: 'order_kind',
+        ariaLabel: t('Order type'),
+        value: orderKind || ALL_VALUE,
+        triggerClassName: 'w-36',
+        options: [
+          { value: ALL_VALUE, label: t('All types') },
+          { value: 'new', label: t('New purchase') },
+          { value: 'renewal', label: t('Renewal') },
+        ],
+        onChange: (value) => {
+          setOrderKind(value === ALL_VALUE ? '' : value)
+          resetPage()
+        },
+      },
       {
         id: 'status',
         ariaLabel: t('Status'),
@@ -153,7 +172,7 @@ export function GuardianOrdersPanel() {
         },
       },
     ],
-    [discovery, labels.discoveryOptions, labels.status, status, t]
+    [discovery, labels.discoveryOptions, labels.status, orderKind, status, t]
   )
 
   const toggleFilters = useMemo<OrderToggleFilterConfig[]>(
@@ -292,9 +311,32 @@ export function GuardianOrdersPanel() {
                     </div>
                   </TableCell>
                   <TableCell className='w-44 max-w-44'>
-                    <TruncatedCell tabIndex={0} className='max-w-40'>
-                      {order.service_title}
-                    </TruncatedCell>
+                    <div className='flex items-center gap-1'>
+                      <TruncatedCell tabIndex={0} className='max-w-36'>
+                        {order.service_title}
+                      </TruncatedCell>
+                      {order.order_kind === 'renewal' && (
+                        <Badge
+                          variant='secondary'
+                          className='shrink-0 px-1.5 py-0 text-[10px]'
+                        >
+                          {t('Renewal')}
+                        </Badge>
+                      )}
+                    </div>
+                    {order.renewal_items && order.renewal_items.length > 0 && (
+                      <div className='mt-0.5 space-y-0.5'>
+                        {order.renewal_items.map((item) => (
+                          <TruncatedCell
+                            key={item.id}
+                            className='max-w-40 text-xs text-[var(--g-accent)]'
+                          >
+                            {item.item_label} ·{' '}
+                            {labels.billingPeriod[item.billing_period]}
+                          </TruncatedCell>
+                        ))}
+                      </div>
+                    )}
                     {order.ip_option_name && (
                       <TruncatedCell
                         className='max-w-40 text-xs text-[var(--g-accent)]'
@@ -382,11 +424,14 @@ export function GuardianOrdersPanel() {
         <GuardianOrderDialog
           order={managing}
           onClose={() => setManaging(null)}
-          onSaved={() =>
+          onSaved={() => {
             void queryClient.invalidateQueries({
               queryKey: GUARDIAN_QUERY_KEYS.adminOrders,
             })
-          }
+            void queryClient.invalidateQueries({
+              queryKey: GUARDIAN_QUERY_KEYS.adminCustomerServices,
+            })
+          }}
         />
       )}
     </TitledCard>

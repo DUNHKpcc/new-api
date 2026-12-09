@@ -22,6 +22,9 @@ import { useTranslation } from 'react-i18next'
 import type {
   GuardianBillingPeriod,
   GuardianContactType,
+  GuardianCustomerServiceItemType,
+  GuardianCustomerServiceStatus,
+  GuardianIPMode,
   GuardianMacRegion,
   GuardianMacConfig,
   GuardianOrderRoute,
@@ -90,9 +93,28 @@ export function useGuardianLabels() {
       { value: 'qq', label: 'QQ' },
       { value: 'other', label: t('Other') },
     ]
+    const ipMode: Record<GuardianIPMode, string> = {
+      off: t('Disabled'),
+      optional: t('Optional add-on'),
+      required: t('Required'),
+    }
+    const itemType: Record<GuardianCustomerServiceItemType, string> = {
+      mac_machine: t('Mac hosting'),
+      mac_account: t('Mac Claude account'),
+      finished_account: t('Finished account'),
+      ip: t('IP service'),
+    }
+    const serviceStatus: Record<GuardianCustomerServiceStatus, string> = {
+      active: t('Active'),
+      paused: t('Paused'),
+      terminated: t('Terminated'),
+    }
     return {
       billingPeriod,
       discoveryOptions,
+      ipMode,
+      itemType,
+      serviceStatus,
       orderRoute,
       serviceRoute,
       os,

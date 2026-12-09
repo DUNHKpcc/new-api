@@ -7,20 +7,54 @@ import (
 )
 
 type GuardianCustomerService struct {
-	ID             int    `json:"id"`
-	UserID         int    `json:"-" gorm:"index"`
-	ServiceID      int    `json:"service_id"`
-	InitialOrderID int    `json:"initial_order_id" gorm:"uniqueIndex"`
-	Title          string `json:"title" gorm:"type:varchar(128)"`
-	ResellerID     int    `json:"reseller_id"`
-	CreatedAt      int64  `json:"created_at"`
-	UpdatedAt      int64  `json:"updated_at"`
+	ID               int                               `json:"id"`
+	UserID           int                               `json:"user_id" gorm:"index"`
+	ServiceID        int                               `json:"service_id"`
+	InitialOrderID   *int                              `json:"initial_order_id" gorm:"uniqueIndex"`
+	Title            string                            `json:"title" gorm:"type:varchar(128)"`
+	Kind             string                            `json:"kind" gorm:"type:varchar(16)"`
+	AssetLabel       string                            `json:"asset_label" gorm:"type:varchar(128)"`
+	Status           string                            `json:"status" gorm:"type:varchar(16);index"`
+	Source           string                            `json:"source" gorm:"type:varchar(16)"`
+	AdminNote        string                            `json:"admin_note,omitempty" gorm:"type:varchar(500)"`
+	ResellerID       int                               `json:"reseller_id"`
+	CreatedAt        int64                             `json:"created_at"`
+	UpdatedAt        int64                             `json:"updated_at"`
+	Items            []GuardianCustomerServiceItemView `json:"items,omitempty" gorm:"-"`
+	Username         string                            `json:"username,omitempty" gorm:"-"`
+	InitialTradeNo   string                            `json:"initial_trade_no,omitempty" gorm:"-"`
+	ResellerUsername string                            `json:"reseller_username,omitempty" gorm:"-"`
+}
+
+func (s GuardianCustomerService) EffectiveStatus() string {
+	if s.Status == "" {
+		return "active"
+	}
+	return s.Status
+}
+
+func (s GuardianCustomerService) EffectiveKind(serviceRoute string) string {
+	if s.Kind != "" {
+		return s.Kind
+	}
+	if serviceRoute == "mac_mini" {
+		return "mac_mini"
+	}
+	return "deployment"
 }
 
 func ListGuardianCustomerServices(userID int) ([]GuardianCustomerService, error) {
+	if err := expireGuardianOrders(DB, userID); err != nil {
+		return nil, err
+	}
 	items := []GuardianCustomerService{}
-	err := DB.Where("user_id = ?", userID).Order("id DESC").Find(&items).Error
-	return items, err
+	if err := DB.Where("user_id = ?", userID).Order("id DESC").Find(&items).Error; err != nil {
+		return nil, err
+	}
+	if err := hydrateGuardianCustomerServices(items, false); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 // Attribution belongs to the renewed service, never to a link supplied by the browser.

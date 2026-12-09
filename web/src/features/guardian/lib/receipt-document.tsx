@@ -62,7 +62,11 @@ export function buildReceiptDocument(props: {
         <header>
           <div>
             <div className='brand'>CLAUDE GUARDIAN</div>
-            <h1>{t('Payment receipt')}</h1>
+            <h1>
+              {data.order_kind === 'renewal'
+                ? t('Renewal payment receipt')
+                : t('Payment receipt')}
+            </h1>
           </div>
           <div className='number'>
             {data.number}
@@ -93,54 +97,79 @@ export function buildReceiptDocument(props: {
         </dl>
         <table>
           <tbody>
-            <tr>
-              <td>
-                {data.service_title}
-                {props.billingPeriod && ` · ${props.billingPeriod}`}
-              </td>
-              <td>
-                {formatCny(
-                  data.amount_cents -
-                    data.max_cents -
-                    data.ultra_cents -
-                    (data.pro_cents ?? 0) -
-                    (data.ip_option_price_cents ?? 0),
-                  locale
+            {data.line_items && data.line_items.length > 0 ? (
+              data.line_items.map((item) => (
+                <tr
+                  key={`${item.label}-${item.resource_ref ?? ''}-${item.billing_period ?? ''}-${item.amount_cents}`}
+                >
+                  <td>
+                    {item.label}
+                    {item.resource_ref && ` (${item.resource_ref})`}
+                    {item.billing_period === 'monthly' &&
+                      ` · ${t('Monthly payment')}`}
+                    {item.billing_period === 'quarterly' &&
+                      ` · ${t('Quarterly')}`}
+                    {item.billing_period === 'yearly' && ` · ${t('Yearly')}`}
+                  </td>
+                  <td>{formatCny(item.amount_cents, locale)}</td>
+                </tr>
+              ))
+            ) : (
+              <>
+                <tr>
+                  <td>
+                    {data.service_title}
+                    {props.billingPeriod && ` · ${props.billingPeriod}`}
+                  </td>
+                  <td>
+                    {formatCny(
+                      data.amount_cents -
+                        data.max_cents -
+                        data.ultra_cents -
+                        (data.pro_cents ?? 0) -
+                        (data.ip_option_price_cents ?? 0),
+                      locale
+                    )}
+                  </td>
+                </tr>
+                {(data.ip_option_price_cents ?? 0) > 0 && (
+                  <tr>
+                    <td>
+                      {t('IP add-ons')} · {data.ip_option_name}
+                      {data.ip_billing_period === 'monthly' && (
+                        <> · {t('Monthly payment')}</>
+                      )}
+                      {data.ip_billing_period === 'quarterly' && (
+                        <> · {t('Quarterly')}</>
+                      )}
+                      {data.ip_billing_period === 'yearly' && (
+                        <> · {t('Yearly')}</>
+                      )}
+                    </td>
+                    <td>
+                      {formatCny(data.ip_option_price_cents ?? 0, locale)}
+                    </td>
+                  </tr>
                 )}
-              </td>
-            </tr>
-            {(data.ip_option_price_cents ?? 0) > 0 && (
-              <tr>
-                <td>
-                  {t('IP add-ons')} · {data.ip_option_name}
-                  {data.ip_billing_period === 'monthly' && (
-                    <> · {t('Monthly payment')}</>
-                  )}
-                  {data.ip_billing_period === 'quarterly' && (
-                    <> · {t('Quarterly')}</>
-                  )}
-                  {data.ip_billing_period === 'yearly' && <> · {t('Yearly')}</>}
-                </td>
-                <td>{formatCny(data.ip_option_price_cents ?? 0, locale)}</td>
-              </tr>
-            )}
-            {data.max_cents > 0 && (
-              <tr>
-                <td>{t('Claude MAX subscription')}</td>
-                <td>{formatCny(data.max_cents, locale)}</td>
-              </tr>
-            )}
-            {(data.pro_cents ?? 0) > 0 && (
-              <tr>
-                <td>{t('Claude Pro subscription')}</td>
-                <td>{formatCny(data.pro_cents ?? 0, locale)}</td>
-              </tr>
-            )}
-            {data.ultra_cents > 0 && (
-              <tr>
-                <td>{t('Claude Ultra subscription')}</td>
-                <td>{formatCny(data.ultra_cents, locale)}</td>
-              </tr>
+                {data.max_cents > 0 && (
+                  <tr>
+                    <td>{t('Claude MAX subscription')}</td>
+                    <td>{formatCny(data.max_cents, locale)}</td>
+                  </tr>
+                )}
+                {(data.pro_cents ?? 0) > 0 && (
+                  <tr>
+                    <td>{t('Claude Pro subscription')}</td>
+                    <td>{formatCny(data.pro_cents ?? 0, locale)}</td>
+                  </tr>
+                )}
+                {data.ultra_cents > 0 && (
+                  <tr>
+                    <td>{t('Claude Ultra subscription')}</td>
+                    <td>{formatCny(data.ultra_cents, locale)}</td>
+                  </tr>
+                )}
+              </>
             )}
             <tr className='total'>
               <td>{t('Total paid')} · CNY</td>
