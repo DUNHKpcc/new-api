@@ -276,7 +276,8 @@ func TestModelPricingConversionDatabaseMatrix(t *testing.T) {
 				}{
 					{"unrecognized-model", nil, model.CacheWriteNone},
 					{"gpt-5.6-terra", nil, model.CacheWriteNone},
-					{"gpt-5.6-terra", common.GetPointer(1.25), model.CacheWriteStandard},
+					{"gpt-5.6-terra", common.GetPointer(1.25), model.CacheWriteOpenAITTL},
+					{"custom-GPT-alias", common.GetPointer(0.0), model.CacheWriteOpenAITTL},
 					{"vendor/claude-sonnet-4-6-high", nil, model.CacheWriteClaudeTTL},
 					{"custom-CLAUDE-alias", common.GetPointer(0.0), model.CacheWriteClaudeTTL},
 					{"deepseek-reasoner", common.GetPointer(0.0), model.CacheWriteStandard},
@@ -306,13 +307,19 @@ func TestModelPricingConversionDatabaseMatrix(t *testing.T) {
 						vars := billingexpr.UsedVars(response.Data.Expression)
 						assert.Equal(t, tc.mode != model.CacheWriteNone, vars["cc"])
 						assert.Equal(t, tc.mode == model.CacheWriteClaudeTTL, vars["cc1h"])
+						assert.Equal(t, tc.mode == model.CacheWriteOpenAITTL, vars["cc12h"])
 						if tc.configured != nil && *tc.configured == 0 {
-							cost, _, err := billingexpr.RunExpr(response.Data.Expression, billingexpr.TokenParams{CC: 100, CC1h: 100})
+							cost, _, err := billingexpr.RunExpr(response.Data.Expression, billingexpr.TokenParams{CC: 100, CC1h: 100, CC12h: 100})
 							require.NoError(t, err)
 							assert.Zero(t, cost, "explicit zero cache prices must stay free")
 						}
 					})
 				}
+				// GPT names price the 12h write at twice the configured write price.
+				openai, err := model.PreviewModelPricingConversion("gpt-5.6-terra", model.PricingValues{"ModelRatio": 5.0, "CompletionRatio": 5.0, "CacheRatio": 0.1, "CreateCacheRatio": 1.25})
+				require.NoError(t, err)
+				assert.Equal(t, model.CacheWriteOpenAITTL, openai.CacheWriteMode)
+				assert.Equal(t, `tier("base", p * 10 + c * 50 + cr * 1 + cc * 12.5 + cc12h * 25)`, openai.Expression)
 				// The billing name remains authoritative for cache terms.
 				require.NoError(t, (&model.Channel{Name: "Cache alias", Type: 1, Models: "opaque-cache-alias", ModelMapping: common.GetPointer(`{"opaque-cache-alias":"claude-sonnet-4-6"}`)}).Insert())
 				alias, err := model.PreviewModelPricingConversion("opaque-cache-alias", model.PricingValues{"ModelRatio": 2.0})
@@ -766,6 +773,40 @@ export function parseTaskResult() { return {}; }
 				require.NoError(t, db.Callback().Query().Remove("fail_listing_channels"))
 				assert.False(t, failed.Success, "a channel lookup failure must not look like an empty configuration")
 
+			})
+
+			t.Run("sync_gpt_6_3_astra_cache_writes", func(t *testing.T) {
+				const expression = `len <= 272000 ? tier("standard", p * 8 + c * 40 + cr * 0.4 + cc * 10 + cc12h * 20) : tier("long_context", p * 16 + c * 60 + cr * 0.8 + cc * 20 + cc12h * 40)`
+				const name = "gpt-6.3-astra"
+				snapshot, err := model.GetModelPricingSnapshot([]string{name})
+				require.NoError(t, err)
+				require.Len(t, snapshot.Entries, 1)
+				change := model.ModelPricingChange{
+					ModelName: name, ExpectedVersion: snapshot.Entries[0].Version,
+					Pricing: model.PricingValues{
+						"billing_setting.billing_mode": "tiered_expr",
+						"billing_setting.billing_expr": expression,
+					},
+				}
+				require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{change}))
+				saved, ok := billing_setting.GetBillingExpr(name)
+				require.True(t, ok)
+				require.Equal(t, expression, saved)
+				for _, tc := range []struct {
+					input int
+					cost  float64
+				}{
+					{272000, 2176012},
+					{272001, 4352040},
+				} {
+					usage := dto.Usage{PromptTokens: tc.input, PromptTokensDetails: dto.InputTokenDetails{
+						CacheWriteTokens: 1, CacheWriteTokensDetails: &dto.CacheWriteTokenDetails{TTL12hTokens: 1},
+					}}
+					params := service.BuildTieredTokenParams(&usage, false, billingexpr.UsedVars(saved))
+					cost, _, err := billingexpr.RunExpr(saved, params)
+					require.NoError(t, err)
+					assert.Equal(t, tc.cost, cost, "input=%d", tc.input)
+				}
 			})
 
 			t.Run("pricing_saves_zero_switches_modes_and_rejects_stale_batches", func(t *testing.T) {

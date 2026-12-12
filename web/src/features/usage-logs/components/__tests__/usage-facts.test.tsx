@@ -17,8 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import i18next from 'i18next'
+import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeAll, describe, expect, test } from 'vitest'
 
 import type { UsageLog } from '../../data/schema'
@@ -64,7 +65,11 @@ function makeLog(other: LogOtherData): UsageLog {
   }
 }
 
-function renderDetails(other: LogOtherData, promptTokens = 0): QueryClient {
+function renderDetails(
+  other: LogOtherData,
+  promptTokens = 0,
+  i18n = i18next
+): QueryClient {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -78,13 +83,15 @@ function renderDetails(other: LogOtherData, promptTokens = 0): QueryClient {
 
   render(
     <QueryClientProvider client={queryClient}>
-      <DetailsDialog
-        log={{ ...makeLog(other), prompt_tokens: promptTokens }}
-        isAdmin={false}
-        isRoot={false}
-        open
-        onOpenChange={() => undefined}
-      />
+      <I18nextProvider i18n={i18n}>
+        <DetailsDialog
+          log={{ ...makeLog(other), prompt_tokens: promptTokens }}
+          isAdmin={false}
+          isRoot={false}
+          open
+          onOpenChange={() => undefined}
+        />
+      </I18nextProvider>
     </QueryClientProvider>
   )
   return queryClient
@@ -106,6 +113,75 @@ test('shows the recorded request and response models in log details', () => {
   expect(rowValue('Request Model')).toBe('requested-model')
   expect(rowValue('Upstream Model')).toBe('mapped-model')
   expect(screen.getByText('unexpected-model')).toBeVisible()
+  queryClient.clear()
+})
+
+test('splits OpenAI cache writes into 30-minute and 12-hour rows with their prices', () => {
+  const queryClient = renderDetails(
+    {
+      model_ratio: 5,
+      completion_ratio: 4,
+      group_ratio: 1,
+      cache_tokens: 2000,
+      cache_ratio: 0.1,
+      cache_creation_tokens: 1500,
+      cache_creation_ratio: 1.25,
+      cache_creation_tokens_12h: 1000,
+      cache_creation_ratio_12h: 2.5,
+    },
+    4000
+  )
+  expect(rowValue('Cache Write (30m)')).toBe('500')
+  expect(rowValue('Cache Write (12h)')).toBe('1,000')
+  expect(screen.queryByText('Cache Write')).toBeNull()
+  expect(rowValue('Cache Creation (30m)')).toBe('$12.5/M')
+  expect(rowValue('Cache Creation (12h)')).toBe('$25/M')
+  queryClient.clear()
+})
+
+test('formats cache write counts when the interface language changes', async () => {
+  const i18n = i18next.createInstance()
+  await i18n.init({
+    lng: 'en',
+    fallbackLng: false,
+    resources: {
+      en: { translation: { 'Cache Write (12h)': 'Cache Write (12h)' } },
+      zhCN: { translation: { 'Cache Write (12h)': '缓存写入 (12h)' } },
+    },
+  })
+  const client = renderDetails(
+    { cache_creation_tokens: 3500, cache_creation_tokens_12h: 2000 },
+    4000,
+    i18n
+  )
+  try {
+    expect(rowValue('Cache Write (12h)')).toBe('2,000')
+    await act(() => i18n.changeLanguage('zhCN'))
+    expect(rowValue('缓存写入 (12h)')).toBe('2,000')
+    await act(() => i18n.changeLanguage('invalid_locale'))
+    expect(rowValue('Cache Write (30m)')).toBe((1500).toLocaleString())
+  } finally {
+    client.clear()
+  }
+})
+
+test('keeps one cache write row and no cache prices for OpenAI logs without 12-hour writes', () => {
+  const queryClient = renderDetails(
+    {
+      model_ratio: 5,
+      completion_ratio: 4,
+      group_ratio: 1,
+      cache_tokens: 2000,
+      cache_ratio: 0.1,
+      cache_creation_tokens: 1500,
+      cache_creation_ratio: 1.25,
+    },
+    4000
+  )
+  expect(rowValue('Cache Write')).toBe('1,500')
+  expect(screen.queryByText('Cache Write (30m)')).toBeNull()
+  expect(screen.queryByText('Cache Creation (30m)')).toBeNull()
+  expect(screen.queryByText('Cache Creation')).toBeNull()
   queryClient.clear()
 })
 
