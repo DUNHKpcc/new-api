@@ -32,16 +32,8 @@ import { GUARDIAN_LINKS } from '../constants'
 import { useGithubStars } from '../hooks/use-github-stars'
 import { TierChip, type GuardianTier } from './tier-chip'
 
-// GitHub Traffic API 14-day counts and uniques for this UTC window.
-const githubTraffic = {
-  source: 'https://github.com/Claude-Guardian/Claude-Guardian/graphs/traffic',
-  from: '2026-11-21',
-  through: '2026-12-04',
-  clones: 3185,
-  views: 5546,
-  uniqueCloners: 879,
-  uniqueVisitors: 2253,
-}
+// Claude-Guardian/Claude-Guardian GitHub Traffic API, 2026-11-30 – 2026-12-13 UTC.
+const githubTraffic = { clones: 3477, views: 4846 }
 
 function ClaudeMascot() {
   const anchor = useRef<HTMLSpanElement>(null)
@@ -273,24 +265,6 @@ function HeroStats() {
           </div>
         ))}
       </dl>
-      <p className='mt-3 text-xs text-[var(--g-ink-soft)]'>
-        <a
-          href={githubTraffic.source}
-          target='_blank'
-          rel='noopener noreferrer'
-          className='rounded-sm underline underline-offset-2 hover:text-[var(--g-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--g-accent)]'
-        >
-          {t(
-            'GitHub traffic snapshot · {{from}} to {{through}} (UTC) · {{cloners}} unique cloners · {{visitors}} unique visitors',
-            {
-              from: githubTraffic.from,
-              through: githubTraffic.through,
-              cloners: formatNumber(githubTraffic.uniqueCloners, locale),
-              visitors: formatNumber(githubTraffic.uniqueVisitors, locale),
-            }
-          )}
-        </a>
-      </p>
     </div>
   )
 }

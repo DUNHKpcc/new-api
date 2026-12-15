@@ -53,7 +53,7 @@ test('labels the services call to action as Claude Suite and describes the servi
   expect(suite).toHaveAccessibleDescription(description)
 })
 
-test('shows separate GitHub clone and visitor metrics with a dated traffic window', async () => {
+test('shows GitHub clone and view totals without the snapshot caption', async () => {
   await renderHero()
 
   const stars = screen.getByRole('link', { name: 'Star on GitHub' })
@@ -64,17 +64,9 @@ test('shows separate GitHub clone and visitor metrics with a dated traffic windo
   expect(stars).toHaveClass('font-semibold', 'border')
   expect(
     screen.getByText('GitHub clones').nextElementSibling
-  ).toHaveTextContent('3,185')
+  ).toHaveTextContent('3,477')
   expect(screen.getByText('GitHub views').nextElementSibling).toHaveTextContent(
-    '5,546'
+    '4,846'
   )
-  const sourceLink = screen.getByRole('link', {
-    name: 'GitHub traffic snapshot · 2026-11-21 to 2026-12-04 (UTC) · 879 unique cloners · 2,253 unique visitors',
-  })
-  expect(sourceLink).toHaveAttribute(
-    'href',
-    'https://github.com/Claude-Guardian/Claude-Guardian/graphs/traffic'
-  )
-  expect(sourceLink).toHaveAttribute('target', '_blank')
-  expect(sourceLink).toHaveAttribute('rel', 'noopener noreferrer')
+  expect(screen.queryByText(/GitHub traffic snapshot/)).not.toBeInTheDocument()
 })
