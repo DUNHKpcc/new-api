@@ -34,7 +34,10 @@ import {
 import { GUARDIAN_QUERY_KEYS } from '../constants'
 import { useGuardianLabels } from '../hooks/use-guardian-labels'
 import { formatBeijingTimestamp } from '../lib/price'
+import { claudePlanName } from '../lib/renewal-tier'
 import type { GuardianCustomerServiceRenewalQuoteResponse } from '../types'
+import { GuardianConnectDialog } from './connect-dialog'
+import { PrivateDelivery } from './private-delivery'
 import { RenewalCheckoutDialog } from './renewal-checkout-dialog'
 import { ServiceItemExpiryBadge } from './service-item-expiry-badge'
 
@@ -44,6 +47,7 @@ export function GuardianCustomerServices() {
   const [selectedByService, setSelectedByService] = useState<
     Record<number, number[]>
   >({})
+  const [contact, setContact] = useState('')
   const [activeDialog, setActiveDialog] = useState<{
     data: GuardianCustomerServiceRenewalQuoteResponse
     initialItemIds: number[]
@@ -91,7 +95,13 @@ export function GuardianCustomerServices() {
   }
 
   return (
-    <section id='services' className='my-6 scroll-mt-24 space-y-4'>
+    <section
+      id='services'
+      data-renewals={
+        services.data.some((service) => service.items?.length) || undefined
+      }
+      className='my-6 min-w-0 scroll-mt-24 space-y-4'
+    >
       <div className='flex flex-wrap items-baseline justify-between gap-2'>
         <h2 className='text-xl font-semibold'>
           {t('My services and renewals')}
@@ -142,6 +152,12 @@ export function GuardianCustomerServices() {
                       : t('Direct renewal')}
                   </p>
                 </div>
+                {service.initial_order_id && (
+                  <PrivateDelivery
+                    orderId={service.initial_order_id}
+                    mac={service.kind === 'mac_mini'}
+                  />
+                )}
                 {selectableIds.length > 1 && (
                   <Button
                     size='sm'
@@ -174,7 +190,7 @@ export function GuardianCustomerServices() {
                         key={item.id}
                         className='flex flex-wrap items-center justify-between gap-3 py-3 first:pt-3 last:pb-0'
                       >
-                        <div className='flex min-w-0 flex-1 items-start gap-2.5'>
+                        <div className='flex min-w-0 basis-full items-start gap-2.5 sm:flex-1'>
                           {selectableIds.length > 1 && (
                             <Checkbox
                               className='mt-0.5'
@@ -194,6 +210,13 @@ export function GuardianCustomerServices() {
                               <Badge variant='outline' className='text-[11px]'>
                                 {labels.itemType[item.item_type]}
                               </Badge>
+                              {claudePlanName(item.plan_code) &&
+                                item.label !==
+                                  claudePlanName(item.plan_code) && (
+                                  <Badge variant='secondary'>
+                                    {claudePlanName(item.plan_code)}
+                                  </Badge>
+                                )}
                               <ServiceItemExpiryBadge item={item} />
                               {item.pending_order_id && (
                                 <Badge
@@ -235,6 +258,20 @@ export function GuardianCustomerServices() {
                             )}
                           </div>
                         </div>
+                        {!service.reseller_id && item.item_type !== 'ip' && (
+                          <Button
+                            size='sm'
+                            variant='ghost'
+                            disabled={!isSelectable}
+                            onClick={() =>
+                              setContact(
+                                `${service.title} #${service.id} · ${item.label} #${item.id} · ${t('Renewal')}`
+                              )
+                            }
+                          >
+                            {t('Contact to renew')}
+                          </Button>
+                        )}
                         <Button
                           size='sm'
                           variant='outline'
@@ -258,6 +295,15 @@ export function GuardianCustomerServices() {
         })}
       </div>
 
+      {contact && (
+        <GuardianConnectDialog
+          open
+          renewal={contact}
+          onOpenChange={(v) => {
+            if (!v) setContact('')
+          }}
+        />
+      )}
       {activeDialog && (
         <RenewalCheckoutDialog
           data={activeDialog.data}

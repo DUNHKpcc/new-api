@@ -123,7 +123,7 @@ export function GuardianOrders(props: { payResult?: GuardianPayResult }) {
 
   return (
     <GuardianShell>
-      <div className='mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:py-10'>
+      <div className='group/orders mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:py-10 lg:has-[[data-renewals]]:max-w-[1440px]'>
         <p className='g-eyebrow'>{t('Hands-on services')}</p>
         <h1 className='g-display mt-4 text-[2.5rem] sm:text-5xl'>
           {t('My orders')}
@@ -134,175 +134,185 @@ export function GuardianOrders(props: { payResult?: GuardianPayResult }) {
           )}
         </p>
 
-        <GuardianCustomerServices />
-        {props.payResult && <PayResultBanner result={props.payResult} />}
+        <div className='lg:grid-cols-2 lg:gap-8 lg:has-[[data-renewals]]:grid'>
+          <GuardianCustomerServices />
+          <div className='min-w-0'>
+            <h2 className='mt-6 hidden text-xl font-semibold group-has-[[data-renewals]]/orders:block'>
+              {t('Order History')}
+            </h2>
+            {props.payResult && <PayResultBanner result={props.payResult} />}
 
-        <form
-          className='mt-8 grid gap-3 sm:grid-cols-2'
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (invalidRange) return
-            setPage(1)
-            setSelected(0)
-            setFilter({
-              order_number: orderNumber.trim() || undefined,
-              created_after: startDate
-                ? Math.floor(startDate.getTime() / 1000)
-                : undefined,
-              created_before: endDate
-                ? Math.floor(
-                    new Date(
-                      endDate.getFullYear(),
-                      endDate.getMonth(),
-                      endDate.getDate() + 1
-                    ).getTime() / 1000
-                  )
-                : undefined,
-            })
-          }}
-        >
-          <Input
-            className='sm:col-span-2'
-            aria-label={t('Order number')}
-            placeholder={t('Order number')}
-            maxLength={64}
-            value={orderNumber}
-            onChange={(e) => setOrderNumber(e.target.value)}
-          />
-          <DatePicker
-            ariaLabel={t('Order start date')}
-            placeholder={t('Order start date')}
-            selected={startDate}
-            onSelect={setStartDate}
-            className='w-full'
-          />
-          <DatePicker
-            ariaLabel={t('Order end date')}
-            placeholder={t('Order end date')}
-            selected={endDate}
-            onSelect={setEndDate}
-            className='w-full'
-          />
-          {invalidRange && (
-            <p role='alert' className='text-destructive text-sm sm:col-span-2'>
-              {t('Start date must not be after end date.')}
-            </p>
-          )}
-          <div className='flex gap-2 sm:col-span-2'>
-            <Button type='submit' disabled={invalidRange}>
-              {t('Search')}
-            </Button>
-            <Button
-              type='button'
-              variant='outline'
-              onClick={() => {
-                setOrderNumber('')
-                setStartDate(undefined)
-                setEndDate(undefined)
-                setFilter({})
+            <form
+              className='mt-8 grid gap-3 group-has-[[data-renewals]]/orders:mt-4 sm:grid-cols-2'
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (invalidRange) return
                 setPage(1)
                 setSelected(0)
+                setFilter({
+                  order_number: orderNumber.trim() || undefined,
+                  created_after: startDate
+                    ? Math.floor(startDate.getTime() / 1000)
+                    : undefined,
+                  created_before: endDate
+                    ? Math.floor(
+                        new Date(
+                          endDate.getFullYear(),
+                          endDate.getMonth(),
+                          endDate.getDate() + 1
+                        ).getTime() / 1000
+                      )
+                    : undefined,
+                })
               }}
             >
-              {t('Reset')}
-            </Button>
-          </div>
-        </form>
-        <div className='mt-6 space-y-5' aria-busy={orders.isFetching}>
-          {orders.isPending && <Skeleton className='h-64 rounded-2xl' />}
-
-          {orders.isError && (
-            <ErrorState
-              title={t('Failed to load your orders')}
-              onRetry={() => void orders.refetch()}
-            />
-          )}
-
-          {orders.isSuccess && orders.data.items.length === 0 && (
-            <EmptyState
-              title={filtered ? t('No results found') : t('No orders yet')}
-              description={
-                filtered
-                  ? undefined
-                  : t('Book a setup service and it will show up here.')
-              }
-              action={
-                <Button render={<Link to='/guardian/services' />}>
-                  {t('Browse services')}
-                </Button>
-              }
-              bordered
-              className='rounded-2xl py-14'
-            />
-          )}
-
-          {orders.isSuccess && orders.data.items.length > 0 && (
-            <Carousel
-              key={`${page}-${filter.order_number ?? ''}-${filter.created_after ?? ''}-${filter.created_before ?? ''}`}
-              setApi={setCarousel}
-              opts={{ align: 'start' }}
-              aria-label={t('My orders')}
-            >
-              <div className='mb-4 flex items-center justify-between gap-4'>
-                <span
-                  className='text-sm text-[var(--g-ink-soft)]'
-                  aria-live='polite'
+              <Input
+                className='sm:col-span-2'
+                aria-label={t('Order number')}
+                placeholder={t('Order number')}
+                maxLength={64}
+                value={orderNumber}
+                onChange={(e) => setOrderNumber(e.target.value)}
+              />
+              <DatePicker
+                ariaLabel={t('Order start date')}
+                placeholder={t('Order start date')}
+                selected={startDate}
+                onSelect={setStartDate}
+                className='w-full'
+              />
+              <DatePicker
+                ariaLabel={t('Order end date')}
+                placeholder={t('Order end date')}
+                selected={endDate}
+                onSelect={setEndDate}
+                className='w-full'
+              />
+              {invalidRange && (
+                <p
+                  role='alert'
+                  className='text-destructive text-sm sm:col-span-2'
                 >
-                  {t('Slide {{current}} of {{total}}', {
-                    current: formatNumber(
-                      (page - 1) * PAGE_SIZE + selected + 1,
-                      locale
-                    ),
-                    total: formatNumber(total, locale),
+                  {t('Start date must not be after end date.')}
+                </p>
+              )}
+              <div className='flex gap-2 sm:col-span-2'>
+                <Button type='submit' disabled={invalidRange}>
+                  {t('Search')}
+                </Button>
+                <Button
+                  type='button'
+                  variant='outline'
+                  onClick={() => {
+                    setOrderNumber('')
+                    setStartDate(undefined)
+                    setEndDate(undefined)
+                    setFilter({})
+                    setPage(1)
+                    setSelected(0)
+                  }}
+                >
+                  {t('Reset')}
+                </Button>
+              </div>
+            </form>
+            <div className='mt-6 space-y-5' aria-busy={orders.isFetching}>
+              {orders.isPending && <Skeleton className='h-64 rounded-2xl' />}
+
+              {orders.isError && (
+                <ErrorState
+                  title={t('Failed to load your orders')}
+                  onRetry={() => void orders.refetch()}
+                />
+              )}
+
+              {orders.isSuccess && orders.data.items.length === 0 && (
+                <EmptyState
+                  title={filtered ? t('No results found') : t('No orders yet')}
+                  description={
+                    filtered
+                      ? undefined
+                      : t('Book a setup service and it will show up here.')
+                  }
+                  action={
+                    <Button render={<Link to='/guardian/services' />}>
+                      {t('Browse services')}
+                    </Button>
+                  }
+                  bordered
+                  className='rounded-2xl py-14'
+                />
+              )}
+
+              {orders.isSuccess && orders.data.items.length > 0 && (
+                <Carousel
+                  key={`${page}-${filter.order_number ?? ''}-${filter.created_after ?? ''}-${filter.created_before ?? ''}`}
+                  setApi={setCarousel}
+                  opts={{ align: 'start' }}
+                  aria-label={t('My orders')}
+                >
+                  <div className='mb-4 flex items-center justify-between gap-4'>
+                    <span
+                      className='text-sm text-[var(--g-ink-soft)]'
+                      aria-live='polite'
+                    >
+                      {t('Slide {{current}} of {{total}}', {
+                        current: formatNumber(
+                          (page - 1) * PAGE_SIZE + selected + 1,
+                          locale
+                        ),
+                        total: formatNumber(total, locale),
+                      })}
+                    </span>
+                    <div className='flex gap-2'>
+                      <CarouselPrevious className='static translate-y-0' />
+                      <CarouselNext className='static translate-y-0' />
+                    </div>
+                  </div>
+                  <CarouselContent className='items-start'>
+                    {orders.data.items.map((order, index) => (
+                      <CarouselItem
+                        key={order.id}
+                        inert={index !== selected}
+                        aria-hidden={index !== selected}
+                      >
+                        <OrderCard order={order} queue={orders.data.queue} />
+                      </CarouselItem>
+                    ))}
+                  </CarouselContent>
+                </Carousel>
+              )}
+            </div>
+
+            {orders.isSuccess && pageCount > 1 && (
+              <nav
+                aria-label={t('Pagination')}
+                className='mt-8 flex items-center justify-between text-sm'
+              >
+                <Button
+                  variant='outline'
+                  disabled={page <= 1}
+                  onClick={() => setPage((value) => value - 1)}
+                >
+                  {t('Previous')}
+                </Button>
+                <span className='text-[var(--g-ink-soft)]'>
+                  {t('Page {{page}} of {{count}}', {
+                    page: formatNumber(page, locale),
+                    count: formatNumber(pageCount, locale),
                   })}
                 </span>
-                <div className='flex gap-2'>
-                  <CarouselPrevious className='static translate-y-0' />
-                  <CarouselNext className='static translate-y-0' />
-                </div>
-              </div>
-              <CarouselContent className='items-start'>
-                {orders.data.items.map((order, index) => (
-                  <CarouselItem
-                    key={order.id}
-                    inert={index !== selected}
-                    aria-hidden={index !== selected}
-                  >
-                    <OrderCard order={order} queue={orders.data.queue} />
-                  </CarouselItem>
-                ))}
-              </CarouselContent>
-            </Carousel>
-          )}
+                <Button
+                  variant='outline'
+                  disabled={page >= pageCount}
+                  onClick={() => setPage((value) => value + 1)}
+                >
+                  {t('Next')}
+                </Button>
+              </nav>
+            )}
+          </div>
         </div>
-
-        {orders.isSuccess && pageCount > 1 && (
-          <nav
-            aria-label={t('Pagination')}
-            className='mt-8 flex items-center justify-between text-sm'
-          >
-            <Button
-              variant='outline'
-              disabled={page <= 1}
-              onClick={() => setPage((value) => value - 1)}
-            >
-              {t('Previous')}
-            </Button>
-            <span className='text-[var(--g-ink-soft)]'>
-              {t('Page {{page}} of {{count}}', {
-                page: formatNumber(page, locale),
-                count: formatNumber(pageCount, locale),
-              })}
-            </span>
-            <Button
-              variant='outline'
-              disabled={page >= pageCount}
-              onClick={() => setPage((value) => value + 1)}
-            >
-              {t('Next')}
-            </Button>
-          </nav>
-        )}
       </div>
     </GuardianShell>
   )

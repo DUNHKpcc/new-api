@@ -32,12 +32,14 @@ import {
 import { useGuardianLabels } from '../hooks/use-guardian-labels'
 import { parseMacDelivery } from '../lib/mac-delivery'
 import { formatBeijingTimestamp, formatCny } from '../lib/price'
+import { renewalDescription } from '../lib/renewal-tier'
 import type { GuardianOrder, GuardianQueueState } from '../types'
 import { EditGuardianContact } from './contact-dialog'
 import { DiscoveryLabel } from './discovery-options'
 import { MacDeliveryCard } from './mac-delivery-card'
 import { OrderActions } from './order-actions'
 import { OrderStatusBadge } from './order-status-badge'
+import { PrivateDelivery } from './private-delivery'
 import { QueueTracker } from './queue-tracker'
 import { ReceiptLink } from './receipt-link'
 
@@ -45,14 +47,20 @@ function OrderProgress(props: { order: GuardianOrder }) {
   const { t } = useTranslation()
   const labels = useGuardianLabels()
   const isRenewal = props.order.order_kind === 'renewal'
-  const track = isRenewal ? GUARDIAN_RENEWAL_ORDER_TRACK : GUARDIAN_ORDER_TRACK
+  const steps = isRenewal ? GUARDIAN_RENEWAL_ORDER_TRACK : GUARDIAN_ORDER_TRACK
+  const track =
+    props.order.payment_source === 'external' ? steps.slice(1) : steps
   const current = track.indexOf(props.order.status)
   if (current === -1) return null
 
   return (
     <ol
       aria-label={t('Order progress')}
-      className={cn('grid gap-2', isRenewal ? 'grid-cols-4' : 'grid-cols-5')}
+      className={cn('grid gap-2', {
+        'grid-cols-3': track.length === 3,
+        'grid-cols-4': track.length === 4,
+        'grid-cols-5': track.length === 5,
+      })}
     >
       {track.map((step, index) => (
         <li
@@ -155,10 +163,14 @@ export function OrderCard(props: {
       : []),
     { label: t('Route'), value: labels.orderRoute[order.route] ?? order.route },
     { label: t('Operating system'), value: labels.os[order.os] ?? order.os },
-    {
-      label: t('Contact'),
-      value: `${labels.contactType[order.contact_type] ?? order.contact_type} · ${order.contact}`,
-    },
+    ...(order.contact
+      ? [
+          {
+            label: t('Contact'),
+            value: `${labels.contactType[order.contact_type] ?? order.contact_type} · ${order.contact}`,
+          },
+        ]
+      : []),
     { label: t('Ordered at'), value: formatTimestampToDate(order.created_at) },
   ]
 
@@ -170,6 +182,14 @@ export function OrderCard(props: {
             <h2 className='g-heading text-xl break-words'>
               {order.service_title}
             </h2>
+            {order.payment_source === 'external' && (
+              <Badge variant='outline'>{t('Offsite payment')}</Badge>
+            )}
+            {order.account_plan && (
+              <Badge variant='secondary'>
+                {order.account_plan.replace('claude_', 'Claude ').toUpperCase()}
+              </Badge>
+            )}
             {isRenewal && <Badge variant='secondary'>{t('Renewal')}</Badge>}
           </div>
           <p className='g-mono mt-1 flex items-center gap-1 text-xs text-[var(--g-ink-soft)]'>
@@ -187,7 +207,7 @@ export function OrderCard(props: {
           <span className='g-heading text-xl'>
             {formatCny(order.amount_cents, locale)}
           </span>
-          <OrderStatusBadge status={order.status} />
+          <OrderStatusBadge status={order.status} order={order} />
         </div>
       </div>
 
@@ -208,7 +228,9 @@ export function OrderCard(props: {
                 className='flex flex-wrap items-center justify-between gap-2'
               >
                 <span className='min-w-0'>
-                  <span className='font-medium'>{item.item_label}</span>
+                  <span className='font-medium'>
+                    {renewalDescription(item)}
+                  </span>
                   {item.resource_ref && (
                     <span className='g-mono ml-1.5 text-xs text-[var(--g-ink-soft)]'>
                       {item.resource_ref}
@@ -233,6 +255,26 @@ export function OrderCard(props: {
           </ul>
         </div>
       )}
+      {!!order.actual_refund_at && (
+        <p className='text-muted-foreground mt-3 text-xs'>
+          {t('Actual refund')} ·{' '}
+          {formatCny(order.actual_refund_cents ?? 0, locale)} ·{' '}
+          {formatBeijingTimestamp(order.actual_refund_at)}
+        </p>
+      )}
+      {order.payment_source === 'external' && order.status !== 'refunded' && (
+        <p className='text-muted-foreground mt-3 text-xs'>
+          {t('Payment confirmed by staff. No further payment is needed.')}
+        </p>
+      )}
+      {order.has_private_delivery && order.status === 'delivered' && (
+        <div className='mt-4'>
+          <PrivateDelivery
+            orderId={order.id}
+            mac={order.route === 'mac_mini'}
+          />
+        </div>
+      )}
       {order.paid_at > 0 && <ReceiptLink orderId={order.id} />}
 
       {order.status === 'pending_payment' && (
@@ -246,7 +288,7 @@ export function OrderCard(props: {
         </>
       )}
 
-      <dl className='g-rule mt-6 grid gap-x-8 gap-y-3 border-t pt-5 text-sm sm:grid-cols-2'>
+      <dl className='g-rule mt-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-x-8 gap-y-3 border-t pt-5 text-sm'>
         {details.map((detail) => (
           <div key={detail.label} className='flex min-w-0 gap-3'>
             <dt className='w-24 shrink-0 text-[var(--g-ink-soft)]'>
@@ -264,7 +306,7 @@ export function OrderCard(props: {
           </section>
         )}
         {order.note && (
-          <div className='flex min-w-0 gap-3 sm:col-span-2'>
+          <div className='col-span-full flex min-w-0 gap-3'>
             <dt className='w-24 shrink-0 text-[var(--g-ink-soft)]'>
               {t('Your note')}
             </dt>
