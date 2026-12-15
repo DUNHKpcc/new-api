@@ -38,6 +38,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { SidebarMenuAction, useSidebar } from '@/components/ui/sidebar'
+import { getLobeIcon } from '@/lib/lobe-icon'
 
 import {
   useConsoleOnboarding,
@@ -214,14 +215,31 @@ export function ResourceDownloadsOnboarding() {
   )
 }
 
-export function GuardianOnboardingLink(props: { className?: string }) {
+export function GuardianOnboardingLink(props: {
+  className?: string
+  title?: string
+  icon?: string
+}) {
   const { t } = useTranslation()
   const { isActive, complete } = useConsoleOnboarding('guardian')
+  const label = props.title ?? t('Claude Suite')
+  const iconName = props.icon ?? 'Claude.Color'
+  const linkContent = (
+    <span className='inline-flex items-center gap-1.5'>
+      <span
+        className='flex size-4 shrink-0 items-center justify-center'
+        aria-hidden='true'
+      >
+        {getLobeIcon(iconName, 15)}
+      </span>
+      <span>{label}</span>
+    </span>
+  )
 
   if (!isActive) {
     return (
       <Link to='/guardian' className={props.className}>
-        Guardian
+        {linkContent}
       </Link>
     )
   }
@@ -239,7 +257,7 @@ export function GuardianOnboardingLink(props: { className?: string }) {
           <Link to='/guardian' className={props.className} onClick={complete} />
         }
       >
-        <span>Guardian</span>
+        {linkContent}
       </PopoverTrigger>
       <PopoverContent
         side='bottom'

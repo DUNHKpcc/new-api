@@ -31,6 +31,7 @@ interface GuardianPartnerItem {
   image: string
   darkImage?: string
   bannerTone: 'light' | 'dark' | 'adaptive'
+  bannerClassName?: string
   wide?: boolean
   promoCode?: string
   promoNote?: string
@@ -116,7 +117,7 @@ function PartnerCard(props: {
           <div
             className={cn(
               'g-rule relative h-[6.5rem] w-full overflow-hidden border-b sm:h-[7rem]',
-              getBannerFrameClass(partner.bannerTone)
+              partner.bannerClassName ?? getBannerFrameClass(partner.bannerTone)
             )}
           >
             <PartnerBannerImage partner={partner} isClone={isClone} />
@@ -220,8 +221,9 @@ export function PartnersMarqueeSection() {
       ),
       href: 'https://api.dpccgaming.xyz',
       displayUrl: 'api.dpccgaming.xyz',
-      image: '/images/guardian/partners/dpcc-api.svg',
+      image: '/images/guardian/partners/dpcc-api.webp',
       bannerTone: 'light',
+      bannerClassName: 'bg-[#edf4fc] px-2.5 py-2 dark:brightness-[0.95]',
     },
     {
       id: 'guardian-setup',
@@ -231,8 +233,9 @@ export function PartnersMarqueeSection() {
       ),
       href: 'https://api.dpccgaming.xyz/guardian',
       displayUrl: 'api.dpccgaming.xyz/guardian',
-      image: '/images/guardian/partners/guardian-setup.svg',
-      bannerTone: 'light',
+      image: '/images/guardian/partners/guardian-setup.webp',
+      bannerTone: 'dark',
+      bannerClassName: 'bg-[#231814] px-2.5 py-2',
     },
     {
       id: 'mac-mini',

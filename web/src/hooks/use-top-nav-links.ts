@@ -26,6 +26,7 @@ import { useAuthStore } from '@/stores/auth-store'
 export type TopNavLink = {
   title: string
   href: string
+  icon?: string
   disabled?: boolean
   requiresAuth?: boolean
   external?: boolean
@@ -85,7 +86,11 @@ export function useTopNavLinks(): TopNavLink[] {
 
   // Claude-Guardian page (fork addition; hide with HeaderNavModules.guardian = false)
   if (modules?.guardian !== false) {
-    links.push({ title: 'Guardian', href: '/guardian' })
+    links.push({
+      title: t('Claude Suite'),
+      href: '/guardian',
+      icon: 'Claude.Color',
+    })
   }
 
   if (modules?.docs !== false) {

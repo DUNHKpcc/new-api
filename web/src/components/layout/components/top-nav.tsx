@@ -29,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
 import type { TopNavLink } from '../types'
@@ -92,7 +93,15 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
                           rel='noopener noreferrer'
                           className={!isActive ? 'text-muted-foreground' : ''}
                         >
-                          {link.title}
+                          {link.icon && (
+                            <span
+                              className='flex size-4 shrink-0 items-center justify-center'
+                              aria-hidden='true'
+                            >
+                              {getLobeIcon(link.icon, 15)}
+                            </span>
+                          )}
+                          <span>{link.title}</span>
                         </a>
                       ) : (
                         <Link
@@ -100,7 +109,15 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
                           className={!isActive ? 'text-muted-foreground' : ''}
                           disabled={link.disabled}
                         >
-                          {link.title}
+                          {link.icon && (
+                            <span
+                              className='flex size-4 shrink-0 items-center justify-center'
+                              aria-hidden='true'
+                            >
+                              {getLobeIcon(link.icon, 15)}
+                            </span>
+                          )}
+                          <span>{link.title}</span>
                         </Link>
                       )
                     }
@@ -125,6 +142,8 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
               return (
                 <GuardianOnboardingLink
                   key={link.href}
+                  title={link.title}
+                  icon={link.icon}
                   className={cn(
                     appHeaderLayoutClasses.topNav.link,
                     isActive
@@ -143,12 +162,21 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
                 rel='noopener noreferrer'
                 className={cn(
                   appHeaderLayoutClasses.topNav.link,
+                  link.icon && 'gap-1.5',
                   isActive
                     ? appHeaderLayoutClasses.topNav.linkActive
                     : 'text-muted-foreground'
                 )}
               >
-                {link.title}
+                {link.icon && (
+                  <span
+                    className='flex size-4 shrink-0 items-center justify-center'
+                    aria-hidden='true'
+                  >
+                    {getLobeIcon(link.icon, 15)}
+                  </span>
+                )}
+                <span>{link.title}</span>
               </a>
             ) : (
               <Link
@@ -158,12 +186,21 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
                 aria-current={isActive ? 'page' : undefined}
                 className={cn(
                   appHeaderLayoutClasses.topNav.link,
+                  link.icon && 'gap-1.5',
                   isActive
                     ? appHeaderLayoutClasses.topNav.linkActive
                     : 'text-muted-foreground'
                 )}
               >
-                {link.title}
+                {link.icon && (
+                  <span
+                    className='flex size-4 shrink-0 items-center justify-center'
+                    aria-hidden='true'
+                  >
+                    {getLobeIcon(link.icon, 15)}
+                  </span>
+                )}
+                <span>{link.title}</span>
               </Link>
             )
           })}

@@ -25,6 +25,7 @@ import userEvent from '@testing-library/user-event'
 import type { AnchorHTMLAttributes, ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ThemeProvider } from '@/context/theme-provider'
 import { THEME_STORAGE_KEYS } from '@/lib/theme-storage'
@@ -112,6 +113,56 @@ it('keeps the checked checkbox background visible in the Guardian theme', async 
     for (const rule of matchingRules) {
       expect(rule.style.background).not.toBe('transparent')
     }
+  } finally {
+    style.remove()
+  }
+})
+
+it('keeps outline and ghost buttons distinct from primary orange buttons in Guardian', () => {
+  const style = document.createElement('style')
+  style.textContent = readFileSync(
+    path.resolve('src/styles/guardian.css'),
+    'utf8'
+  )
+  document.head.append(style)
+  try {
+    render(
+      <div className='guardian-root'>
+        <Button>Primary</Button>
+        <Button variant='outline'>Secondary</Button>
+        <Button variant='ghost'>Ghost</Button>
+      </div>
+    )
+    if (!style.sheet) throw new Error('Guardian stylesheet did not load')
+    const rules = [...style.sheet.cssRules].filter(
+      (rule): rule is CSSStyleRule => rule.type === CSSRule.STYLE_RULE
+    )
+    const primaryBg = rules
+      .filter((rule) =>
+        screen
+          .getByRole('button', { name: 'Primary' })
+          .matches(rule.selectorText)
+      )
+      .map((rule) => rule.style.background)
+      .filter(Boolean)
+    const outlineBg = rules
+      .filter((rule) =>
+        screen
+          .getByRole('button', { name: 'Secondary' })
+          .matches(rule.selectorText)
+      )
+      .map((rule) => rule.style.background)
+      .filter(Boolean)
+    const ghostBg = rules
+      .filter((rule) =>
+        screen.getByRole('button', { name: 'Ghost' }).matches(rule.selectorText)
+      )
+      .map((rule) => rule.style.background)
+      .filter(Boolean)
+
+    expect(primaryBg.at(-1)).toBe('var(--g-button)')
+    expect(outlineBg.at(-1)).toBe('transparent')
+    expect(ghostBg.at(-1)).toBe('transparent')
   } finally {
     style.remove()
   }

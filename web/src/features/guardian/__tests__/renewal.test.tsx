@@ -313,3 +313,87 @@ it('computes Beijing calendar month renewal expiry with month-end clamping', () 
   const fromNow = computeRecommendedRenewalExpiry(expired ?? 0, 3, now ?? 0)
   expect(formatBeijingTimestamp(fromNow)).toBe('2027-04-20 23:59')
 })
+
+it('shows one card-level contact action and hides renew for pending items', async () => {
+  const futureUnix = Math.floor(Date.now() / 1000) + 10 * 86400
+  const customerService: GuardianCustomerService = {
+    id: 9,
+    user_id: 1,
+    service_id: 21,
+    initial_order_id: 100,
+    title: 'Mac Mini M4',
+    kind: 'mac_mini',
+    asset_label: 'kr-mac-064',
+    status: 'active',
+    source: 'order',
+    reseller_id: 0,
+    created_at: 1,
+    updated_at: 1,
+    items: [
+      {
+        id: 91,
+        customer_service_id: 9,
+        user_id: 1,
+        item_type: 'mac_machine',
+        plan_code: '',
+        label: 'Mac Mini M4',
+        resource_ref: 'kr-mac-064',
+        status: 'active',
+        expires_at: futureUnix,
+        last_renewed_order_id: 0,
+        created_at: 1,
+        updated_at: 1,
+      },
+      {
+        id: 92,
+        customer_service_id: 9,
+        user_id: 1,
+        item_type: 'mac_account',
+        plan_code: 'claude_max',
+        label: 'Claude MAX',
+        resource_ref: '',
+        status: 'active',
+        expires_at: futureUnix,
+        last_renewed_order_id: 0,
+        pending_order_id: 501,
+        pending_order_trade_no: 'GRN501',
+        pending_order_status: 'pending_payment',
+        created_at: 1,
+        updated_at: 1,
+      },
+    ],
+  }
+
+  vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    if (url === '/api/guardian/customer-services') {
+      return { data: { success: true, data: [customerService] } }
+    }
+    return { data: { success: true, data: null } }
+  })
+
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => <GuardianCustomerServices />,
+    }),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+
+  const contactButtons = await screen.findAllByRole('button', {
+    name: 'Contact to renew',
+  })
+  expect(contactButtons).toHaveLength(1)
+  expect(screen.getAllByRole('button', { name: 'Renew' })).toHaveLength(1)
+
+  await userEvent.click(contactButtons[0])
+  expect(
+    await screen.findByText(
+      'Mac Mini M4 #9 · Mac Mini M4 #91 / Claude MAX #92 · Renewal'
+    )
+  ).toBeVisible()
+})

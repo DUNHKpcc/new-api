@@ -122,8 +122,6 @@ html .guardian-root.guardian-root :is(h1, h2, h3, h4) {
 html .guardian-root.guardian-root [data-slot='button'] {
   border-width: 1px;
   border-color: transparent;
-  background: var(--g-button);
-  color: var(--g-button-ink);
   border-radius: var(--g-radius);
   font-family: var(--g-font-sans);
   font-weight: 500;
@@ -131,9 +129,74 @@ html .guardian-root.guardian-root [data-slot='button'] {
   box-shadow: none;
 }
 
-html .guardian-root.guardian-root [data-slot='button']:hover {
+html .guardian-root.guardian-root [data-slot='button'].bg-primary {
+  background: var(--g-button);
+  color: var(--g-button-ink);
+}
+
+html .guardian-root.guardian-root [data-slot='button'].bg-primary:hover {
   background: var(--g-button-hover);
   color: var(--g-button-ink);
+}
+
+html .guardian-root.guardian-root [data-slot='button'].border-border {
+  border-color: var(--g-rule-strong);
+  background: transparent;
+  color: var(--g-ink);
+}
+
+html .guardian-root.guardian-root [data-slot='button'].border-border:hover {
+  border-color: var(--g-ink-soft);
+  background: var(--g-paper-sunk);
+  color: var(--g-ink);
+}
+
+html .guardian-root.guardian-root [data-slot='button'].bg-secondary {
+  background: var(--g-paper-sunk);
+  color: var(--g-ink);
+}
+
+html .guardian-root.guardian-root [data-slot='button'].bg-secondary:hover {
+  background: color-mix(in srgb, var(--g-paper-sunk) 82%, var(--g-ink));
+  color: var(--g-ink);
+}
+
+html .guardian-root.guardian-root [data-slot='button'].underline-offset-4 {
+  background: transparent;
+  color: var(--g-ink-soft);
+}
+
+html
+  .guardian-root.guardian-root
+  [data-slot='button'].underline-offset-4:hover {
+  background: transparent;
+  color: var(--g-ink);
+}
+
+html
+  .guardian-root.guardian-root
+  [data-slot='button']:not(
+    .bg-primary,
+    .border-border,
+    .bg-secondary,
+    .text-destructive,
+    .underline-offset-4
+  ) {
+  background: transparent;
+  color: var(--g-ink-soft);
+}
+
+html
+  .guardian-root.guardian-root
+  [data-slot='button']:not(
+    .bg-primary,
+    .border-border,
+    .bg-secondary,
+    .text-destructive,
+    .underline-offset-4
+  ):hover {
+  background: var(--g-paper-sunk);
+  color: var(--g-ink);
 }
 
 html

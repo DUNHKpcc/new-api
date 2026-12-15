@@ -24,9 +24,13 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { cn } from '@/lib/utils'
+
+import { appHeaderLayoutClasses } from './app-header-layout'
+import { HeaderLogo } from './header-logo'
 
 type SystemBrandProps = {
   defaultName?: string
@@ -48,7 +52,7 @@ type SystemBrandProps = {
 export function SystemBrand(props: SystemBrandProps) {
   const { t } = useTranslation()
   const { status } = useStatus()
-  const { logo } = useSystemConfig()
+  const { logo, loading, logoLoaded } = useSystemConfig()
 
   const variant = props.variant ?? 'sidebar'
   const name = status?.system_name || props.defaultName || 'New API'
@@ -61,18 +65,26 @@ export function SystemBrand(props: SystemBrandProps) {
         to='/'
         aria-label={t('Go to home')}
         className={cn(
-          'text-foreground inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-sm font-medium transition-colors outline-none select-none',
-          'hover:bg-accent focus-visible:ring-ring/40 focus-visible:ring-2'
+          appHeaderLayoutClasses.brand.link,
+          'group focus-visible:ring-ring/40 rounded-sm focus-visible:ring-2'
         )}
       >
-        <div className='flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-md'>
-          <img
-            src={logo}
-            alt={t('Logo')}
-            className='size-full rounded-md object-cover'
-          />
+        <div className={appHeaderLayoutClasses.brand.mark}>
+          {loading ? (
+            <Skeleton className='size-full rounded-sm' />
+          ) : (
+            <HeaderLogo
+              src={logo}
+              alt={t('Logo')}
+              loading={loading}
+              logoLoaded={logoLoaded}
+              className='size-full rounded-sm object-contain transition-transform duration-300 group-hover:scale-105'
+            />
+          )}
         </div>
-        <span className='max-w-[12rem] truncate'>{name}</span>
+        <span className={appHeaderLayoutClasses.brand.name}>
+          {loading ? <Skeleton className='h-5 w-20' /> : name}
+        </span>
       </Link>
     )
   }

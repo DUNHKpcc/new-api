@@ -74,8 +74,8 @@ describe('PartnersMarqueeSection', () => {
     const images = within(primaryList).getAllByRole('img')
     expect(images.map((img) => img.getAttribute('src'))).toEqual([
       '/images/guardian/partners/proxylane-zh-light.png',
-      '/images/guardian/partners/dpcc-api.svg',
-      '/images/guardian/partners/guardian-setup.svg',
+      '/images/guardian/partners/dpcc-api.webp',
+      '/images/guardian/partners/guardian-setup.webp',
       '/images/guardian/partners/mac-mini.png',
       '/images/guardian/partners/qiansu.png',
     ])

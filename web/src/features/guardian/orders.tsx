@@ -124,8 +124,7 @@ export function GuardianOrders(props: { payResult?: GuardianPayResult }) {
   return (
     <GuardianShell>
       <div className='group/orders mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:py-10 lg:has-[[data-renewals]]:max-w-[1440px]'>
-        <p className='g-eyebrow'>{t('Hands-on services')}</p>
-        <h1 className='g-display mt-4 text-[2.5rem] sm:text-5xl'>
+        <h1 className='g-display text-[2.5rem] sm:text-5xl'>
           {t('My orders')}
         </h1>
         <p className='g-lede mt-4'>

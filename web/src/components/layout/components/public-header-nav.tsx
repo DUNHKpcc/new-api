@@ -27,6 +27,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
 import type { TopNavLink } from '../types'
@@ -47,6 +48,18 @@ type PublicHeaderNavLinksProps = {
   onLinkClick: PublicNavLinkClickHandler
 }
 
+function NavLinkIcon(props: { icon?: string; size?: number }) {
+  if (!props.icon) return null
+  return (
+    <span
+      className='flex size-4 shrink-0 items-center justify-center'
+      aria-hidden='true'
+    >
+      {getLobeIcon(props.icon, props.size ?? 15)}
+    </span>
+  )
+}
+
 export function PublicHeaderDesktopLinkMeasurement(props: {
   links: readonly TopNavLink[]
 }) {
@@ -55,9 +68,13 @@ export function PublicHeaderDesktopLinkMeasurement(props: {
   return props.links.map((link) => (
     <span
       key={`${link.href}:${link.title}`}
-      className={publicHeaderLayoutClasses.desktopLink}
+      className={cn(
+        publicHeaderLayoutClasses.desktopLink,
+        link.icon && 'gap-1.5'
+      )}
     >
-      {t(link.title)}
+      <NavLinkIcon icon={link.icon} />
+      <span>{t(link.title)}</span>
     </span>
   ))
 }
@@ -71,10 +88,17 @@ export function PublicHeaderDesktopLinks(props: PublicHeaderNavLinksProps) {
         const isActive = isPublicNavLinkActive(props.pathname, link)
         const className = cn(
           publicHeaderLayoutClasses.desktopLink,
+          link.icon && 'gap-1.5',
           isActive
             ? publicHeaderLayoutClasses.desktopLinkActive
             : 'text-muted-foreground',
           link.disabled && 'pointer-events-none opacity-50'
+        )
+        const labelContent = (
+          <>
+            <NavLinkIcon icon={link.icon} />
+            <span>{t(link.title)}</span>
+          </>
         )
 
         if (link.external) {
@@ -89,7 +113,7 @@ export function PublicHeaderDesktopLinks(props: PublicHeaderNavLinksProps) {
               onClick={(event) => props.onLinkClick(event, link)}
               className={className}
             >
-              {t(link.title)}
+              {labelContent}
             </a>
           )
         }
@@ -103,7 +127,7 @@ export function PublicHeaderDesktopLinks(props: PublicHeaderNavLinksProps) {
             onClick={(event) => props.onLinkClick(event, link)}
             className={className}
           >
-            {t(link.title)}
+            {labelContent}
           </Link>
         )
       })}
@@ -159,6 +183,7 @@ export function PublicHeaderOverflowMenu(props: PublicHeaderNavLinksProps) {
 
           const content = (
             <>
+              <NavLinkIcon icon={link.icon} />
               <span className='min-w-0 flex-1 truncate'>{t(link.title)}</span>
               {trailingIcon}
             </>
@@ -220,7 +245,10 @@ export function PublicHeaderMobileLinks(props: PublicHeaderNavLinksProps) {
             <span className={publicHeaderLayoutClasses.mobileLinkIndex}>
               {String(index + 1).padStart(2, '0')}
             </span>
-            <span className='min-w-0 truncate'>{t(link.title)}</span>
+            <span className='flex min-w-0 items-center gap-2'>
+              <NavLinkIcon icon={link.icon} size={16} />
+              <span className='min-w-0 truncate'>{t(link.title)}</span>
+            </span>
             {link.external ? (
               <ArrowUpRight
                 className='text-muted-foreground size-4'

@@ -267,15 +267,20 @@ export function OrderCard(props: {
           {t('Payment confirmed by staff. No further payment is needed.')}
         </p>
       )}
-      {order.has_private_delivery && order.status === 'delivered' && (
-        <div className='mt-4'>
-          <PrivateDelivery
-            orderId={order.id}
-            mac={order.route === 'mac_mini'}
-          />
+      {((order.has_private_delivery && order.status === 'delivered') ||
+        order.paid_at > 0) && (
+        <div className='mt-4 flex flex-wrap items-center gap-2'>
+          {order.has_private_delivery && order.status === 'delivered' && (
+            <PrivateDelivery
+              orderId={order.id}
+              mac={order.route === 'mac_mini'}
+            />
+          )}
+          {order.paid_at > 0 && (
+            <ReceiptLink orderId={order.id} size='sm' className='' />
+          )}
         </div>
       )}
-      {order.paid_at > 0 && <ReceiptLink orderId={order.id} />}
 
       {order.status === 'pending_payment' && (
         <>

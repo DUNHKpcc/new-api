@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { MessageSquareText } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -115,6 +116,7 @@ export function GuardianCustomerServices() {
       <div className='space-y-4'>
         {services.data.map((service) => {
           const items = service.items ?? []
+          const nonIpItems = items.filter((item) => item.item_type !== 'ip')
           const selectableIds = items
             .filter(
               (item) =>
@@ -126,6 +128,10 @@ export function GuardianCustomerServices() {
           const checkedIds = (selectedByService[service.id] ?? []).filter(
             (id) => selectableIds.includes(id)
           )
+          const contactSummary =
+            nonIpItems.length === 1
+              ? `${service.title} #${service.id} · ${nonIpItems[0].label} #${nonIpItems[0].id} · ${t('Renewal')}`
+              : `${service.title} #${service.id} · ${nonIpItems.map((item) => `${item.label} #${item.id}`).join(' / ')} · ${t('Renewal')}`
 
           return (
             <article
@@ -133,7 +139,7 @@ export function GuardianCustomerServices() {
               className='g-rule rounded-2xl border bg-[var(--g-paper-raised)] p-4 sm:p-5'
             >
               <div className='flex flex-wrap items-start justify-between gap-3'>
-                <div className='min-w-0 space-y-1'>
+                <div className='min-w-0 flex-1 space-y-1'>
                   <div className='flex flex-wrap items-center gap-2'>
                     <h3 className='g-heading text-lg'>{service.title}</h3>
                     {service.asset_label && (
@@ -145,38 +151,65 @@ export function GuardianCustomerServices() {
                       {labels.serviceStatus[service.status] ?? service.status}
                     </Badge>
                   </div>
-                  <p className='text-muted-foreground text-xs'>
-                    {t('Customer service ID')}: #{service.id} ·{' '}
-                    {service.reseller_id
-                      ? t('Reseller renewal')
-                      : t('Direct renewal')}
-                  </p>
+                  <div className='text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs'>
+                    <span>
+                      {t('Customer service ID')}: #{service.id} ·{' '}
+                      {service.reseller_id
+                        ? t('Reseller renewal')
+                        : t('Direct renewal')}
+                    </span>
+                    {!service.reseller_id &&
+                      nonIpItems.length > 0 &&
+                      service.status !== 'terminated' && (
+                        <>
+                          <span aria-hidden='true'>·</span>
+                          <Button
+                            size='xs'
+                            variant='link'
+                            className='h-auto gap-1 p-0 text-xs font-normal text-[var(--g-ink-soft)] hover:text-[var(--g-ink)]'
+                            onClick={() => setContact(contactSummary)}
+                          >
+                            <MessageSquareText
+                              className='size-3'
+                              aria-hidden='true'
+                            />
+                            {t('Contact to renew')}
+                          </Button>
+                        </>
+                      )}
+                  </div>
                 </div>
-                {service.initial_order_id && (
-                  <PrivateDelivery
-                    orderId={service.initial_order_id}
-                    mac={service.kind === 'mac_mini'}
-                  />
-                )}
-                {selectableIds.length > 1 && (
-                  <Button
-                    size='sm'
-                    variant={checkedIds.length > 0 ? 'default' : 'outline'}
-                    disabled={openQuote.isPending}
-                    onClick={() =>
-                      openQuote.mutate({
-                        serviceId: service.id,
-                        initialItemIds:
-                          checkedIds.length > 0 ? checkedIds : selectableIds,
-                      })
-                    }
-                  >
-                    {checkedIds.length > 0
-                      ? t('Renew selected ({{count}})', {
-                          count: checkedIds.length,
-                        })
-                      : t('Renew all')}
-                  </Button>
+                {(service.initial_order_id || selectableIds.length > 1) && (
+                  <div className='flex shrink-0 flex-wrap items-center gap-2'>
+                    {service.initial_order_id && (
+                      <PrivateDelivery
+                        orderId={service.initial_order_id}
+                        mac={service.kind === 'mac_mini'}
+                      />
+                    )}
+                    {selectableIds.length > 1 && (
+                      <Button
+                        size='sm'
+                        variant='default'
+                        disabled={openQuote.isPending}
+                        onClick={() =>
+                          openQuote.mutate({
+                            serviceId: service.id,
+                            initialItemIds:
+                              checkedIds.length > 0
+                                ? checkedIds
+                                : selectableIds,
+                          })
+                        }
+                      >
+                        {checkedIds.length > 0
+                          ? t('Renew selected ({{count}})', {
+                              count: checkedIds.length,
+                            })
+                          : t('Renew all')}
+                      </Button>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -258,33 +291,23 @@ export function GuardianCustomerServices() {
                             )}
                           </div>
                         </div>
-                        {!service.reseller_id && item.item_type !== 'ip' && (
+                        {isSelectable && (
                           <Button
                             size='sm'
-                            variant='ghost'
-                            disabled={!isSelectable}
+                            variant={
+                              selectableIds.length > 1 ? 'outline' : 'default'
+                            }
+                            disabled={openQuote.isPending}
                             onClick={() =>
-                              setContact(
-                                `${service.title} #${service.id} · ${item.label} #${item.id} · ${t('Renewal')}`
-                              )
+                              openQuote.mutate({
+                                serviceId: service.id,
+                                initialItemIds: [item.id],
+                              })
                             }
                           >
-                            {t('Contact to renew')}
+                            {t('Renew')}
                           </Button>
                         )}
-                        <Button
-                          size='sm'
-                          variant='outline'
-                          disabled={!isSelectable || openQuote.isPending}
-                          onClick={() =>
-                            openQuote.mutate({
-                              serviceId: service.id,
-                              initialItemIds: [item.id],
-                            })
-                          }
-                        >
-                          {t('Renew')}
-                        </Button>
                       </div>
                     )
                   })}

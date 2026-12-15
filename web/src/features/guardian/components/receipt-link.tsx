@@ -21,12 +21,18 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 
-export function ReceiptLink(props: { orderId: number; admin?: boolean }) {
+export function ReceiptLink(props: {
+  orderId: number
+  admin?: boolean
+  size?: 'default' | 'sm'
+  className?: string
+}) {
   const { t } = useTranslation()
   return (
     <Button
       variant='outline'
-      className='mt-3'
+      size={props.size ?? 'default'}
+      className={props.className ?? 'mt-3'}
       render={
         <Link
           to='/guardian/receipt'
