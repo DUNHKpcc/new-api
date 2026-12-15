@@ -1,3 +1,6 @@
+import type { TFunction } from 'i18next'
+import { renderToStaticMarkup } from 'react-dom/server'
+
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -16,32 +19,52 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { TFunction } from 'i18next'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { PccAgentLogo } from '@/features/desktop-authorization/pcc-agent-logo'
 
+import { GUARDIAN_QQ_GROUPS } from '../constants'
 import type { GuardianReceipt } from '../types'
+import { collectionLabel } from './offsite'
 import { formatCny } from './price'
 
 // A5 landscape: screen preview scales the document; printing retains physical dimensions.
 const receiptStyle = `
 @page { size: A5 landscape; margin: 0; }
 * { box-sizing: border-box; }
-html { font-size: calc(100vw / 49.6063); background: white; color: #18202a; }
-body { margin: 0; padding: 2rem 2.5rem; font: .875rem/1.5 Arial, "PingFang SC", "Microsoft YaHei", sans-serif; }
-header { display: flex; justify-content: space-between; gap: 1rem; border-bottom: .15rem solid #18202a; padding-bottom: 1rem; }
-h1 { margin: .25rem 0 0; font-size: 1.6rem; }
-.brand { font-size: .9rem; font-weight: bold; letter-spacing: .08em; }
-.number { text-align: right; max-width: 24rem; overflow-wrap: anywhere; }
-dl { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem 2rem; margin: 1rem 0; }
-dt { font-size: .7rem; color: #637080; }
-dd { margin: .15rem 0 0; overflow-wrap: anywhere; }
+html { font-size: calc(100vw / 49.6063); color: #24211d; background: white; }
+body {
+  margin: 0; min-height: 70vw; padding: 1.8rem 2.25rem 1.5rem;
+  display: flex; flex-direction: column;
+  font: .875rem/1.45 Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+header, footer, .brand { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+header { border-bottom: .13rem solid #28241f; padding-bottom: 1rem; }
+.brand { gap: .65rem; font: bold 1.45rem Georgia, serif; white-space: nowrap; }
+.brand img { width: 2.8rem; height: 2.8rem; }
+.number { text-align: right; overflow-wrap: anywhere; }
+h1 { margin: 0 0 .25rem; font-size: 1.45rem; line-height: 1.2; }
+code { color: #635e56; font: .78rem Menlo, monospace; }
+dl { display: grid; grid-template-columns: 1.15fr 1fr; gap: .85rem 2rem; margin: 1.25rem 0; }
+dt, th { font-size: .75rem; color: #696259; }
+dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-td { border-bottom: 1px solid #dce1e7; padding: .6rem 0; vertical-align: top; overflow-wrap: anywhere; }
-td:last-child { text-align: right; width: 9rem; white-space: nowrap; }
-.total td { font-weight: bold; font-size: 1.2rem; border: 0; padding-top: .9rem; }
-footer { margin-top: 1rem; border-top: 1px solid #dce1e7; padding-top: .65rem; font-size: .65rem; color: #637080; }
-p { margin: .5rem 0; }
-@media print { html { font-size: 16px; } body { width: 210mm; } }
+th, td { padding: .65rem .8rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+th { background: #f5f2ec; border-block: 1px solid #ded9d0; }
+td { border-bottom: 1px solid #e7e2da; }
+th:last-child, td:last-child { text-align: right; width: 13rem; }
+.total td { border: 0; padding-top: 1rem; vertical-align: middle; font-weight: bold; }
+.total td:last-child { font-size: 1.55rem; color: #b8431b; }
+tr, footer, p { break-inside: avoid; }
+p { margin: .5rem .8rem; text-align: right; }
+footer { margin-top: auto; padding-top: 1rem; color: #635e56; font-size: .75rem; }
+.footer-content { display: flex; align-items: end; justify-content: space-between; gap: 1.5rem; width: 100%; border-top: 1px solid #ded9d0; padding-top: .85rem; }
+.groups { text-align: right; flex-shrink: 0; line-height: 1.7; }
+.groups strong { display: block; color: #24211d; }
+.groups span + span { border-left: 1px solid #cdc6bc; margin-left: .65rem; padding-left: .65rem; }
+@media print {
+  html { font-size: 16px; print-color-adjust: exact; }
+  body { width: 210mm; min-height: 147mm; }
+}
 `
 
 export function buildReceiptDocument(props: {
@@ -51,6 +74,11 @@ export function buildReceiptDocument(props: {
   billingPeriod: string
 }) {
   const { data, locale, t } = props
+  let refundLabel = t('Refunded')
+  if (data.refund_state === 'marked') {
+    refundLabel = t('Refund marked, transfer not verified')
+  }
+  if (data.refund_state === 'processing') refundLabel = t('Refund processing')
   return `<!doctype html>${renderToStaticMarkup(
     <html lang={locale}>
       <head>
@@ -60,17 +88,17 @@ export function buildReceiptDocument(props: {
       </head>
       <body>
         <header>
-          <div>
-            <div className='brand'>CLAUDE GUARDIAN</div>
+          <div className='brand'>
+            <PccAgentLogo />
+            Claude-Guardian
+          </div>
+          <div className='number'>
             <h1>
               {data.order_kind === 'renewal'
                 ? t('Renewal payment receipt')
                 : t('Payment receipt')}
             </h1>
-          </div>
-          <div className='number'>
-            {data.number}
-            <p>CNY</p>
+            <code>{data.number}</code>
           </div>
         </header>
         <dl>
@@ -81,9 +109,10 @@ export function buildReceiptDocument(props: {
           <div>
             <dt>{t('Payment method')}</dt>
             <dd>
-              {data.payment_method === 'alipay'
-                ? t('Alipay')
-                : data.payment_method}
+              {data.payment_method.startsWith('external_') && (
+                <>{t('Offsite payment confirmed by staff')} · </>
+              )}
+              {collectionLabel(data.payment_method, t)}
             </dd>
           </div>
           <div>
@@ -96,6 +125,12 @@ export function buildReceiptDocument(props: {
           </div>
         </dl>
         <table>
+          <thead>
+            <tr>
+              <th scope='col'>{t('Service')}</th>
+              <th scope='col'>{t('Amount')} · CNY</th>
+            </tr>
+          </thead>
           <tbody>
             {data.line_items && data.line_items.length > 0 ? (
               data.line_items.map((item) => (
@@ -179,10 +214,7 @@ export function buildReceiptDocument(props: {
         </table>
         {data.refund_state && (
           <p>
-            {data.refund_state === 'processing'
-              ? t('Refund processing')
-              : t('Refunded')}{' '}
-            ·{' '}
+            {refundLabel} ·{' '}
             {data.refund_cents === null
               ? t('Refund details not recorded')
               : formatCny(data.refund_cents, locale)}
@@ -191,7 +223,20 @@ export function buildReceiptDocument(props: {
           </p>
         )}
         <footer>
-          {t('This receipt records your payment and is not a tax invoice.')}
+          <div className='footer-content'>
+            <span>
+              {t('This receipt records your payment and is not a tax invoice.')}
+            </span>
+            <div className='groups'>
+              <strong>QQ {t('Connect to us')}</strong>
+              <span>
+                {t('Group 1')} {GUARDIAN_QQ_GROUPS.first}
+              </span>
+              <span>
+                {t('Group 2')} {GUARDIAN_QQ_GROUPS.second}
+              </span>
+            </div>
+          </div>
         </footer>
       </body>
     </html>

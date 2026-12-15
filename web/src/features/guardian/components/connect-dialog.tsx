@@ -26,7 +26,10 @@ import { CopyButton } from '@/components/copy-button'
 import { Dialog } from '@/components/dialog'
 import { Badge } from '@/components/ui/badge'
 
+import { GUARDIAN_QQ_GROUPS } from '../constants'
+
 export function GuardianConnectDialog(props: {
+  renewal?: string
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -35,13 +38,13 @@ export function GuardianConnectDialog(props: {
     {
       id: 'group-2',
       label: t('Group 2'),
-      number: '1048450370',
+      number: GUARDIAN_QQ_GROUPS.second,
       full: false,
     },
     {
       id: 'group-1',
       label: t('Group 1'),
-      number: '1124987353',
+      number: GUARDIAN_QQ_GROUPS.first,
       full: true,
     },
   ]
@@ -65,6 +68,19 @@ export function GuardianConnectDialog(props: {
       )}
     >
       <div className='space-y-4'>
+        {props.renewal && (
+          <div className='rounded-lg border p-3'>
+            <p className='text-sm break-words'>{props.renewal}</p>
+            <CopyButton
+              value={props.renewal}
+              size='sm'
+              variant='outline'
+              aria-label={t('Copy renewal details')}
+            >
+              {t('Copy renewal details')}
+            </CopyButton>
+          </div>
+        )}
         <figure className='g-rule rounded-xl border bg-[var(--g-paper-raised)] p-4 sm:p-5'>
           <div className='flex items-center gap-2.5'>
             <img

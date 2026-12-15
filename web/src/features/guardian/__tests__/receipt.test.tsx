@@ -87,6 +87,15 @@ it('shows original item amounts and submits email to the server-owned recipient'
   expect(await screen.findByText('GRC-ORDER-7')).toBeVisible()
   const frame = screen.getByTitle('Payment receipt') as HTMLIFrameElement
   const document = new DOMParser().parseFromString(frame.srcdoc, 'text/html')
+  expect(document.querySelector('header img')?.getAttribute('src')).toBe(
+    '/pcc-agent-logo.png'
+  )
+  expect(document.querySelector('footer')?.textContent).toContain(
+    'Group 1 1124987353'
+  )
+  expect(document.querySelector('footer')?.textContent).toContain(
+    'Group 2 1048450370'
+  )
   expect(document.body.textContent).toContain('¥200')
   expect(document.body.textContent).toContain('¥100')
   expect(document.body.textContent).toContain('¥300')
