@@ -1,4 +1,4 @@
-name: Release (Linux, macOS, Windows)
+name: Release (Linux)
 permissions:
   contents: write
 
@@ -68,6 +68,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   macos:
+    if: github.repository != 'DUNHKpcc/new-api'
     name: macOS Release
     runs-on: macos-latest
     steps:
@@ -117,6 +118,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   windows:
+    if: github.repository != 'DUNHKpcc/new-api'
     name: Windows Release
     runs-on: windows-latest
     defaults:
