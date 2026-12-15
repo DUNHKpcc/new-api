@@ -207,6 +207,11 @@ export function ExternalRevenueList() {
               <TableCell>
                 <div className='max-w-48 truncate font-mono text-xs'>
                   {record.external_order_no || '-'}
+                  {record.guardian_trade_no && (
+                    <p title={record.guardian_trade_no} className='truncate'>
+                      {record.guardian_trade_no}
+                    </p>
+                  )}
                 </div>
               </TableCell>
               <TableCell className='font-semibold'>
@@ -225,7 +230,9 @@ export function ExternalRevenueList() {
                   <Button
                     size='icon-sm'
                     variant='ghost'
-                    disabled={record.status === 'voided'}
+                    disabled={
+                      record.status === 'voided' || !!record.guardian_trade_no
+                    }
                     onClick={() => {
                       setEditingRecord(record)
                       setDialogOpen(true)
@@ -238,7 +245,9 @@ export function ExternalRevenueList() {
                   <Button
                     size='icon-sm'
                     variant='ghost'
-                    disabled={record.status === 'voided'}
+                    disabled={
+                      record.status === 'voided' || !!record.guardian_trade_no
+                    }
                     onClick={() => setVoidingRecord(record)}
                     aria-label={t('Void')}
                     title={t('Void')}

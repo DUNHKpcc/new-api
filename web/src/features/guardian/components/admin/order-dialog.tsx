@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -24,6 +24,11 @@ import { toast } from 'sonner'
 import { Dialog } from '@/components/dialog'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
 import {
   Field,
   FieldDescription,
@@ -39,33 +44,48 @@ import { handleServerError } from '@/lib/handle-server-error'
 
 import {
   confirmAdminGuardianRenewalOrder,
+  getPrivateDelivery,
+  listAdminGuardianServices,
   updateAdminGuardianOrder,
 } from '../../api'
-import { GUARDIAN_ADMIN_TRANSITIONS } from '../../constants'
+import {
+  GUARDIAN_ADMIN_TRANSITIONS,
+  GUARDIAN_QUERY_KEYS,
+} from '../../constants'
 import { useGuardianLabels } from '../../hooks/use-guardian-labels'
 import {
   MAX_GUARDIAN_ADMIN_NOTE,
   parseMacDelivery,
   serializeMacDelivery,
   type MacDeliveryData,
+  EMPTY_MAC_DELIVERY,
 } from '../../lib/mac-delivery'
+import { collectionLabel, deliveryPayload } from '../../lib/offsite'
 import {
   computeRecommendedRenewalExpiry,
   formatBeijingTimestamp,
   formatCny,
   parseBeijingTimestampInput,
 } from '../../lib/price'
+import {
+  claudePlanName,
+  orderAccountPlan,
+  renewalDescription,
+} from '../../lib/renewal-tier'
 import type { AdminGuardianOrder, GuardianOrderStatus } from '../../types'
 import { DiscoveryLabel } from '../discovery-options'
 import { OrderStatusBadge } from '../order-status-badge'
+import { PrivateDelivery } from '../private-delivery'
 import { ReceiptLink } from '../receipt-link'
 import {
   BackfillCustomerServiceDialog,
   type DraftProvisionItem,
 } from './backfill-customer-service-dialog'
 import { MacDeliveryFields } from './mac-delivery-fields'
+import { OffsiteRefund } from './offsite-refund'
 import { GuardianOrderHistory } from './order-history'
 import { GuardianOrderResellerFinance } from './order-reseller-finance'
+import { PrivateDeliveryFields } from './private-delivery-fields'
 
 const MAX_ADMIN_NOTE = MAX_GUARDIAN_ADMIN_NOTE
 
@@ -81,10 +101,63 @@ export function GuardianOrderDialog(props: {
   const isRenewal = order.order_kind === 'renewal'
   const isMacOrder = !isRenewal && order.route === 'mac_mini'
   const [status, setStatus] = useState<GuardianOrderStatus>(order.status)
+  const external = order.payment_source === 'external'
+  const checkAccount =
+    !isRenewal &&
+    !isMacOrder &&
+    !external &&
+    status === 'delivered' &&
+    order.status !== 'delivered'
+  const catalog = useQuery({
+    queryKey: GUARDIAN_QUERY_KEYS.adminServices,
+    queryFn: listAdminGuardianServices,
+    enabled: checkAccount,
+  })
+  const canAddPrivate =
+    checkAccount &&
+    catalog.data?.some(
+      (product) =>
+        product.id === order.service_id && product.renewable_account_enabled
+    )
+  const canEditPrivate =
+    !isRenewal &&
+    status === 'delivered' &&
+    (order.has_private_delivery || canAddPrivate)
+  const [editingPrivate, setEditingPrivate] = useState(false)
+  const secure =
+    !isRenewal && (external || !!order.has_private_delivery || editingPrivate)
+  const [draft, setDraft] = useState({
+    data: {
+      ...EMPTY_MAC_DELIVERY,
+      accountTier: claudePlanName(order.account_plan ?? ''),
+    },
+    accountExpiry: '',
+  })
+  const editPrivate = useMutation({
+    gcTime: 0,
+    mutationFn: async () => {
+      if (order.has_private_delivery) {
+        const raw = await getPrivateDelivery(order.id, true)
+        setDraft({ data: parseMacDelivery(raw).data, accountExpiry: '' })
+      }
+      setEditingPrivate(true)
+    },
+    onError: (error) =>
+      handleServerError(error, t('Failed to load delivery details')),
+  })
   const [adminNote, setAdminNote] = useState(order.admin_note)
-  const [macDelivery, setMacDelivery] = useState<MacDeliveryData>(
-    () => parseMacDelivery(order.admin_note).data
-  )
+  const [macDelivery, setMacDelivery] = useState<MacDeliveryData>(() => {
+    const original = parseMacDelivery(order.admin_note).data
+    if (
+      !isMacOrder ||
+      order.status === 'delivered' ||
+      original.accountTier ||
+      !orderAccountPlan(order)
+    ) {
+      return original
+    }
+    return { ...original, accountTier: claudePlanName(orderAccountPlan(order)) }
+  })
   const [renewalExpiryInputs, setRenewalExpiryInputs] = useState<
     Record<number, string>
   >({})
@@ -101,32 +174,13 @@ export function GuardianOrderDialog(props: {
           expires_at_input: macDelivery.expiresAt || '',
         },
       ]
-      if ((order.claude_pro_price_cents ?? 0) > 0) {
+      const originalPlan = orderAccountPlan(order)
+      if (originalPlan) {
         list.push({
           key: crypto.randomUUID(),
           item_type: 'mac_account',
-          plan_code: 'claude_pro',
-          label: 'Claude Pro',
-          resource_ref: macDelivery.claudeAccount || '',
-          expires_at_input: '',
-        })
-      }
-      if ((order.claude_max_price_cents ?? 0) > 0) {
-        list.push({
-          key: crypto.randomUUID(),
-          item_type: 'mac_account',
-          plan_code: 'claude_max',
-          label: 'Claude MAX',
-          resource_ref: macDelivery.claudeAccount || '',
-          expires_at_input: '',
-        })
-      }
-      if ((order.claude_ultra_price_cents ?? 0) > 0) {
-        list.push({
-          key: crypto.randomUUID(),
-          item_type: 'mac_account',
-          plan_code: 'claude_ultra',
-          label: 'Claude Ultra',
+          plan_code: originalPlan,
+          label: claudePlanName(originalPlan),
           resource_ref: macDelivery.claudeAccount || '',
           expires_at_input: '',
         })
@@ -165,10 +219,19 @@ export function GuardianOrderDialog(props: {
       (next) => !order.reseller_code || next !== 'refunded'
     ),
   ]
-  const serializedMacNote = isMacOrder ? serializeMacDelivery(macDelivery) : ''
-  const noteTooLong = isMacOrder
-    ? serializedMacNote.length > MAX_ADMIN_NOTE
-    : adminNote.length > MAX_ADMIN_NOTE
+  const inheritedTier = claudePlanName(orderAccountPlan(order))
+  const onlyDefaultTier =
+    macDelivery.accountTier === inheritedTier &&
+    !order.admin_note &&
+    !serializeMacDelivery({ ...macDelivery, accountTier: '' })
+  const serializedMacNote =
+    isMacOrder && !secure && !onlyDefaultTier
+      ? serializeMacDelivery(macDelivery)
+      : ''
+  const noteTooLong =
+    isMacOrder && !secure
+      ? serializedMacNote.length > MAX_ADMIN_NOTE
+      : adminNote.length > MAX_ADMIN_NOTE
   const confirmRenewal = useMutation({
     mutationFn: () => {
       const items = (order.renewal_items ?? []).map((ri) => {
@@ -197,11 +260,33 @@ export function GuardianOrderDialog(props: {
       handleServerError(error, t('Failed to confirm renewal')),
   })
   const save = useMutation({
-    mutationFn: () =>
-      updateAdminGuardianOrder(order.id, {
+    gcTime: 0,
+    mutationFn: async () => {
+      let delivery = {}
+      if (
+        secure &&
+        status === 'delivered' &&
+        (!order.has_private_delivery || editingPrivate)
+      ) {
+        const payload = deliveryPayload(
+          draft,
+          isMacOrder,
+          order.account_plan ?? ''
+        )
+        if (!payload) {
+          throw new Error(t('Check delivery details and expiry dates'))
+        }
+        delivery = order.has_private_delivery
+          ? { private_delivery: payload.private_delivery }
+          : payload
+      }
+      return updateAdminGuardianOrder(order.id, {
         status,
-        admin_note: isMacOrder ? serializedMacNote : adminNote.trim(),
-      }),
+        admin_note:
+          isMacOrder && !secure ? serializedMacNote : adminNote.trim(),
+        ...delivery,
+      })
+    },
     onSuccess: () => {
       toast.success(t('Order updated'))
       props.onSaved()
@@ -221,7 +306,34 @@ export function GuardianOrderDialog(props: {
     },
     { label: t('User'), value: `${order.username} (#${order.user_id})` },
     { label: t('Amount'), value: formatCny(order.amount_cents, locale) },
-    { label: t('Payment method'), value: order.payment_method || '-' },
+    {
+      label: t('Payment method'),
+      value: collectionLabel(order.payment_method, t) || '-',
+    },
+    ...(order.collection
+      ? [
+          {
+            label: t('Platform reference price'),
+            value: formatCny(order.collection.reference_amount_cents, locale),
+          },
+          {
+            label: t('External revenue'),
+            value: `#${order.collection.revenue_id}`,
+          },
+          {
+            label: t('Registered by'),
+            value: `#${order.collection.registered_by}`,
+          },
+          {
+            label: t('Internal note'),
+            value: order.collection.internal_note || '-',
+          },
+          {
+            label: t('Account add-on'),
+            value: claudePlanName(order.account_plan ?? '') || '-',
+          },
+        ]
+      : []),
     { label: t('Route'), value: labels.orderRoute[order.route] ?? order.route },
     { label: t('Operating system'), value: labels.os[order.os] ?? order.os },
     {
@@ -247,7 +359,7 @@ export function GuardianOrderDialog(props: {
         if (!open && !save.isPending) props.onClose()
       }}
       title={order.service_title}
-      description={<OrderStatusBadge status={order.status} />}
+      description={<OrderStatusBadge status={order.status} order={order} />}
       contentClassName='sm:max-w-xl'
       footer={
         <>
@@ -322,7 +434,7 @@ export function GuardianOrderDialog(props: {
                 <div key={item.id} className='space-y-2 rounded border p-2.5'>
                   <div className='flex flex-wrap items-center justify-between gap-2'>
                     <span className='font-medium'>
-                      {item.item_label} ·{' '}
+                      {renewalDescription(item)} ·{' '}
                       {labels.billingPeriod[item.billing_period]}
                     </span>
                     <span className='font-semibold'>
@@ -351,27 +463,40 @@ export function GuardianOrderDialog(props: {
                           ),
                         })}
                       </p>
-                      <Field>
-                        <FieldLabel
-                          htmlFor={`renewal-apply-${item.id}`}
-                          className='text-xs'
-                        >
-                          {t('Override new expiry (optional, Beijing time)')}
-                        </FieldLabel>
-                        <Input
-                          id={`renewal-apply-${item.id}`}
-                          placeholder={t(
-                            'Leave blank to auto-extend by purchased period'
-                          )}
-                          value={renewalExpiryInputs[item.id] ?? ''}
-                          onChange={(e) =>
-                            setRenewalExpiryInputs((prev) => ({
-                              ...prev,
-                              [item.id]: e.target.value,
-                            }))
+                      <Collapsible>
+                        <CollapsibleTrigger
+                          render={
+                            <Button type='button' size='sm' variant='ghost' />
                           }
-                        />
-                      </Field>
+                        >
+                          {t('Adjust expiry')}
+                        </CollapsibleTrigger>
+                        <CollapsibleContent>
+                          <Field>
+                            <FieldLabel
+                              htmlFor={`renewal-apply-${item.id}`}
+                              className='text-xs'
+                            >
+                              {t(
+                                'Override new expiry (optional, Beijing time)'
+                              )}
+                            </FieldLabel>
+                            <Input
+                              id={`renewal-apply-${item.id}`}
+                              placeholder={t(
+                                'Leave blank to auto-extend by purchased period'
+                              )}
+                              value={renewalExpiryInputs[item.id] ?? ''}
+                              onChange={(e) =>
+                                setRenewalExpiryInputs((prev) => ({
+                                  ...prev,
+                                  [item.id]: e.target.value,
+                                }))
+                              }
+                            />
+                          </Field>
+                        </CollapsibleContent>
+                      </Collapsible>
                     </>
                   )}
                 </div>
@@ -433,14 +558,60 @@ export function GuardianOrderDialog(props: {
         {status === 'refunded' && order.status !== 'refunded' && (
           <Alert variant='destructive'>
             <AlertDescription>
-              {t(
-                'Marking as refunded does not send money back. Refund the payment in the payment gateway merchant dashboard first.'
-              )}
+              {external
+                ? t(
+                    'This only marks the order. Record the actual refund after transferring the money.'
+                  )
+                : t(
+                    'Marking as refunded does not send money back. Refund the payment in the payment gateway merchant dashboard first.'
+                  )}
             </AlertDescription>
           </Alert>
         )}
 
-        {isMacOrder ? (
+        {external && order.status === 'refunded' && (
+          <OffsiteRefund
+            order={order}
+            onSaved={() => {
+              props.onSaved()
+              props.onClose()
+            }}
+          />
+        )}
+        {(order.has_private_delivery || canEditPrivate) && (
+          <div className='flex flex-wrap items-center gap-2'>
+            {order.has_private_delivery && (
+              <PrivateDelivery orderId={order.id} admin mac={isMacOrder} />
+            )}
+            {canEditPrivate && (
+              <Button
+                size='sm'
+                variant='outline'
+                disabled={editPrivate.isPending}
+                onClick={() => {
+                  if (editingPrivate) {
+                    setEditingPrivate(false)
+                    setDraft({ data: EMPTY_MAC_DELIVERY, accountExpiry: '' })
+                  } else editPrivate.mutate()
+                }}
+              >
+                {editingPrivate ? t('Cancel') : t('Edit private delivery')}
+              </Button>
+            )}
+          </div>
+        )}
+        {secure &&
+          status === 'delivered' &&
+          (!order.has_private_delivery || editingPrivate) && (
+            <PrivateDeliveryFields
+              editing={order.has_private_delivery}
+              value={draft}
+              onChange={setDraft}
+              mac={isMacOrder}
+              plan={order.account_plan ?? ''}
+            />
+          )}
+        {isMacOrder && !secure ? (
           <MacDeliveryFields
             value={macDelivery}
             onChange={setMacDelivery}

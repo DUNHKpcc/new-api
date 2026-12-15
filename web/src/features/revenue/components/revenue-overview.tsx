@@ -127,6 +127,7 @@ export function RevenueOverview() {
     queryFn: () => getRevenueCosts({ month: monthKey, page: 1, pageSize: 100 }),
   })
   const platform = platformQuery.data?.data
+  const business = platform?.guardian
   const external = externalQuery.data?.data
   const totals = useMemo(
     () => combineRevenueTotals(platform, external),
@@ -589,6 +590,62 @@ export function RevenueOverview() {
           </div>
         </div>
       </section>
+      {business && currency === 'CNY' && (
+        <section className='bg-card rounded-xl border p-5'>
+          <div className='flex flex-wrap items-baseline justify-between gap-2'>
+            <h3 className='text-sm font-medium'>
+              {t('Guardian gross receipts')}
+            </h3>
+            <strong className='tabular-nums'>
+              {formatMinorCurrency(business.gross, currency)}
+            </strong>
+          </div>
+          <div className='mt-3 grid gap-4 sm:grid-cols-3'>
+            {[
+              [
+                [t('Platform payment'), business.platform],
+                [t('Offsite payment'), business.offsite],
+              ],
+              [
+                [t('New purchase'), business.purchases],
+                [t('Renewal'), business.renewals],
+              ],
+              [
+                [t('Overseas Mac mini'), business.mac],
+                [t('Service catalog'), business.catalog],
+              ],
+            ].map((group) => (
+              <dl
+                key={group[0][0]}
+                className='bg-muted/50 space-y-2 rounded-lg p-3 text-sm'
+              >
+                {group.map(([label, value]) => (
+                  <div
+                    key={label}
+                    className='flex flex-wrap justify-between gap-1'
+                  >
+                    <dt className='text-muted-foreground'>{label}</dt>
+                    <dd className='tabular-nums'>
+                      {formatMinorCurrency(value, currency)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            ))}
+          </div>
+          <p className='text-muted-foreground mt-3 text-xs'>
+            {t('Share of paying customers who renewed in this period')} ·{' '}
+            {formatNumber(business.renewing_buyers, locale)} /{' '}
+            {formatNumber(business.buyers, locale)} ·{' '}
+            {formatPercent(
+              calculateSharePercent(
+                String(business.renewing_buyers),
+                String(business.buyers)
+              )
+            )}
+          </p>
+        </section>
+      )}
 
       <RevenueVisualization
         currency={currency}

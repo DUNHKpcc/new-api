@@ -64,6 +64,7 @@ function toFormValues(service?: GuardianService): GuardianServiceForm {
       ip_enabled: false,
       ip_options: [],
       renewable_account_enabled: false,
+      finished_account_plan: '',
       account_renewal_price: '',
       account_renewal_quarter_price: '',
       account_renewal_annual_price: '',
@@ -114,6 +115,7 @@ function toFormValues(service?: GuardianService): GuardianServiceForm {
         : '',
     })),
     renewable_account_enabled: service.renewable_account_enabled ?? false,
+    finished_account_plan: service.finished_account_plan ?? '',
     account_renewal_price: service.account_renewal_price_cents
       ? centsToYuanInput(service.account_renewal_price_cents)
       : '',
@@ -212,6 +214,10 @@ export function GuardianServiceDialog(props: {
                   quarter_price_cents: yuanToCents(option.quarter_price) ?? 0,
                   annual_price_cents: yuanToCents(option.annual_price) ?? 0,
                 })),
+          finished_account_plan:
+            values.route !== 'mac_mini' && values.renewable_account_enabled
+              ? values.finished_account_plan
+              : '',
           renewable_account_enabled:
             values.route !== 'mac_mini' && !!values.renewable_account_enabled,
           account_renewal_price_cents:
@@ -227,15 +233,24 @@ export function GuardianServiceDialog(props: {
               ? (yuanToCents(values.account_renewal_annual_price) ?? 0)
               : 0,
           claude_pro_renewal_cents:
-            values.route === 'mac_mini'
+            values.route === 'mac_mini' ||
+            (values.renewable_account_enabled &&
+              values.finished_account_plan &&
+              values.finished_account_plan !== 'claude_pro')
               ? (yuanToCents(values.claude_pro_renewal_price) ?? 0)
               : 0,
           claude_max_renewal_cents:
-            values.route === 'mac_mini'
+            values.route === 'mac_mini' ||
+            (values.renewable_account_enabled &&
+              values.finished_account_plan &&
+              values.finished_account_plan !== 'claude_max')
               ? (yuanToCents(values.claude_max_renewal_price) ?? 0)
               : 0,
           claude_ultra_renewal_cents:
-            values.route === 'mac_mini'
+            values.route === 'mac_mini' ||
+            (values.renewable_account_enabled &&
+              values.finished_account_plan &&
+              values.finished_account_plan !== 'claude_ultra')
               ? (yuanToCents(values.claude_ultra_renewal_price) ?? 0)
               : 0,
           base_sales: values.base_sales,
@@ -293,6 +308,7 @@ export function GuardianServiceDialog(props: {
   })
   const route = form.watch('route')
   const renewableAccountEnabled = form.watch('renewable_account_enabled')
+  const finishedPlan = form.watch('finished_account_plan')
   const baseSales = form.watch('base_sales')
   const actualSales = props.service ? props.service.actual_sales : 0
   const errors = form.formState.errors
@@ -420,49 +436,6 @@ export function GuardianServiceDialog(props: {
               {fieldError(errors[field]?.message)}
             </Field>
           ))}
-        {route === 'mac_mini' && (
-          <fieldset className='space-y-3 rounded-lg border p-4'>
-            <legend className='px-1 text-sm font-medium'>
-              {t('Claude account renewal prices')}
-            </legend>
-            <FieldDescription>
-              {t(
-                'Optional monthly renewal price override for accounts bound to this Mac. Leave blank to reuse the first-month add-on price.'
-              )}
-            </FieldDescription>
-            <div className='grid gap-4 sm:grid-cols-3'>
-              {(
-                [
-                  {
-                    field: 'claude_pro_renewal_price',
-                    label: 'Claude Pro renewal (CNY/mo)',
-                  },
-                  {
-                    field: 'claude_max_renewal_price',
-                    label: 'Claude MAX renewal (CNY/mo)',
-                  },
-                  {
-                    field: 'claude_ultra_renewal_price',
-                    label: 'Claude Ultra renewal (CNY/mo)',
-                  },
-                ] as const
-              ).map(({ field, label }) => (
-                <Field key={field} data-invalid={!!errors[field]}>
-                  <FieldLabel htmlFor={`guardian-service-${field}`}>
-                    {t(label)}
-                  </FieldLabel>
-                  <Input
-                    id={`guardian-service-${field}`}
-                    inputMode='decimal'
-                    {...form.register(field)}
-                    aria-invalid={!!errors[field]}
-                  />
-                  {fieldError(errors[field]?.message)}
-                </Field>
-              ))}
-            </div>
-          </fieldset>
-        )}
         {route !== 'mac_mini' && (
           <fieldset className='space-y-3 rounded-lg border p-4'>
             <legend className='px-1 text-sm font-medium'>
@@ -490,35 +463,121 @@ export function GuardianServiceDialog(props: {
               </FieldLabel>
             </Field>
             {renewableAccountEnabled && (
-              <div className='grid gap-4 sm:grid-cols-3'>
-                {(
-                  [
-                    ['account_renewal_price', t('Monthly renewal price (CNY)')],
+              <>
+                <Field>
+                  <FieldLabel htmlFor='catalog-tier'>
+                    {t('Original Claude tier (optional)')}
+                  </FieldLabel>
+                  <NativeSelect
+                    id='catalog-tier'
+                    {...form.register('finished_account_plan')}
+                  >
+                    <NativeSelectOption value=''>
+                      {t('Keep existing renewal prices')}
+                    </NativeSelectOption>
+                    <NativeSelectOption value='claude_pro'>
+                      Claude Pro
+                    </NativeSelectOption>
+                    <NativeSelectOption value='claude_max'>
+                      Claude MAX
+                    </NativeSelectOption>
+                    <NativeSelectOption value='claude_ultra'>
+                      Claude Ultra
+                    </NativeSelectOption>
+                  </NativeSelect>
+                  <FieldDescription>
+                    {t(
+                      'For existing accounts without a saved tier, this is the original tier. Tier changes are available on direct monthly renewals.'
+                    )}
+                  </FieldDescription>
+                </Field>
+                <div className='grid gap-4 sm:grid-cols-3'>
+                  {(
                     [
-                      'account_renewal_quarter_price',
-                      t('Quarterly renewal price (CNY)'),
-                    ],
-                    [
-                      'account_renewal_annual_price',
-                      t('Annual renewal price (CNY)'),
-                    ],
-                  ] as const
-                ).map(([name, label]) => (
-                  <Field key={name} data-invalid={!!errors[name]}>
-                    <FieldLabel htmlFor={`guardian-service-${name}`}>
-                      {label}
+                      [
+                        'account_renewal_price',
+                        t('Monthly renewal price (CNY)'),
+                      ],
+                      [
+                        'account_renewal_quarter_price',
+                        t('Quarterly renewal price (CNY)'),
+                      ],
+                      [
+                        'account_renewal_annual_price',
+                        t('Annual renewal price (CNY)'),
+                      ],
+                    ] as const
+                  ).map(([name, label]) => (
+                    <Field key={name} data-invalid={!!errors[name]}>
+                      <FieldLabel htmlFor={`guardian-service-${name}`}>
+                        {label}
+                      </FieldLabel>
+                      <Input
+                        id={`guardian-service-${name}`}
+                        inputMode='decimal'
+                        {...form.register(name)}
+                        aria-invalid={!!errors[name]}
+                      />
+                      {fieldError(errors[name]?.message)}
+                    </Field>
+                  ))}
+                </div>
+              </>
+            )}
+          </fieldset>
+        )}
+        {(route === 'mac_mini' ||
+          (renewableAccountEnabled && finishedPlan)) && (
+          <fieldset className='space-y-3 rounded-lg border p-4'>
+            <legend className='px-1 text-sm font-medium'>
+              {t('Claude account renewal prices')}
+            </legend>
+            <FieldDescription>
+              {route !== 'mac_mini'
+                ? t(
+                    'The original tier uses the prices above. Set monthly prices only for available alternative tiers. Leave unavailable tiers blank.'
+                  )
+                : t(
+                    'Optional monthly renewal price override for accounts bound to this Mac. Leave blank to reuse the first-month add-on price.'
+                  )}
+            </FieldDescription>
+            <div className='grid gap-4 sm:grid-cols-3'>
+              {(
+                [
+                  {
+                    field: 'claude_pro_renewal_price',
+                    label: 'Claude Pro renewal (CNY/mo)',
+                  },
+                  {
+                    field: 'claude_max_renewal_price',
+                    label: 'Claude MAX renewal (CNY/mo)',
+                  },
+                  {
+                    field: 'claude_ultra_renewal_price',
+                    label: 'Claude Ultra renewal (CNY/mo)',
+                  },
+                ] as const
+              )
+                .filter(
+                  ({ field }) =>
+                    route === 'mac_mini' ||
+                    field !== `${finishedPlan}_renewal_price`
+                )
+                .map(({ field, label }) => (
+                  <Field key={field} data-invalid={!!errors[field]}>
+                    <FieldLabel htmlFor={`guardian-service-${field}`}>
+                      {t(label)}
                     </FieldLabel>
                     <Input
-                      id={`guardian-service-${name}`}
+                      id={`guardian-service-${field}`}
                       inputMode='decimal'
-                      {...form.register(name)}
-                      aria-invalid={!!errors[name]}
+                      {...form.register(field)}
+                      aria-invalid={!!errors[field]}
                     />
-                    {fieldError(errors[name]?.message)}
+                    {fieldError(errors[field]?.message)}
                   </Field>
                 ))}
-              </div>
-            )}
+            </div>
           </fieldset>
         )}
         {route !== 'mac_mini' && (

@@ -207,6 +207,11 @@ it('supports bundled renewal for overseas Mac machine and account items', async 
         },
         {
           item: accountItem,
+          tiers: [
+            { plan_code: 'claude_pro', amount_cents: 15000 },
+            { plan_code: 'claude_max', amount_cents: 24000 },
+            { plan_code: 'claude_ultra', amount_cents: 43000 },
+          ],
           renewable: true,
           pass_through: false,
           periods: [
@@ -246,6 +251,14 @@ it('supports bundled renewal for overseas Mac machine and account items', async 
     expect(screen.getByText('Select items to renew')).toBeVisible()
   )
   // Combined total = 500 + 240 = 740.
+  expect(screen.getByRole('button', { name: /740/ })).toBeVisible()
+  const tier = screen.getByLabelText('Renewal tier for Claude MAX')
+  expect(tier).toHaveValue('claude_max')
+  await userEvent.selectOptions(tier, 'claude_pro')
+  expect(screen.getByRole('button', { name: /650/ })).toBeVisible()
+  await userEvent.selectOptions(tier, 'claude_ultra')
+  expect(screen.getByRole('button', { name: /930/ })).toBeVisible()
+  await userEvent.selectOptions(tier, 'claude_max')
   expect(screen.getByRole('button', { name: /740/ })).toBeVisible()
 })
 

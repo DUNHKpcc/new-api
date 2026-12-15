@@ -50,6 +50,7 @@ import {
   formatCny,
   parseBeijingTimestampInput,
 } from '../../lib/price'
+import { claudePlanName } from '../../lib/renewal-tier'
 import type {
   GuardianCustomerService,
   GuardianCustomerServiceItem,
@@ -58,6 +59,7 @@ import type {
 } from '../../types'
 import { OrderStatusBadge } from '../order-status-badge'
 import { ServiceItemExpiryBadge } from '../service-item-expiry-badge'
+import { OffsiteOrderDialog } from './offsite-order-dialog'
 
 const MAC_ITEM_TYPES: readonly GuardianCustomerServiceItemType[] = [
   'mac_machine',
@@ -107,8 +109,16 @@ export function CustomerServiceDetailDialog(props: {
   const [addingItem, setAddingItem] = useState(false)
   const [newItemType, setNewItemType] =
     useState<GuardianCustomerServiceItemType>(defaultNewType)
+  const [renewing, setRenewing] = useState<number>()
+  const existingAccounts =
+    props.service.items?.filter((item) => item.item_type === 'mac_account') ??
+    []
+  const originalPlan =
+    (existingAccounts.length === 1
+      ? existingAccounts[0].plan_code
+      : props.service.initial_account_plan) ?? ''
   const [newItemPlan, setNewItemPlan] = useState(
-    defaultNewType === 'mac_account' ? 'claude_max' : ''
+    defaultNewType === 'mac_account' ? originalPlan : ''
   )
   const [newItemLabel, setNewItemLabel] = useState('')
   const [newItemRef, setNewItemRef] = useState('')
@@ -204,6 +214,19 @@ export function CustomerServiceDetailDialog(props: {
     setEditNote('')
   }
 
+  if (renewing) {
+    return (
+      <OffsiteOrderDialog
+        service={props.service}
+        initialItemId={renewing}
+        onClose={() => {
+          setRenewing(undefined)
+          props.onSaved()
+          void events.refetch()
+        }}
+      />
+    )
+  }
   return (
     <Dialog
       open
@@ -248,7 +271,9 @@ export function CustomerServiceDetailDialog(props: {
                       </span>
                     )}
                     {item.plan_code && (
-                      <span className='mr-2 font-mono'>{item.plan_code}</span>
+                      <span className='mr-2 font-mono'>
+                        {claudePlanName(item.plan_code) || item.plan_code}
+                      </span>
                     )}
                     {item.expires_at > 0
                       ? t('Expires: {{date}} (Beijing time)', {
@@ -257,13 +282,24 @@ export function CustomerServiceDetailDialog(props: {
                       : t('Expiry date pending confirmation')}
                   </p>
                 </div>
-                <Button
-                  size='sm'
-                  variant='outline'
-                  onClick={() => startEditItem(item)}
-                >
-                  {t('Edit')}
-                </Button>
+                <div className='flex flex-wrap gap-2'>
+                  {!props.service.reseller_id &&
+                    props.service.status === 'active' &&
+                    item.status === 'active' &&
+                    !item.pending_order_id &&
+                    item.item_type !== 'ip' && (
+                      <Button size='sm' onClick={() => setRenewing(item.id)}>
+                        {t('Quote and renew')}
+                      </Button>
+                    )}
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    onClick={() => startEditItem(item)}
+                  >
+                    {t('Edit')}
+                  </Button>
+                </div>
               </div>
             </div>
           ))}
@@ -302,7 +338,16 @@ export function CustomerServiceDetailDialog(props: {
                     <NativeSelect
                       id='edit-item-plan'
                       value={editPlan}
-                      onChange={(e) => setEditPlan(e.target.value)}
+                      onChange={(e) => {
+                        if (
+                          !editLabel ||
+                          editLabel.toLowerCase() ===
+                            claudePlanName(editPlan).toLowerCase()
+                        ) {
+                          setEditLabel(claudePlanName(e.target.value))
+                        }
+                        setEditPlan(e.target.value)
+                      }}
                     >
                       <NativeSelectOption value='claude_pro'>
                         Claude Pro
@@ -429,7 +474,7 @@ export function CustomerServiceDetailDialog(props: {
                         .value as GuardianCustomerServiceItemType
                       setNewItemType(next)
                       if (next === 'mac_account') {
-                        setNewItemPlan('claude_max')
+                        setNewItemPlan(originalPlan)
                       } else if (next === 'ip') {
                         setNewItemPlan(ipOptions[0]?.id ?? '')
                       } else {
@@ -454,6 +499,9 @@ export function CustomerServiceDetailDialog(props: {
                       value={newItemPlan}
                       onChange={(e) => setNewItemPlan(e.target.value)}
                     >
+                      <NativeSelectOption disabled value=''>
+                        {t('Please select')}
+                      </NativeSelectOption>
                       <NativeSelectOption value='claude_pro'>
                         Claude Pro
                       </NativeSelectOption>
@@ -502,6 +550,11 @@ export function CustomerServiceDetailDialog(props: {
                   </FieldLabel>
                   <Input
                     id='new-item-label'
+                    placeholder={
+                      newItemType === 'mac_account'
+                        ? claudePlanName(newItemPlan)
+                        : props.service.title
+                    }
                     value={newItemLabel}
                     onChange={(e) => setNewItemLabel(e.target.value)}
                   />
@@ -531,7 +584,10 @@ export function CustomerServiceDetailDialog(props: {
               <div className='flex gap-2'>
                 <Button
                   size='sm'
-                  disabled={addItem.isPending}
+                  disabled={
+                    addItem.isPending ||
+                    (newItemType === 'mac_account' && !newItemPlan)
+                  }
                   onClick={() => addItem.mutate()}
                 >
                   {addItem.isPending ? t('Saving...') : t('Save')}
@@ -550,10 +606,13 @@ export function CustomerServiceDetailDialog(props: {
               size='sm'
               variant='outline'
               onClick={() => {
+                setNewItemLabel('')
+                setNewItemRef('')
+                setNewItemExpires('')
                 setNewItemType(defaultNewType)
                 setNewItemPlan(
                   defaultNewType === 'mac_account'
-                    ? 'claude_max'
+                    ? originalPlan
                     : (ipOptions[0]?.id ?? '')
                 )
                 setAddingItem(true)

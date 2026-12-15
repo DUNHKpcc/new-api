@@ -62,6 +62,7 @@ import type { GuardianCustomerService } from '../../types'
 import { ServiceItemExpiryBadge } from '../service-item-expiry-badge'
 import { BackfillCustomerServiceDialog } from './backfill-customer-service-dialog'
 import { CustomerServiceDetailDialog } from './customer-service-detail-dialog'
+import { OffsiteOrderDialog } from './offsite-order-dialog'
 
 const EMPTY_SERVICES: GuardianCustomerService[] = []
 const ALL_VALUE = 'all'
@@ -79,6 +80,7 @@ export function GuardianCustomerServicesPanel() {
   const [status, setStatus] = useState('')
   const [source, setSource] = useState('')
   const [managingId, setManagingId] = useState<number | null>(null)
+  const [renewing, setRenewing] = useState<GuardianCustomerService>()
   const [backfillOpen, setBackfillOpen] = useState(false)
 
   const servicesQuery = useQuery({
@@ -433,6 +435,18 @@ export function GuardianCustomerServicesPanel() {
                     >
                       {t('Manage')}
                     </Button>
+                    {!cs.reseller_id &&
+                      cs.status === 'active' &&
+                      cs.items?.some((i) => i.item_type !== 'ip') && (
+                        <Button
+                          className='ms-1'
+                          size='sm'
+                          variant='secondary'
+                          onClick={() => setRenewing(cs)}
+                        >
+                          {t('Record renewal')}
+                        </Button>
+                      )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -444,6 +458,12 @@ export function GuardianCustomerServicesPanel() {
         )}
       </div>
 
+      {renewing && (
+        <OffsiteOrderDialog
+          service={renewing}
+          onClose={() => setRenewing(undefined)}
+        />
+      )}
       {managing && (
         <CustomerServiceDetailDialog
           key={managing.id}

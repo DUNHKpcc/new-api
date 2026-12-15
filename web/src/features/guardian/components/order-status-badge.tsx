@@ -16,10 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useTranslation } from 'react-i18next'
+
 import { Badge } from '@/components/ui/badge'
 
 import { useGuardianLabels } from '../hooks/use-guardian-labels'
-import type { GuardianOrderStatus } from '../types'
+import type { GuardianOrderStatus, GuardianOrder } from '../types'
 
 const STATUS_VARIANT: Record<
   GuardianOrderStatus,
@@ -35,8 +37,23 @@ const STATUS_VARIANT: Record<
   refunded: 'destructive',
 }
 
-export function OrderStatusBadge(props: { status: GuardianOrderStatus }) {
+export function OrderStatusBadge(props: {
+  status: GuardianOrderStatus
+  order?: GuardianOrder
+}) {
   const labels = useGuardianLabels()
+  const { t } = useTranslation()
+  if (
+    props.status === 'refunded' &&
+    props.order?.payment_source === 'external' &&
+    !props.order.actual_refund_at
+  ) {
+    return (
+      <Badge variant='warning' className='whitespace-normal'>
+        {t('Refund marked, transfer not verified')}
+      </Badge>
+    )
+  }
   return (
     <Badge variant={STATUS_VARIANT[props.status] ?? 'outline'}>
       {labels.status[props.status] ?? props.status}

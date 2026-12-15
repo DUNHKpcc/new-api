@@ -50,6 +50,7 @@ export interface GuardianService {
   ip_enabled?: boolean
   ip_options?: GuardianIPOption[]
   renewable_account_enabled?: boolean
+  finished_account_plan?: string
   account_renewal_price_cents?: number
   account_renewal_quarter_cents?: number
   account_renewal_annual_cents?: number
@@ -139,6 +140,11 @@ export interface GuardianOrderCheckout {
 }
 
 export interface GuardianOrder {
+  payment_source?: string
+  account_plan?: string
+  has_private_delivery?: boolean
+  actual_refund_at?: number
+  actual_refund_cents?: number
   order_kind?: GuardianOrderKind
   renewal_items?: GuardianOrderRenewalItem[]
   ip_billing_period?: GuardianBillingPeriod
@@ -196,6 +202,14 @@ export interface GuardianQueueSetting {
 }
 
 export interface AdminGuardianOrder extends GuardianOrder {
+  collection?: {
+    revenue_id: number
+    registered_by: number
+    reference_amount_cents: number
+    internal_note: string
+    refund_evidence: string
+    refund_recorded_by: number
+  }
   user_id: number
   payment_anomaly?: boolean
   username: string
@@ -207,6 +221,7 @@ export interface GuardianPage<T> {
 }
 
 export interface GuardianOrderUpdate {
+  private_delivery?: string
   status: GuardianOrderStatus
   admin_note: string
   provision_items?: GuardianProvisionItemInput[]
@@ -355,10 +370,12 @@ export interface GuardianCustomerService {
   items?: GuardianCustomerServiceItem[]
   username?: string
   initial_trade_no?: string
+  initial_account_plan?: string
   reseller_username?: string
 }
 
 export interface GuardianOrderRenewalItem {
+  before_plan_code?: string
   id: number
   order_id: number
   customer_service_id: number
@@ -392,6 +409,7 @@ export interface GuardianRenewalPeriodQuote {
 }
 
 export interface GuardianRenewalItemQuote {
+  tiers?: { plan_code: string; amount_cents: number }[]
   item: GuardianCustomerServiceItem
   renewable: boolean
   unavailable_reason?: string
@@ -421,6 +439,8 @@ export interface GuardianCustomerServiceRenewalQuoteResponse {
 export interface GuardianRenewalOrderRequest {
   customer_service_id: number
   items: {
+    current_plan_code?: string
+    target_plan_code?: string
     customer_service_item_id: number
     billing_period: GuardianBillingPeriod
   }[]

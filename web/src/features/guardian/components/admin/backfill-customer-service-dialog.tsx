@@ -42,6 +42,7 @@ import {
 import { GUARDIAN_QUERY_KEYS } from '../../constants'
 import { useGuardianLabels } from '../../hooks/use-guardian-labels'
 import { parseBeijingTimestampInput } from '../../lib/price'
+import { claudePlanName } from '../../lib/renewal-tier'
 import type {
   GuardianCustomerServiceItemType,
   GuardianProvisionItemInput,
@@ -83,7 +84,6 @@ function defaultPlanForItemType(
   itemType: GuardianCustomerServiceItemType,
   service: GuardianService | undefined
 ): string {
-  if (itemType === 'mac_account') return 'claude_max'
   if (itemType === 'ip') return service?.ip_options?.[0]?.id ?? ''
   return ''
 }
@@ -128,6 +128,10 @@ export function BackfillCustomerServiceDialog(props: {
           },
         ]
   )
+  const [editing, setEditing] = useState(!props.initialOrderId)
+  const originalPlan =
+    props.initialItems?.find((item) => item.item_type === 'mac_account')
+      ?.plan_code ?? ''
   const [errorText, setErrorText] = useState('')
 
   const selectedService = catalog.data?.find((s) => String(s.id) === serviceId)
@@ -217,7 +221,15 @@ export function BackfillCustomerServiceDialog(props: {
           >
             {t('Cancel')}
           </Button>
-          <Button onClick={() => save.mutate()} disabled={save.isPending}>
+          <Button
+            onClick={() => save.mutate()}
+            disabled={
+              save.isPending ||
+              items.some(
+                (row) => row.item_type === 'mac_account' && !row.plan_code
+              )
+            }
+          >
             {save.isPending ? t('Saving...') : t('Save')}
           </Button>
         </>
@@ -274,202 +286,257 @@ export function BackfillCustomerServiceDialog(props: {
           </div>
         )}
 
-        <div className='grid gap-3 sm:grid-cols-2'>
-          <Field>
-            <FieldLabel htmlFor='backfill-title'>
-              {t('Service name')}
-            </FieldLabel>
-            <Input
-              id='backfill-title'
-              maxLength={128}
-              placeholder={selectedService?.title ?? ''}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor='backfill-asset-label'>
-              {t('Asset identifier')}
-            </FieldLabel>
-            <Input
-              id='backfill-asset-label'
-              maxLength={128}
-              placeholder='kr-mac-064'
-              value={assetLabel}
-              onChange={(e) => setAssetLabel(e.target.value)}
-            />
-          </Field>
-        </div>
+        {props.initialOrderId && (
+          <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm'>
+            <span>
+              {title || selectedService?.title} · #{props.initialUserId}{' '}
+              {assetLabel}
+            </span>
+            <Button
+              size='sm'
+              variant='outline'
+              onClick={() => setEditing(!editing)}
+            >
+              {editing ? t('Done') : t('Edit inherited details')}
+            </Button>
+          </div>
+        )}
+        {editing && (
+          <>
+            <div className='grid gap-3 sm:grid-cols-2'>
+              <Field>
+                <FieldLabel htmlFor='backfill-title'>
+                  {t('Service name')}
+                </FieldLabel>
+                <Input
+                  id='backfill-title'
+                  maxLength={128}
+                  placeholder={selectedService?.title ?? ''}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor='backfill-asset-label'>
+                  {t('Asset identifier')}
+                </FieldLabel>
+                <Input
+                  id='backfill-asset-label'
+                  maxLength={128}
+                  placeholder='kr-mac-064'
+                  value={assetLabel}
+                  onChange={(e) => setAssetLabel(e.target.value)}
+                />
+              </Field>
+            </div>
 
-        <Field>
-          <FieldLabel htmlFor='backfill-admin-note'>
-            {t('Internal admin note')}
-          </FieldLabel>
-          <Textarea
-            id='backfill-admin-note'
-            rows={2}
-            maxLength={500}
-            value={adminNote}
-            onChange={(e) => setAdminNote(e.target.value)}
-          />
-        </Field>
-
+            <Field>
+              <FieldLabel htmlFor='backfill-admin-note'>
+                {t('Internal admin note')}
+              </FieldLabel>
+              <Textarea
+                id='backfill-admin-note'
+                rows={2}
+                maxLength={500}
+                value={adminNote}
+                onChange={(e) => setAdminNote(e.target.value)}
+              />
+            </Field>
+          </>
+        )}
         <fieldset className='space-y-3 rounded-lg border p-3.5'>
           <legend className='px-1 text-sm font-medium'>
             {t('Renewable items')}
           </legend>
           {items.map((item, idx) => (
             <div key={item.key} className='space-y-3 rounded-lg border p-3'>
-              <div className='grid gap-3 sm:grid-cols-2'>
-                <Field>
-                  <FieldLabel htmlFor={`backfill-item-type-${idx}`}>
-                    {t('Item type')}
-                  </FieldLabel>
-                  <NativeSelect
-                    id={`backfill-item-type-${idx}`}
-                    value={item.item_type}
-                    onChange={(e) => {
-                      const nextType = e.target
-                        .value as GuardianCustomerServiceItemType
-                      const nextPlan = defaultPlanForItemType(
-                        nextType,
-                        selectedService
-                      )
-                      setItems((prev) =>
-                        prev.map((row, i) =>
-                          i === idx
-                            ? {
-                                ...row,
-                                item_type: nextType,
-                                plan_code: nextPlan,
-                              }
-                            : row
-                        )
-                      )
-                    }}
-                  >
-                    {allowedTypes.map((typeKey) => (
-                      <NativeSelectOption key={typeKey} value={typeKey}>
-                        {labels.itemType[typeKey]}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </Field>
-                {item.item_type === 'mac_account' && (
+              {!editing && (
+                <div className='text-sm font-medium'>
+                  {item.label || labels.itemType[item.item_type]}{' '}
+                  {item.resource_ref}
+                </div>
+              )}
+              {editing && (
+                <div className='grid gap-3 sm:grid-cols-2'>
                   <Field>
-                    <FieldLabel htmlFor={`backfill-item-plan-${idx}`}>
-                      {t('Claude tier')}
+                    <FieldLabel htmlFor={`backfill-item-type-${idx}`}>
+                      {t('Item type')}
                     </FieldLabel>
                     <NativeSelect
-                      id={`backfill-item-plan-${idx}`}
-                      value={item.plan_code}
-                      onChange={(e) =>
+                      id={`backfill-item-type-${idx}`}
+                      value={item.item_type}
+                      onChange={(e) => {
+                        const nextType = e.target
+                          .value as GuardianCustomerServiceItemType
+                        const nextPlan = defaultPlanForItemType(
+                          nextType,
+                          selectedService
+                        )
                         setItems((prev) =>
                           prev.map((row, i) =>
                             i === idx
-                              ? { ...row, plan_code: e.target.value }
+                              ? {
+                                  ...row,
+                                  item_type: nextType,
+                                  plan_code:
+                                    nextType === 'mac_account'
+                                      ? originalPlan
+                                      : nextPlan,
+                                  label: '',
+                                  resource_ref: '',
+                                }
                               : row
                           )
                         )
-                      }
+                      }}
                     >
-                      <NativeSelectOption value='claude_pro'>
-                        Claude Pro
-                      </NativeSelectOption>
-                      <NativeSelectOption value='claude_max'>
-                        Claude MAX
-                      </NativeSelectOption>
-                      <NativeSelectOption value='claude_ultra'>
-                        Claude Ultra
-                      </NativeSelectOption>
+                      {allowedTypes.map((typeKey) => (
+                        <NativeSelectOption key={typeKey} value={typeKey}>
+                          {labels.itemType[typeKey]}
+                        </NativeSelectOption>
+                      ))}
                     </NativeSelect>
                   </Field>
-                )}
-                {item.item_type === 'ip' && (
-                  <Field>
-                    <FieldLabel htmlFor={`backfill-item-ip-${idx}`}>
-                      {t('IP plan')}
-                    </FieldLabel>
-                    {selectedService?.ip_options?.length ? (
+                  {item.item_type === 'mac_account' && (
+                    <Field>
+                      <FieldLabel htmlFor={`backfill-item-plan-${idx}`}>
+                        {t('Claude tier')}
+                      </FieldLabel>
                       <NativeSelect
-                        id={`backfill-item-ip-${idx}`}
+                        id={`backfill-item-plan-${idx}`}
                         value={item.plan_code}
                         onChange={(e) =>
                           setItems((prev) =>
                             prev.map((row, i) =>
                               i === idx
-                                ? { ...row, plan_code: e.target.value }
+                                ? {
+                                    ...row,
+                                    plan_code: e.target.value,
+                                    label:
+                                      row.label.toLowerCase() ===
+                                      claudePlanName(
+                                        row.plan_code
+                                      ).toLowerCase()
+                                        ? claudePlanName(e.target.value)
+                                        : row.label,
+                                  }
                                 : row
                             )
                           )
                         }
                       >
-                        <NativeSelectOption value=''>
+                        <NativeSelectOption value='' disabled>
                           {t('Please select')}
                         </NativeSelectOption>
-                        {selectedService.ip_options.map((opt) => (
-                          <NativeSelectOption key={opt.id} value={opt.id}>
-                            {opt.name}
-                          </NativeSelectOption>
-                        ))}
+                        <NativeSelectOption value='claude_pro'>
+                          Claude Pro
+                        </NativeSelectOption>
+                        <NativeSelectOption value='claude_max'>
+                          Claude MAX
+                        </NativeSelectOption>
+                        <NativeSelectOption value='claude_ultra'>
+                          Claude Ultra
+                        </NativeSelectOption>
                       </NativeSelect>
-                    ) : (
+                    </Field>
+                  )}
+                  {item.item_type === 'ip' && (
+                    <Field>
+                      <FieldLabel htmlFor={`backfill-item-ip-${idx}`}>
+                        {t('IP plan')}
+                      </FieldLabel>
+                      {selectedService?.ip_options?.length ? (
+                        <NativeSelect
+                          id={`backfill-item-ip-${idx}`}
+                          value={item.plan_code}
+                          onChange={(e) =>
+                            setItems((prev) =>
+                              prev.map((row, i) =>
+                                i === idx
+                                  ? { ...row, plan_code: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                        >
+                          <NativeSelectOption value=''>
+                            {t('Please select')}
+                          </NativeSelectOption>
+                          {selectedService.ip_options.map((opt) => (
+                            <NativeSelectOption key={opt.id} value={opt.id}>
+                              {opt.name}
+                            </NativeSelectOption>
+                          ))}
+                        </NativeSelect>
+                      ) : (
+                        <Input
+                          id={`backfill-item-ip-${idx}`}
+                          value={item.plan_code}
+                          placeholder='ip-option-id'
+                          onChange={(e) =>
+                            setItems((prev) =>
+                              prev.map((row, i) =>
+                                i === idx
+                                  ? { ...row, plan_code: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                        />
+                      )}
+                    </Field>
+                  )}
+                </div>
+              )}
+              <div className={editing ? 'grid gap-3 sm:grid-cols-3' : ''}>
+                {editing && (
+                  <>
+                    <Field>
+                      <FieldLabel htmlFor={`backfill-item-label-${idx}`}>
+                        {t('Display label')}
+                      </FieldLabel>
                       <Input
-                        id={`backfill-item-ip-${idx}`}
-                        value={item.plan_code}
-                        placeholder='ip-option-id'
+                        id={`backfill-item-label-${idx}`}
+                        placeholder={
+                          item.item_type === 'mac_account'
+                            ? claudePlanName(item.plan_code)
+                            : title || selectedService?.title
+                        }
+                        maxLength={128}
+                        value={item.label}
                         onChange={(e) =>
                           setItems((prev) =>
                             prev.map((row, i) =>
                               i === idx
-                                ? { ...row, plan_code: e.target.value }
+                                ? { ...row, label: e.target.value }
                                 : row
                             )
                           )
                         }
                       />
-                    )}
-                  </Field>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`backfill-item-ref-${idx}`}>
+                        {t('Resource identifier')}
+                      </FieldLabel>
+                      <Input
+                        id={`backfill-item-ref-${idx}`}
+                        maxLength={128}
+                        placeholder='kr-mac-064 / user@mail'
+                        value={item.resource_ref}
+                        onChange={(e) =>
+                          setItems((prev) =>
+                            prev.map((row, i) =>
+                              i === idx
+                                ? { ...row, resource_ref: e.target.value }
+                                : row
+                            )
+                          )
+                        }
+                      />
+                    </Field>
+                  </>
                 )}
-              </div>
-              <div className='grid gap-3 sm:grid-cols-3'>
-                <Field>
-                  <FieldLabel htmlFor={`backfill-item-label-${idx}`}>
-                    {t('Display label')}
-                  </FieldLabel>
-                  <Input
-                    id={`backfill-item-label-${idx}`}
-                    maxLength={128}
-                    value={item.label}
-                    onChange={(e) =>
-                      setItems((prev) =>
-                        prev.map((row, i) =>
-                          i === idx ? { ...row, label: e.target.value } : row
-                        )
-                      )
-                    }
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor={`backfill-item-ref-${idx}`}>
-                    {t('Resource identifier')}
-                  </FieldLabel>
-                  <Input
-                    id={`backfill-item-ref-${idx}`}
-                    maxLength={128}
-                    placeholder='kr-mac-064 / user@mail'
-                    value={item.resource_ref}
-                    onChange={(e) =>
-                      setItems((prev) =>
-                        prev.map((row, i) =>
-                          i === idx
-                            ? { ...row, resource_ref: e.target.value }
-                            : row
-                        )
-                      )
-                    }
-                  />
-                </Field>
                 <Field>
                   <FieldLabel htmlFor={`backfill-item-exp-${idx}`}>
                     {t('Expires at (Beijing time)')}
@@ -490,7 +557,7 @@ export function BackfillCustomerServiceDialog(props: {
                   />
                 </Field>
               </div>
-              {items.length > 1 && (
+              {editing && items.length > 1 && (
                 <Button
                   type='button'
                   variant='outline'
@@ -509,6 +576,7 @@ export function BackfillCustomerServiceDialog(props: {
             variant='outline'
             size='sm'
             onClick={() => {
+              setEditing(true)
               const nextType =
                 allowedTypes[1] ?? allowedTypes[0] ?? 'mac_account'
               setItems((prev) => [
@@ -516,7 +584,10 @@ export function BackfillCustomerServiceDialog(props: {
                 {
                   key: crypto.randomUUID(),
                   item_type: nextType,
-                  plan_code: defaultPlanForItemType(nextType, selectedService),
+                  plan_code:
+                    nextType === 'mac_account'
+                      ? originalPlan
+                      : defaultPlanForItemType(nextType, selectedService),
                   label: '',
                   resource_ref: '',
                   expires_at_input: '',

@@ -52,10 +52,13 @@ import { formatTimestampToDate } from '@/lib/format'
 import { listAdminGuardianOrders } from '../../api'
 import { GUARDIAN_QUERY_KEYS } from '../../constants'
 import { useGuardianLabels } from '../../hooks/use-guardian-labels'
+import { collectionLabel } from '../../lib/offsite'
 import { formatCny } from '../../lib/price'
 import type { AdminGuardianOrder, GuardianOrderStatus } from '../../types'
 import { DiscoveryLabel } from '../discovery-options'
 import { OrderStatusBadge } from '../order-status-badge'
+import { OffsiteBatchDialog } from './offsite-batch-dialog'
+import { OffsiteOrderDialog } from './offsite-order-dialog'
 import { GuardianOrderDialog } from './order-dialog'
 
 const EMPTY_ORDERS: AdminGuardianOrder[] = []
@@ -68,6 +71,10 @@ export function GuardianOrdersPanel() {
   const queryClient = useQueryClient()
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 })
   const [status, setStatus] = useState<GuardianOrderStatus | ''>('')
+  const [batch, setBatch] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [channel, setChannel] = useState('')
+  const [sales, setSales] = useState('')
   const [orderKind, setOrderKind] = useState('')
   const [discovery, setDiscovery] = useState('')
   const [anomaliesOnly, setAnomaliesOnly] = useState(false)
@@ -80,6 +87,8 @@ export function GuardianOrdersPanel() {
       pagination,
       status,
       orderKind,
+      channel,
+      sales,
       keyword,
       anomaliesOnly,
       discovery,
@@ -90,6 +99,8 @@ export function GuardianOrdersPanel() {
         page_size: pagination.pageSize,
         status,
         order_kind: orderKind,
+        payment_source: channel,
+        sales_channel: sales,
         keyword,
         payment_anomaly: anomaliesOnly,
         discovery_channel: discovery,
@@ -109,12 +120,20 @@ export function GuardianOrdersPanel() {
   const resetPage = () => setPagination((value) => ({ ...value, pageIndex: 0 }))
 
   const hasActiveFilters = Boolean(
-    status || orderKind || discovery || anomaliesOnly || keyword
+    status ||
+    channel ||
+    sales ||
+    orderKind ||
+    discovery ||
+    anomaliesOnly ||
+    keyword
   )
 
   const handleResetFilters = () => {
     setStatus('')
     setOrderKind('')
+    setChannel('')
+    setSales('')
     setDiscovery('')
     setAnomaliesOnly(false)
     setKeywordInput('')
@@ -157,6 +176,40 @@ export function GuardianOrdersPanel() {
         },
       },
       {
+        id: 'payment_source',
+        ariaLabel: t('Payment channel'),
+        value: channel || ALL_VALUE,
+        triggerClassName: 'w-40',
+        options: [
+          { value: ALL_VALUE, label: t('All payment channels') },
+          { value: 'platform', label: t('Platform payment') },
+          { value: 'external', label: t('Offsite payment') },
+          ...['wechat', 'alipay', 'xianyu', 'other'].map((value) => ({
+            value,
+            label: collectionLabel(`external_${value}`, t),
+          })),
+        ],
+        onChange: (value) => {
+          setChannel(value === ALL_VALUE ? '' : value)
+          resetPage()
+        },
+      },
+      {
+        id: 'sales_channel',
+        ariaLabel: t('Order source'),
+        value: sales || ALL_VALUE,
+        triggerClassName: 'w-40',
+        options: [
+          { value: ALL_VALUE, label: t('All sales channels') },
+          { value: 'direct', label: t('Platform direct') },
+          { value: 'reseller', label: t('Reseller') },
+        ],
+        onChange: (value) => {
+          setSales(value === ALL_VALUE ? '' : value)
+          resetPage()
+        },
+      },
+      {
         id: 'discovery',
         ariaLabel: t('How did you hear about us?'),
         value: discovery || ALL_VALUE,
@@ -172,7 +225,16 @@ export function GuardianOrdersPanel() {
         },
       },
     ],
-    [discovery, labels.discoveryOptions, labels.status, orderKind, status, t]
+    [
+      sales,
+      channel,
+      discovery,
+      labels.discoveryOptions,
+      labels.status,
+      orderKind,
+      status,
+      t,
+    ]
   )
 
   const toggleFilters = useMemo<OrderToggleFilterConfig[]>(
@@ -194,8 +256,18 @@ export function GuardianOrdersPanel() {
     <TitledCard
       title={t('Service orders')}
       description={t(
-        'Orders are marked paid by the payment callback. Move them through scheduling and delivery here.'
+        'Manage online and offsite payments, scheduling and delivery.'
       )}
+      action={
+        <div className='flex flex-wrap gap-2'>
+          <Button size='sm' variant='outline' onClick={() => setBatch(true)}>
+            {t('Historical orders')}
+          </Button>
+          <Button size='sm' onClick={() => setOpen(true)}>
+            {t('Record offsite order')}
+          </Button>
+        </div>
+      }
       disableHoverEffect
     >
       <OrderFilterBar
@@ -261,6 +333,7 @@ export function GuardianOrdersPanel() {
               <TableRow>
                 <TableHead>{t('Order number')}</TableHead>
                 <TableHead>{t('Order source')}</TableHead>
+                <TableHead>{t('Payment channel')}</TableHead>
                 <TableHead>{t('Discovery channel')}</TableHead>
                 <TableHead>{t('User')}</TableHead>
                 <TableHead>{t('Service')}</TableHead>
@@ -297,6 +370,19 @@ export function GuardianOrdersPanel() {
                       {order.reseller_code
                         ? t('Reseller')
                         : t('Platform direct')}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      variant={
+                        order.payment_source === 'external'
+                          ? 'secondary'
+                          : 'outline'
+                      }
+                    >
+                      {order.payment_source === 'external'
+                        ? collectionLabel(order.payment_method, t)
+                        : t('Platform payment')}
                     </Badge>
                   </TableCell>
                   <TableCell>
@@ -393,7 +479,7 @@ export function GuardianOrdersPanel() {
                   </TableCell>
                   <TableCell>{formatCny(order.amount_cents, locale)}</TableCell>
                   <TableCell>
-                    <OrderStatusBadge status={order.status} />
+                    <OrderStatusBadge status={order.status} order={order} />
                     {order.payment_anomaly && (
                       <p className='text-destructive mt-1 text-xs'>
                         {t('Payment anomalies')}
@@ -420,6 +506,8 @@ export function GuardianOrdersPanel() {
         {orders.isSuccess && <DataTablePagination table={table} compact />}
       </div>
 
+      {batch && <OffsiteBatchDialog onClose={() => setBatch(false)} />}
+      {open && <OffsiteOrderDialog onClose={() => setOpen(false)} />}
       {managing && (
         <GuardianOrderDialog
           order={managing}

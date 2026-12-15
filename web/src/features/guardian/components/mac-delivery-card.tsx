@@ -43,7 +43,7 @@ import {
   type MacDeliveryData,
 } from '../lib/mac-delivery'
 
-function CompactValueRow(props: {
+export function CompactValueRow(props: {
   label: string
   value: string
   mono?: boolean
@@ -76,7 +76,7 @@ function CompactValueRow(props: {
   )
 }
 
-function CompactSecretRow(props: { label: string; value: string }) {
+export function CompactSecretRow(props: { label: string; value: string }) {
   const { t } = useTranslation()
   const [visible, setVisible] = useState(false)
 

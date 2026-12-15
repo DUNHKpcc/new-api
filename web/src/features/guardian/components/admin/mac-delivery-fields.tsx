@@ -44,6 +44,7 @@ import {
 
 function MacDeliveryTabForm(props: {
   value: MacDeliveryData
+  lockExpiry?: boolean
   onChange: (next: MacDeliveryData) => void
   serializedLength: number
   maxLength: number
@@ -123,6 +124,7 @@ function MacDeliveryTabForm(props: {
               </FieldLabel>
               <Input
                 id='mac-delivery-expires'
+                disabled={props.lockExpiry}
                 placeholder='2027-01-02 23:59'
                 value={value.expiresAt}
                 onChange={(event) => update('expiresAt', event.target.value)}
@@ -389,6 +391,7 @@ function MacDeliveryTabForm(props: {
 
 export function MacDeliveryFields(props: {
   value: MacDeliveryData
+  lockExpiry?: boolean
   onChange: (next: MacDeliveryData) => void
   serializedLength: number
   maxLength: number
@@ -472,6 +475,7 @@ export function MacDeliveryFields(props: {
         }
       >
         <MacDeliveryTabForm
+          lockExpiry={props.lockExpiry}
           value={value}
           onChange={props.onChange}
           serializedLength={props.serializedLength}

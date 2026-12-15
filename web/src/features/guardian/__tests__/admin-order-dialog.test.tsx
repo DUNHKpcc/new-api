@@ -25,6 +25,7 @@ import {
 } from '@tanstack/react-router'
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -36,7 +37,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 
+import { OffsiteBatchDialog } from '../components/admin/offsite-batch-dialog'
+import { OffsiteOrderDialog } from '../components/admin/offsite-order-dialog'
 import { GuardianOrderDialog } from '../components/admin/order-dialog'
+import { PrivateDelivery } from '../components/private-delivery'
+import { EMPTY_MAC_DELIVERY } from '../lib/mac-delivery'
+import { deliveryPayload } from '../lib/offsite'
 import type { AdminGuardianOrder } from '../types'
 
 const order: AdminGuardianOrder = {
@@ -388,4 +394,362 @@ it('excludes the platform IP fee share from reseller earnings while retaining th
   )
   expect(await screen.findByText('¥57.40')).toBeVisible()
   expect(screen.getByText(/¥7.60/)).toBeVisible()
+})
+
+it('reviews a linked offsite renewal without adding revenue or extending an unselected item', async () => {
+  vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    if (url.includes('external-revenue')) {
+      return {
+        data: {
+          success: true,
+          data: {
+            items: [
+              {
+                id: 10,
+                version: 2,
+                currency: 'CNY',
+                source: 'wechat',
+                amount_minor: '19500',
+                occurred_at: 1780100000,
+              },
+              {
+                id: 11,
+                version: 4,
+                currency: 'CNY',
+                guardian_trade_no: 'claimed',
+                amount_minor: '20000',
+              },
+            ],
+            total: 2,
+          },
+        },
+      }
+    }
+    return {
+      data: {
+        success: true,
+        data: [
+          {
+            item: {
+              id: 42,
+              label: 'Machine A',
+              item_type: 'mac_machine',
+              expires_at: 1892188800,
+            },
+            renewable: true,
+            periods: [
+              {
+                billing_period: 'monthly',
+                amount_cents: 22000,
+                recommended_expires_at: 1894867200,
+              },
+            ],
+          },
+          {
+            item: {
+              id: 43,
+              label: 'Pending account',
+              item_type: 'mac_account',
+            },
+            renewable: false,
+            periods: [],
+          },
+        ],
+      },
+    }
+  })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true, data: { trade_no: 'GE123' } } })
+  const close = vi.fn()
+  await renderDialog(
+    <OffsiteOrderDialog
+      service={{
+        id: 99,
+        title: 'Mac',
+        kind: 'mac_mini',
+        asset_label: 'A',
+        user_id: 3,
+        username: 'alice',
+        service_id: 4,
+        status: 'active',
+        initial_order_id: null,
+        source: 'backfill',
+        reseller_id: 0,
+        created_at: 1,
+        updated_at: 1,
+      }}
+      onClose={close}
+    />
+  )
+  const review = screen.getByRole('button', { name: 'Review payment' })
+  expect(review).toBeDisabled()
+  expect(
+    await screen.findByRole('checkbox', { name: 'Pending account' })
+  ).toHaveAttribute('aria-disabled', 'true')
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Machine A' }))
+  await userEvent.selectOptions(screen.getByLabelText('Payment record'), 'link')
+  expect(review).toBeDisabled()
+  const candidate = await screen.findByRole('option', { name: /#10/ })
+  expect(screen.queryByRole('option', { name: /#11/ })).toBeNull()
+  await userEvent.selectOptions(
+    screen.getByLabelText('External revenue'),
+    candidate
+  )
+  await userEvent.click(review)
+  expect(post).not.toHaveBeenCalled()
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('alice')
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Payment verified, register' })
+  )
+  await waitFor(() => expect(close).toHaveBeenCalledOnce())
+  expect(post).toHaveBeenCalledWith(
+    '/api/guardian/admin/orders/offsite',
+    expect.objectContaining({
+      user_id: 3,
+      service_id: 4,
+      customer_service_id: 99,
+      revenue_id: 10,
+      revenue_version: 2,
+      received: true,
+      status: 'paid',
+      items: [{ customer_service_item_id: 42, billing_period: 'monthly' }],
+    })
+  )
+  expect(post.mock.calls[0][1]).not.toHaveProperty('revenue')
+})
+
+it('keeps delivery out of the customer page until requested and removes it on close', async () => {
+  const get = vi
+    .spyOn(api, 'get')
+    .mockResolvedValue({ data: { success: true, data: 'private example' } })
+  await renderDialog(<PrivateDelivery mac={false} orderId={9} />)
+  expect(get).not.toHaveBeenCalled()
+  await userEvent.click(
+    screen.getByRole('button', { name: 'View delivery details' })
+  )
+  expect(await screen.findByText('private example')).toBeVisible()
+  expect(get).toHaveBeenCalledWith('/api/guardian/orders/9/delivery')
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByText('private example')).toBeNull())
+})
+
+it('stages historical purchases with their original expiry before linking existing receipts', async () => {
+  vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    let data: unknown = { items: [], total: 0 }
+    if (url.includes('user/search')) {
+      data = { items: [{ id: 3, username: 'fixture-client' }], total: 1 }
+    }
+    if (url.includes('admin/services')) {
+      data = [
+        {
+          id: 4,
+          title: 'Finished account',
+          route: 'vps',
+          price_cents: 20000,
+          enabled: true,
+          renewable_account_enabled: true,
+        },
+      ]
+    }
+    if (url.includes('external-revenue')) {
+      data = {
+        items: [
+          {
+            id: 10,
+            version: 2,
+            currency: 'CNY',
+            source: 'wechat',
+            amount_minor: '19500',
+            occurred_at: 1780100000,
+          },
+        ],
+        total: 1,
+      }
+    }
+    return { data: { success: true, data } }
+  })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true, data: { count: 1 } } })
+  const close = vi.fn()
+  await renderDialog(<OffsiteBatchDialog onClose={close} />)
+  const click = (name: string) =>
+    userEvent.click(screen.getByRole('button', { name }))
+  await click('Add historical order')
+  await userEvent.type(
+    screen.getByLabelText('Search by username, ID or email'),
+    'fixture'
+  )
+  await userEvent.selectOptions(
+    screen.getByLabelText('Customer'),
+    await screen.findByRole('option', { name: /fixture-client/ })
+  )
+  await userEvent.type(screen.getByLabelText('Contact'), 'sample')
+  await userEvent.selectOptions(screen.getByLabelText('Service'), '4')
+  expect(screen.getByLabelText('Payment record')).toBeDisabled()
+  await userEvent.selectOptions(
+    screen.getByLabelText('External revenue'),
+    await screen.findByRole('option', { name: /#10/ })
+  )
+  await userEvent.type(screen.getByLabelText('Account'), 'example@test.local')
+  await click('Add to batch')
+  expect(post).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByLabelText('Account expiry (Beijing time)'), {
+    target: { value: '2030-01-01T08:00' },
+  })
+  await click('Add to batch')
+  await screen.findByText(/fixture-client #3/)
+  await click('Review batch')
+  expect(post).not.toHaveBeenCalled()
+  await click('Payment verified, register')
+  await waitFor(() => expect(close).toHaveBeenCalledOnce())
+  expect(post).toHaveBeenCalledWith('/api/guardian/admin/orders/offsite', {
+    batch: [
+      expect.objectContaining({
+        status: 'delivered',
+        user_id: 3,
+        service_id: 4,
+        revenue_id: 10,
+        revenue_version: 2,
+        provision_items: [
+          expect.objectContaining({
+            item_type: 'finished_account',
+            expires_at: 1893456000,
+          }),
+        ],
+      }),
+    ],
+  })
+})
+
+it('quotes the original account by default, clearing the old amount when switching tiers', async () => {
+  const account = {
+    id: 42,
+    item_type: 'mac_account',
+    label: 'Studio',
+    plan_code: 'claude_pro',
+    expires_at: 1892188800,
+  }
+  const quote = [
+    {
+      item: account,
+      renewable: true,
+      tiers: [
+        { plan_code: 'claude_pro', amount_cents: 14900 },
+        { plan_code: 'claude_max', amount_cents: 27900 },
+      ],
+      periods: [
+        {
+          billing_period: 'monthly',
+          amount_cents: 14900,
+          recommended_expires_at: 1894867200,
+        },
+      ],
+    },
+  ]
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: { success: true, data: quote },
+  })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true, data: { trade_no: 'test' } } })
+  const close = vi.fn()
+  await renderDialog(
+    <OffsiteOrderDialog
+      service={{
+        id: 99,
+        title: 'Mac',
+        kind: 'mac_mini',
+        asset_label: 'A',
+        user_id: 3,
+        username: 'alice',
+        service_id: 4,
+        status: 'active',
+        initial_order_id: 10,
+        source: 'order',
+        reseller_id: 0,
+        created_at: 1,
+        updated_at: 1,
+      }}
+      onClose={close}
+    />
+  )
+  const tier = await screen.findByLabelText('Renewal tier for Studio')
+  expect(tier).toHaveValue('claude_pro')
+  const apply = screen.getByRole('button', { name: 'Use quoted amount' })
+  const field = document.querySelector('#offsite-amount')
+  await userEvent.click(apply)
+  expect(field).toHaveValue('149')
+  await userEvent.selectOptions(tier, 'claude_max')
+  expect(field).toHaveValue('')
+  expect(post).not.toHaveBeenCalled()
+  await userEvent.click(apply)
+  expect(field).toHaveValue('279')
+  await userEvent.click(screen.getByRole('button', { name: 'Review payment' }))
+  expect(screen.getByRole('alertdialog')).toHaveTextContent(
+    'Claude Pro → Claude MAX'
+  )
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Payment verified, register' })
+  )
+  await waitFor(() => expect(close).toHaveBeenCalledOnce())
+  expect(post).toHaveBeenCalledWith(
+    '/api/guardian/admin/orders/offsite',
+    expect.objectContaining({
+      expected_reference_cents: 27900,
+      items: [
+        {
+          customer_service_item_id: 42,
+          current_plan_code: 'claude_pro',
+          target_plan_code: 'claude_max',
+          billing_period: 'monthly',
+        },
+      ],
+    })
+  )
+})
+
+it('inherits the original Mac account and labels when creating an order profile', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
+  await renderDialog(
+    <GuardianOrderDialog
+      order={{
+        ...order,
+        status: 'delivered',
+        route: 'mac_mini',
+        service_title: 'Mac A',
+        claude_pro_price_cents: 15900,
+      }}
+      onClose={vi.fn()}
+      onSaved={vi.fn()}
+    />
+  )
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Create renewal profile' })
+  )
+  expect(screen.queryByLabelText('Display label')).toBeNull()
+  expect(screen.getByText('Claude Pro')).toBeVisible()
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Edit inherited details' })
+  )
+  expect(screen.getByLabelText('Claude tier')).toHaveValue('claude_pro')
+  expect(screen.getAllByLabelText('Display label')[0]).toHaveValue('Mac A')
+  expect(screen.getAllByLabelText('Display label')[1]).toHaveValue('Claude Pro')
+})
+
+it('requires substantive private details and keeps the original catalog tier on the order', () => {
+  const draft = {
+    data: { ...EMPTY_MAC_DELIVERY, accountTier: 'Claude Pro' },
+    accountExpiry: '2030-01-01T08:00',
+  }
+  expect(deliveryPayload(draft, false, 'claude_pro')).toBeNull()
+  draft.data.claudeAccount = 'account@example.test'
+  expect(deliveryPayload(draft, false, 'claude_pro')?.provision_items).toEqual([
+    expect.objectContaining({
+      item_type: 'finished_account',
+      plan_code: '',
+      expires_at: 1893456000,
+    }),
+  ])
 })

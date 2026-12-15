@@ -137,6 +137,8 @@ export async function listAdminGuardianOrders(params: {
   keyword: string
   discovery_channel?: string
   payment_anomaly?: boolean
+  payment_source?: string
+  sales_channel?: string
   order_kind?: string
 }) {
   return requireServerSuccess(
@@ -339,6 +341,7 @@ export async function listAdminGuardianCustomerServices(params: {
   page_size: number
   keyword?: string
   item_type?: string
+  user_id?: number
   expiry_bucket?: string
   status?: string
   source?: string
@@ -450,6 +453,67 @@ export async function updateAdminGuardianRenewalReminderSetting(
       await api.put<Response<GuardianRenewalReminderSetting>>(
         `${base}/admin/renewal-reminder-setting`,
         setting
+      )
+    ).data
+  ).data
+}
+
+export async function registerOffsiteOrder(
+  payload: import('./lib/offsite').OffsiteOrderInput
+) {
+  return requireServerSuccess(
+    (
+      await api.post<Response<{ id: number; trade_no: string }>>(
+        `${base}/admin/orders/offsite`,
+        payload
+      )
+    ).data
+  ).data
+}
+
+export async function getPrivateDelivery(orderId: number, admin = false) {
+  const scope = admin ? '/admin' : ''
+  return requireServerSuccess(
+    (
+      await api.get<Response<string>>(
+        `${base}${scope}/orders/${orderId}/delivery`
+      )
+    ).data
+  ).data
+}
+
+export async function recordOffsiteRefund(
+  orderId: number,
+  payload: { amount_cents: number; occurred_at: number; evidence: string }
+) {
+  return requireServerSuccess(
+    (
+      await api.post<Response<boolean>>(
+        `${base}/admin/orders/${orderId}/offsite-refund`,
+        payload
+      )
+    ).data
+  ).data
+}
+
+export async function getAdminOffsiteQuote(id: number) {
+  return requireServerSuccess(
+    (
+      await api.get<Response<import('./types').GuardianRenewalItemQuote[]>>(
+        `${base}/admin/customer-services/${id}/offsite-quote`
+      )
+    ).data
+  ).data
+}
+
+export async function importOffsiteOrders(
+  batch: import('./lib/offsite').OffsiteOrderInput[]
+) {
+  return requireServerSuccess(
+    (
+      await api.post<Response<{ count: number }>>(
+        `${base}/admin/orders/offsite`,
+        { batch }
       )
     ).data
   ).data

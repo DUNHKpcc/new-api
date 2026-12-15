@@ -116,3 +116,47 @@ it('lets administrators add, edit, disable and remove IP options', async () => {
   expect((put.mock.calls[2][1] as GuardianService).ip_options).toEqual([])
   client.clear()
 })
+
+it('keeps the catalog account prices for its original tier and only quotes configured alternatives', async () => {
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true, data: product } })
+  const client = new QueryClient({
+    defaultOptions: { mutations: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <GuardianServiceDialog
+        service={{
+          ...product,
+          renewable_account_enabled: true,
+          account_renewal_price_cents: 15000,
+          account_renewal_quarter_cents: 42000,
+        }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  expect(screen.queryByLabelText('Claude MAX renewal (CNY/mo)')).toBeNull()
+  await userEvent.selectOptions(
+    screen.getByLabelText('Original Claude tier (optional)'),
+    'claude_pro'
+  )
+  expect(screen.queryByLabelText('Claude Pro renewal (CNY/mo)')).toBeNull()
+  await userEvent.type(
+    screen.getByLabelText('Claude MAX renewal (CNY/mo)'),
+    '298.50'
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(put).toHaveBeenCalledOnce())
+  expect(put.mock.calls[0][1]).toMatchObject({
+    finished_account_plan: 'claude_pro',
+    claude_pro_renewal_cents: 0,
+    claude_max_renewal_cents: 29850,
+    claude_ultra_renewal_cents: 0,
+    account_renewal_price_cents: 15000,
+    account_renewal_quarter_cents: 42000,
+  })
+  client.clear()
+})

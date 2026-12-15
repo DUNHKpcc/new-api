@@ -42,12 +42,14 @@ import { createGuardianRenewalOrder } from '../api'
 import { GUARDIAN_QUERY_KEYS } from '../constants'
 import { useGuardianLabels } from '../hooks/use-guardian-labels'
 import { formatBeijingTimestamp, formatCny } from '../lib/price'
+import { withRenewalTier, renewalRequestTier } from '../lib/renewal-tier'
 import { guardianContactSchema } from '../lib/schema'
 import type {
   GuardianBillingPeriod,
   GuardianCustomerServiceRenewalQuoteResponse,
 } from '../types'
 import { GuardianContactFields } from './contact-fields'
+import { RenewalTierSelect } from './renewal-tier-select'
 
 const FORM_ID = 'guardian-renewal-checkout'
 
@@ -104,7 +106,11 @@ export function RenewalCheckoutDialog(props: {
   const terms = quote.after_sales_terms
   const termsAccepted = !!terms && acceptedTerms === terms
 
-  const selectedEntries = quote.items.filter(
+  const [plans, setPlans] = useState<Record<number, string>>({})
+  const quotedItems = quote.items.map((entry) =>
+    withRenewalTier(entry, plans[entry.item.id])
+  )
+  const selectedEntries = quotedItems.filter(
     (entry) => entry.renewable && selectedIds.includes(entry.item.id)
   )
   const hasNonIP = selectedEntries.some(
@@ -172,6 +178,7 @@ export function RenewalCheckoutDialog(props: {
         customer_service_id: quote.customer_service.id,
         items: selectedEntries.map((entry) => ({
           customer_service_item_id: entry.item.id,
+          ...renewalRequestTier(entry),
           billing_period:
             periods[entry.item.id] ??
             entry.periods[0]?.billing_period ??
@@ -274,7 +281,7 @@ export function RenewalCheckoutDialog(props: {
             </p>
           </div>
           <div className='space-y-3'>
-            {quote.items.map((entry) => {
+            {quotedItems.map((entry) => {
               const checked = selectedIds.includes(entry.item.id)
               const currentPeriod =
                 periods[entry.item.id] ?? entry.periods[0]?.billing_period
@@ -336,35 +343,48 @@ export function RenewalCheckoutDialog(props: {
                   )}
                   {entry.renewable && checked && entry.periods.length > 0 && (
                     <div className='space-y-2 border-t pt-2.5'>
-                      <Field>
-                        <FieldLabel
-                          htmlFor={`renewal-period-${entry.item.id}`}
-                          className='text-xs'
-                        >
-                          {t('Renewal period')}
-                        </FieldLabel>
-                        <NativeSelect
-                          id={`renewal-period-${entry.item.id}`}
-                          value={currentPeriod}
-                          onChange={(event) =>
-                            setPeriods((prev) => ({
-                              ...prev,
-                              [entry.item.id]: event.target
-                                .value as GuardianBillingPeriod,
-                            }))
-                          }
-                        >
-                          {entry.periods.map((option) => (
-                            <NativeSelectOption
-                              key={option.billing_period}
-                              value={option.billing_period}
-                            >
-                              {labels.billingPeriod[option.billing_period]} ·{' '}
-                              {formatCny(option.amount_cents, locale)}
-                            </NativeSelectOption>
-                          ))}
-                        </NativeSelect>
-                      </Field>
+                      <RenewalTierSelect
+                        entry={entry}
+                        value={entry.target?.plan_code}
+                        onChange={(plan) => {
+                          setPlans({ ...plans, [entry.item.id]: plan })
+                          setPeriods({ ...periods, [entry.item.id]: 'monthly' })
+                          setAcceptedTerms('')
+                        }}
+                      />
+                      {(entry.periods.length > 1 ||
+                        !entry.tiers ||
+                        entry.tiers.length < 2) && (
+                        <Field>
+                          <FieldLabel
+                            htmlFor={`renewal-period-${entry.item.id}`}
+                            className='text-xs'
+                          >
+                            {t('Renewal period')}
+                          </FieldLabel>
+                          <NativeSelect
+                            id={`renewal-period-${entry.item.id}`}
+                            value={currentPeriod}
+                            onChange={(event) =>
+                              setPeriods((prev) => ({
+                                ...prev,
+                                [entry.item.id]: event.target
+                                  .value as GuardianBillingPeriod,
+                              }))
+                            }
+                          >
+                            {entry.periods.map((option) => (
+                              <NativeSelectOption
+                                key={option.billing_period}
+                                value={option.billing_period}
+                              >
+                                {labels.billingPeriod[option.billing_period]} ·{' '}
+                                {formatCny(option.amount_cents, locale)}
+                              </NativeSelectOption>
+                            ))}
+                          </NativeSelect>
+                        </Field>
+                      )}
                       {periodQuote && (
                         <p className='text-muted-foreground text-xs'>
                           {t('Estimated new expiry: {{date}} (Beijing time)', {

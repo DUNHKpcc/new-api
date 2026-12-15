@@ -51,6 +51,7 @@ export interface RevenueCostMutation {
 }
 
 export interface ExternalRevenueRecord {
+  guardian_trade_no?: string
   id: number
   source: RevenueSource
   source_label: string
@@ -124,6 +125,17 @@ export interface PlatformRevenueTimelinePoint extends RevenueTotal {
 }
 
 export interface PlatformRevenueSummary {
+  guardian?: {
+    gross: string
+    platform: string
+    offsite: string
+    purchases: string
+    renewals: string
+    mac: string
+    catalog: string
+    buyers: number
+    renewing_buyers: number
+  }
   totals: PlatformRevenueTotal[] | null
   by_source?: PlatformRevenueSourceTotal[]
   by_payment_method: PlatformRevenueMethodTotal[] | null

@@ -57,6 +57,9 @@ export function GuardianOrderHistory(props: { orderId: number }) {
   }
   const actions: Record<string, string> = {
     created: t('Order created'),
+    external_received: t('Offsite payment recorded'),
+    external_refund_recorded: t('Refund recorded'),
+    private_delivery_updated: t('Private delivery updated'),
     expired: t('Expired'),
     payment_failed: t('Payment failed'),
     paid: t('Paid'),

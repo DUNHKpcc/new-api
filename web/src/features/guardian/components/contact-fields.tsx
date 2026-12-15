@@ -32,7 +32,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useGuardianLabels } from '../hooks/use-guardian-labels'
 import type { GuardianContactUpdate } from '../types'
 
-export function GuardianContactFields() {
+export function GuardianContactFields(props: { hideNote?: boolean }) {
   const { t } = useTranslation()
   const labels = useGuardianLabels()
   const form = useFormContext<GuardianContactUpdate>()
@@ -75,23 +75,29 @@ export function GuardianContactFields() {
           )}
         </Field>
       </div>
-      <Field data-invalid={!!errors.note}>
-        <FieldLabel htmlFor='guardian-note'>{t('Note (optional)')}</FieldLabel>
-        <Textarea
-          id='guardian-note'
-          rows={3}
-          maxLength={1000}
-          aria-invalid={!!errors.note}
-          aria-describedby='guardian-note-help'
-          {...form.register('note')}
-        />
-        <FieldDescription id='guardian-note-help'>
-          {t(
-            'Your current setup, budget, or anything we should know before scheduling.'
+      {!props.hideNote && (
+        <Field data-invalid={!!errors.note}>
+          <FieldLabel htmlFor='guardian-note'>
+            {t('Note (optional)')}
+          </FieldLabel>
+          <Textarea
+            id='guardian-note'
+            rows={3}
+            maxLength={1000}
+            aria-invalid={!!errors.note}
+            aria-describedby='guardian-note-help'
+            {...form.register('note')}
+          />
+          <FieldDescription id='guardian-note-help'>
+            {t(
+              'Your current setup, budget, or anything we should know before scheduling.'
+            )}
+          </FieldDescription>
+          {errors.note && (
+            <FieldError>{t(errors.note.message ?? '')}</FieldError>
           )}
-        </FieldDescription>
-        {errors.note && <FieldError>{t(errors.note.message ?? '')}</FieldError>}
-      </Field>
+        </Field>
+      )}
     </>
   )
 }

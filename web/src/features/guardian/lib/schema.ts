@@ -110,6 +110,7 @@ export const guardianServiceSchema = z
       .max(12)
       .optional(),
     renewable_account_enabled: z.boolean().optional(),
+    finished_account_plan: z.string().optional(),
     account_renewal_price: optionalPeriodPrice,
     account_renewal_quarter_price: optionalPeriodPrice,
     account_renewal_annual_price: optionalPeriodPrice,
