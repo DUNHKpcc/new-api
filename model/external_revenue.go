@@ -24,8 +24,9 @@ var (
 )
 
 // ExternalRevenueRecord is reporting-only income entered by an administrator.
-// It intentionally has no relationship to users, quota, top-ups, or settlements.
+// A Guardian order can claim one record. It never credits quota or a wallet.
 type ExternalRevenueRecord struct {
+	GuardianTradeNo *string `json:"guardian_trade_no,omitempty" gorm:"type:varchar(64);uniqueIndex"`
 	Id              int64   `json:"id"`
 	Source          string  `json:"source" gorm:"type:varchar(32);not null;index;uniqueIndex:idx_external_revenue_source_order,priority:1"`
 	SourceLabel     string  `json:"source_label" gorm:"type:varchar(64);not null"`
@@ -233,6 +234,9 @@ func UpdateExternalRevenue(record *ExternalRevenueRecord, expectedVersion int64)
 			}
 			return err
 		}
+		if current.GuardianTradeNo != nil {
+			return ErrExternalRevenueVersionConflict
+		}
 		if current.Status == ExternalRevenueStatusVoided {
 			return ErrExternalRevenueVoided
 		}
@@ -277,7 +281,7 @@ func UpdateExternalRevenue(record *ExternalRevenueRecord, expectedVersion int64)
 
 func VoidExternalRevenue(id int64, expectedVersion int64, adminId int, now int64) error {
 	result := DB.Model(&ExternalRevenueRecord{}).
-		Where("id = ? AND version = ? AND status = ?", id, expectedVersion, ExternalRevenueStatusActive).
+		Where("id = ? AND version = ? AND status = ? AND guardian_trade_no IS NULL", id, expectedVersion, ExternalRevenueStatusActive).
 		Updates(map[string]interface{}{
 			"status":      ExternalRevenueStatusVoided,
 			"voided_by":   adminId,

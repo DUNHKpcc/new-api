@@ -458,7 +458,22 @@ func TestGuardianLifecycle(t *testing.T) {
 				require.NoError(t, db.Create(&guardianRC54Receipt{Legacy: guardianRC53Receipt{OrderID: rc54Order.Legacy.ID, Number: "rc54-" + suffix, AmountCents: 30000, PaidAt: 123}, ProCents: 10000}).Error)
 			}
 			for range 2 {
-				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReseller{}, &model.GuardianResellerEvent{}, &model.GuardianResellerOperation{}, &model.GuardianResellerSetting{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}, &model.GuardianReceipt{}, &model.GuardianResellerSale{}, &model.GuardianResellerWithdrawal{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
+				require.NoError(t, db.AutoMigrate(&model.ExternalRevenueRecord{}, &model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReseller{}, &model.GuardianResellerEvent{}, &model.GuardianResellerOperation{}, &model.GuardianResellerSetting{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}, &model.GuardianReceipt{}, &model.GuardianResellerSale{}, &model.GuardianResellerWithdrawal{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
+			}
+			if os.Getenv("TEST_GUARDIAN_RC68_UPGRADE") == "1" {
+				var initial model.GuardianServiceOrder
+				require.NoError(t, db.First(&initial, "trade_no = ?", "rc68-example").Error)
+				assert.Equal(t, "legacy", initial.AdminNote)
+				assert.EqualValues(t, 999, initial.AmountCents)
+				assert.Nil(t, initial.ExternalRevenueID)
+				var ext model.ExternalRevenueRecord
+				require.NoError(t, db.First(&ext, "external_order_no = ?", "rc68-example").Error)
+				assert.EqualValues(t, 333, ext.AmountMinor)
+				assert.Nil(t, ext.GuardianTradeNo)
+				require.Error(t, db.Create(&model.GuardianServiceOrder{TradeNo: "rc68-example"}).Error)
+				ext.Id = 0
+				require.Error(t, db.Create(&ext).Error)
+				require.NoError(t, db.Delete(&initial).Error)
 			}
 			if rc54Order.Legacy.ID != 0 {
 				var migrated model.GuardianServiceOrder
@@ -749,6 +764,7 @@ func TestGuardianLifecycle(t *testing.T) {
 			assert.Equal(t, http.StatusForbidden, request("GET", "/api/guardian/admin/orders", pat, "").Code)
 			for _, route := range []struct{ method, path string }{
 				{"GET", "/api/guardian/admin/account-statuses"},
+				{"POST", "/api/guardian/admin/orders/offsite"}, {"POST", "/api/guardian/admin/orders/1/offsite-refund"}, {"GET", "/api/guardian/admin/orders/1/delivery"},
 				{"PUT", "/api/guardian/admin/account-statuses/1"},
 			} {
 				assert.Equal(t, http.StatusUnauthorized, request(route.method, route.path, "", "{}").Code)
@@ -1985,7 +2001,7 @@ func TestGuardianLifecycle(t *testing.T) {
 				assert.Equal(t, "pending", view.EmailStatus)
 				contextResponse := decode(request("GET", "/api/guardian/checkout-context", tokens[0], ""))
 				assert.Equal(t, "github", contextResponse["data"].(map[string]any)["discovery_channel"])
-				filtered, _, err := model.ListAdminGuardianOrders("", "", 1, 50, false, "github", "")
+				filtered, _, err := model.ListAdminGuardianOrders("", "", 1, 50, false, "github", "", "", "")
 				require.NoError(t, err)
 				for _, row := range filtered {
 					assert.Equal(t, "github", row.DiscoveryChannel)
@@ -2390,6 +2406,264 @@ func TestGuardianLifecycle(t *testing.T) {
 				for range 2 {
 					require.NoError(t, db.AutoMigrate(&model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}, &model.GuardianReceipt{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}))
 				}
+			})
+			t.Run("offsite collection delivery and mixed renewals", func(t *testing.T) {
+				t.Setenv("GUARDIAN_DELIVERY_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+
+				product := model.GuardianService{Title: "Mac offsite", Route: "mac_mini", Enabled: true, PriceCents: 20000, ClaudeMaxPriceCents: 5000}
+				require.NoError(t, db.Create(&product).Error)
+				now := time.Now().Unix()
+				buyer, admin := users[0].Id, users[1].Id
+				path := "/api/guardian/admin/orders/offsite"
+
+				body := fmt.Sprintf(`{"received":true,"request_id":"d45ecf89-8dc7-4340-ac6f-27ae13dc8792","status":"delivered","user_id":%d,"service_id":%d,"contact_type":"wechat","contact":"sample","account_plan":"claude_max","billing_period":"monthly","private_delivery":"private-fixture","internal_note":"staff-fixture","revenue":{"source":"wechat","amount_minor":"20100","currency":"CNY","occurred_at":%d,"external_order_no":"ext-unique"}}`, buyer, product.ID, now)
+				submit := func(payload string) map[string]any { return decode(request("POST", path, tokens[1], payload)) }
+				assert.Equal(t, false, submit(strings.Replace(body, `"received":true`, `"received":false`, 1))["success"])
+				result := submit(body)
+				require.Equal(t, true, result["success"], result)
+				assert.Equal(t, false, submit(body)["success"])
+				assert.Equal(t, false, submit(strings.Replace(body, "d45e", "445e", 1))["success"])
+				var order model.GuardianServiceOrder
+				require.NoError(t, db.First(&order, "trade_no = ?", result["data"].(map[string]any)["trade_no"]).Error)
+				require.NotNil(t, order.ExternalRevenueID)
+				assert.Empty(t, order.AdminNote)
+				assert.NotContains(t, order.DeliveryCiphertext, "private-fixture")
+				assert.Zero(t, order.AfterSalesAcceptedAt)
+				assert.EqualValues(t, 25000, order.ReferenceAmountCents)
+				assert.EqualValues(t, 20100, order.AmountCents)
+				assert.NotZero(t, order.CustomerServiceID)
+				delivery := fmt.Sprintf("/api/guardian/orders/%d/delivery", order.ID)
+				assert.Equal(t, false, decode(request("GET", delivery, tokens[2], ""))["success"])
+				assert.Equal(t, http.StatusForbidden, request("GET", delivery, pat, "").Code)
+				assert.Equal(t, "private-fixture", decode(request("GET", delivery, tokens[0], ""))["data"])
+				for _, url := range []string{"/api/guardian/orders/self", "/api/guardian/customer-services", fmt.Sprintf("/api/guardian/orders/%d/receipt", order.ID)} {
+					response := request("GET", url, tokens[0], "")
+					assert.NotContains(t, response.Body.String(), "private-fixture")
+					assert.NotContains(t, response.Body.String(), "staff-fixture")
+					assert.NotContains(t, response.Body.String(), "ext-unique")
+				}
+
+				external, err := model.GetExternalRevenueSummary(now-100, now+100, 480)
+				require.NoError(t, err)
+				require.Len(t, external.Totals, 1)
+				assert.EqualValues(t, 20100, external.Totals[0].AmountMinor)
+				require.Error(t, model.VoidExternalRevenue(*order.ExternalRevenueID, 1, admin, now))
+				require.Error(t, model.UpdateExternalRevenue(&model.ExternalRevenueRecord{Id: *order.ExternalRevenueID}, 1))
+				var items []model.GuardianCustomerServiceItem
+				require.NoError(t, db.Where("customer_service_id = ?", order.CustomerServiceID).Order("id").Find(&items).Error)
+				require.Len(t, items, 2)
+				machine, account := items[0], items[1]
+				assert.Equal(t, "claude_max", account.PlanCode)
+				line := model.GuardianRenewalOrderItemRequest{CustomerServiceItemID: machine.ID, BillingPeriod: "monthly"}
+				online := model.GuardianRenewalOrderRequest{ExpectedAmountCents: &product.PriceCents, CustomerServiceID: order.CustomerServiceID, Items: []model.GuardianRenewalOrderItemRequest{line}, ContactType: "wechat", Contact: "sample", AfterSalesTerms: "test terms", AcceptAfterSalesTerms: true, PaymentMethod: "alipay"}
+				pending, err := model.CreateGuardianRenewalOrder(buyer, online)
+				require.NoError(t, err)
+				record := model.ExternalRevenueRecord{Source: "alipay", AmountMinor: 18000, Currency: "CNY", OccurredAt: now, Status: "active", Version: 1}
+				require.NoError(t, model.CreateExternalRevenue(&record))
+				renewal := model.GuardianOffsiteRequest{RequestID: "55444dd5-986b-4726-af77-61649685efce", Received: true, RevenueID: record.Id, RevenueVersion: 1, UserID: buyer, ServiceID: product.ID, CustomerServiceID: order.CustomerServiceID, Items: online.Items, Status: "paid"}
+				_, err = model.CreateGuardianOffsiteOrder(admin, renewal, nil)
+				require.ErrorContains(t, err, "待处理")
+				_, err = model.CancelGuardianOrder(buyer, pending.ID)
+				require.NoError(t, err)
+				linked, err := model.CreateGuardianOffsiteOrder(admin, renewal, nil)
+				require.NoError(t, err)
+				require.NoError(t, db.First(&machine, machine.ID).Error)
+				assert.Equal(t, items[0].ExpiresAt, machine.ExpiresAt)
+				_, err = model.CreateGuardianRenewalOrder(buyer, online)
+				require.ErrorContains(t, err, "待处理")
+				_, err = model.ConfirmGuardianRenewalOrder(linked.ID, admin, model.GuardianConfirmRenewalRequest{})
+				require.NoError(t, err)
+				require.NoError(t, db.First(&machine, machine.ID).Error)
+				assert.Equal(t, model.AddBeijingMonths(items[0].ExpiresAt, 1), machine.ExpiresAt)
+				require.NoError(t, db.First(&account, account.ID).Error)
+				assert.Equal(t, items[1].ExpiresAt, account.ExpiresAt)
+				renewal.RequestID = "65444dd5-986b-4726-af77-61649685efce"
+				_, err = model.CreateGuardianOffsiteOrder(admin, renewal, nil)
+				require.ErrorContains(t, err, "收款已关联")
+				// A late online callback is still accounted for but must not silently extend twice.
+				require.NoError(t, model.CompleteGuardianOrder(pending.TradeNo, "{}", "200", "alipay"))
+				_, err = model.ConfirmGuardianRenewalOrder(pending.ID, admin, model.GuardianConfirmRenewalRequest{})
+				require.ErrorContains(t, err, "后续订单")
+				_, err = model.UpdateGuardianOrder(pending.ID, admin, "refunded", "")
+				require.NoError(t, err)
+				next, err := model.CreateGuardianRenewalOrder(buyer, online)
+				require.NoError(t, err)
+				require.NoError(t, model.CompleteGuardianOrder(next.TradeNo, "{}", "200", "alipay"))
+				_, err = model.ConfirmGuardianRenewalOrder(next.ID, admin, model.GuardianConfirmRenewalRequest{})
+				require.NoError(t, err)
+				require.NoError(t, db.First(&machine, machine.ID).Error)
+				assert.Equal(t, model.AddBeijingMonths(items[0].ExpiresAt, 2), machine.ExpiresAt)
+				_, err = model.UpdateGuardianOrder(linked.ID, admin, "refunded", "")
+				require.NoError(t, err)
+				receipt, err := model.GetGuardianReceipt(linked.ID, buyer, false)
+				require.NoError(t, err)
+				assert.Equal(t, "marked", receipt.RefundState)
+				evidence := model.GuardianRefundEvidence{AmountCents: 10000, OccurredAt: now, Evidence: "proof"}
+				require.NoError(t, model.RecordGuardianOffsiteRefund(linked.ID, admin, evidence))
+				require.Error(t, model.RecordGuardianOffsiteRefund(linked.ID, admin, evidence))
+				receipt, err = model.GetGuardianReceipt(linked.ID, buyer, false)
+				require.NoError(t, err)
+				assert.Equal(t, "completed", receipt.RefundState)
+				require.NotNil(t, receipt.RefundCents)
+				assert.EqualValues(t, 10000, *receipt.RefundCents)
+				// Tier changes use the configured renewal rate and take effect only upon fulfillment.
+				require.NoError(t, db.Model(&product).Updates(map[string]any{"claude_pro_price_cents": 4000, "claude_pro_renewal_cents": 3500, "claude_ultra_price_cents": 9000, "claude_ultra_out_of_stock": true}).Error)
+				quote, err := model.GetGuardianCustomerServiceRenewalQuote(buyer, order.CustomerServiceID)
+				require.NoError(t, err)
+				require.Len(t, quote.Items, 2)
+				require.Equal(t, []model.GuardianRenewalTierQuote{{PlanCode: "claude_pro", AmountCents: 3500}, {PlanCode: "claude_max", AmountCents: 5000}}, quote.Items[1].Tiers)
+				change := model.GuardianRenewalOrderItemRequest{CustomerServiceItemID: account.ID, BillingPeriod: "monthly", CurrentPlanCode: "claude_max", TargetPlanCode: "claude_pro"}
+				switchRequest := online
+				switchRequest.Items = []model.GuardianRenewalOrderItemRequest{change}
+				_, err = model.CreateGuardianRenewalOrder(buyer, switchRequest)
+				require.ErrorContains(t, err, "报价已变更")
+				switchRequest.Items[0].TargetPlanCode = "claude_ultra"
+				_, err = model.CreateGuardianRenewalOrder(buyer, switchRequest)
+				require.ErrorContains(t, err, "暂不可用")
+				switchRequest.Items[0] = change
+				targetPrice := int64(3500)
+				switchRequest.ExpectedAmountCents = &targetPrice
+				downgrade, err := model.CreateGuardianRenewalOrder(buyer, switchRequest)
+				require.NoError(t, err)
+				require.Equal(t, "claude_max", downgrade.RenewalItems[0].BeforePlanCode)
+				require.Equal(t, "claude_pro", downgrade.RenewalItems[0].PlanCode)
+				require.NoError(t, model.CompleteGuardianOrder(downgrade.TradeNo, "{}", "35", "alipay"))
+				require.NoError(t, db.First(&account, account.ID).Error)
+				require.Equal(t, "claude_max", account.PlanCode)
+				_, err = model.ConfirmGuardianRenewalOrder(downgrade.ID, admin, model.GuardianConfirmRenewalRequest{})
+				require.NoError(t, err)
+				require.NoError(t, db.First(&account, account.ID).Error)
+				require.Equal(t, "claude_pro", account.PlanCode)
+				assert.Equal(t, "Claude Pro", account.Label)
+				require.NoError(t, db.Model(&account).Update("label", "Work account").Error)
+				renewal.RequestID = "b5444dd5-986b-4726-af77-61649685efce"
+				renewal.RevenueID, renewal.RevenueVersion = 0, 0
+				renewal.Items = []model.GuardianRenewalOrderItemRequest{change}
+				upgradeReceipt := model.ExternalRevenueRecord{Source: "wechat", AmountMinor: 4800, Currency: "CNY", OccurredAt: now, Status: "active", Version: 1}
+				_, err = model.CreateGuardianOffsiteOrder(admin, renewal, &upgradeReceipt)
+				require.ErrorContains(t, err, "原档位已变更")
+				renewal.Items[0].CurrentPlanCode = "claude_pro"
+				renewal.Items[0].TargetPlanCode = "claude_max"
+				renewal.ExpectedReferenceCents = &targetPrice
+				_, err = model.CreateGuardianOffsiteOrder(admin, renewal, &upgradeReceipt)
+				require.ErrorContains(t, err, "报价已变更")
+				targetPrice = 5000
+				upgraded, err := model.CreateGuardianOffsiteOrder(admin, renewal, &upgradeReceipt)
+				require.NoError(t, err)
+				assert.Equal(t, "sample", upgraded.Contact)
+				assert.EqualValues(t, 4800, upgraded.AmountCents)
+				assert.EqualValues(t, 5000, upgraded.ReferenceAmountCents)
+				require.NoError(t, db.First(&account, account.ID).Error)
+				require.Equal(t, "claude_pro", account.PlanCode)
+				_, err = model.ConfirmGuardianRenewalOrder(upgraded.ID, admin, model.GuardianConfirmRenewalRequest{})
+				require.NoError(t, err)
+				require.NoError(t, db.First(&account, account.ID).Error)
+				assert.Equal(t, "claude_max", account.PlanCode)
+				assert.Equal(t, "Work account", account.Label)
+				assert.EqualValues(t, model.AddBeijingMonths(model.AddBeijingMonths(items[1].ExpiresAt, 1), 1), account.ExpiresAt)
+				require.NoError(t, db.First(&machine, machine.ID).Error)
+				assert.EqualValues(t, model.AddBeijingMonths(items[0].ExpiresAt, 2), machine.ExpiresAt)
+				finished := model.GuardianService{Title: "Offsite account", Route: "vps", Enabled: true, RenewableAccountEnabled: true, PriceCents: 20000, AccountRenewalPriceCents: 19000}
+				require.NoError(t, db.Create(&finished).Error)
+				first := model.ExternalRevenueRecord{Source: "wechat", AmountMinor: 19050, Currency: "CNY", Status: "active", Version: 1, OccurredAt: now - 100}
+				second := first
+				require.NoError(t, model.CreateExternalRevenue(&first))
+				require.NoError(t, model.CreateExternalRevenue(&second))
+				row := model.GuardianOffsiteRequest{
+					RequestID: "35444dd5-986b-4726-af77-61649685efce", Received: true, UserID: buyer, ServiceID: finished.ID,
+					ContactType: "wechat", Contact: "sample", Status: "delivered", PrivateDelivery: "private-account", RevenueID: first.Id, RevenueVersion: 1,
+					ProvisionItems: []model.GuardianProvisionItemInput{{ItemType: model.GuardianItemTypeFinishedAccount, ExpiresAt: now + 86400}},
+				}
+				t.Setenv("GUARDIAN_DELIVERY_KEY", "")
+				_, err = model.CreateGuardianOffsiteOrder(admin, row, nil)
+				require.ErrorContains(t, err, "GUARDIAN_DELIVERY_KEY")
+				t.Setenv("GUARDIAN_DELIVERY_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+				duplicate := row
+				duplicate.RequestID = "45444dd5-986b-4726-af77-61649685efce"
+				batch := []model.GuardianOffsiteRequest{row, duplicate}
+				require.ErrorContains(t, model.ImportGuardianOffsiteOrders(admin, batch), "第 2 行")
+				require.NoError(t, db.First(&first, first.Id).Error)
+				require.Nil(t, first.GuardianTradeNo)
+				assert.EqualValues(t, 1, first.Version)
+				batch[1].RevenueID = second.Id
+				payload, err := common.Marshal(map[string]any{"batch": batch})
+				require.NoError(t, err)
+				imported := submit(string(payload))
+				require.Equal(t, true, imported["success"], imported)
+				var historical []model.GuardianServiceOrder
+				require.NoError(t, db.Where("service_id = ?", finished.ID).Find(&historical).Error)
+				require.Len(t, historical, 2)
+				for _, saved := range historical {
+					require.NotZero(t, saved.CustomerServiceID)
+					assert.Equal(t, first.OccurredAt, saved.PaidAt)
+					var asset model.GuardianCustomerServiceItem
+					require.NoError(t, db.First(&asset, "customer_service_id = ?", saved.CustomerServiceID).Error)
+					assert.Equal(t, model.GuardianItemTypeFinishedAccount, asset.ItemType)
+					assert.Equal(t, now+86400, asset.ExpiresAt)
+					details, err := model.GetGuardianDelivery(saved.ID, buyer, false)
+					require.NoError(t, err)
+					assert.Equal(t, "private-account", details)
+				}
+				row.RequestID = "75444dd5-986b-4726-af77-61649685efce"
+				row.Status, row.PrivateDelivery, row.ProvisionItems, row.RevenueID, row.RevenueVersion = "paid", "", nil, 0, 0
+				newRecord := model.ExternalRevenueRecord{Source: "wechat", AmountMinor: 19050, Currency: "CNY", Status: "active", Version: 1, OccurredAt: now}
+				_, err = model.CreateGuardianOffsiteOrder(admin, row, &newRecord)
+				require.ErrorIs(t, err, model.ErrSimilarGuardianPayment)
+				row.AllowSimilar = true
+				queued, err := model.CreateGuardianOffsiteOrder(admin, row, &newRecord)
+				require.NoError(t, err)
+				assert.Positive(t, queued.QueueSeq)
+				assert.Zero(t, queued.CustomerServiceID)
+				_, err = model.UpdateGuardianOrder(queued.ID, admin, "in_progress", "")
+				require.NoError(t, err)
+				_, err = model.UpdateGuardianOrder(queued.ID, admin, "delivered", "")
+				require.ErrorContains(t, err, "交付信息")
+				delivered, err := model.UpdateGuardianOrderWithProvision(queued.ID, admin, "delivered", "", nil, "delivery")
+				require.NoError(t, err)
+				assert.Positive(t, delivered.CustomerServiceID)
+				_, err = model.UpdateGuardianOrderWithProvision(delivered.ID, admin, "delivered", "", nil, "updated-private-value")
+				require.NoError(t, err)
+				var audit []model.GuardianOrderEvent
+				require.NoError(t, db.Where("order_id IN ? AND action IN ?", []int{delivered.ID, linked.ID}, []string{"external_refund_recorded", "private_delivery_updated"}).Find(&audit).Error)
+				require.Len(t, audit, 2)
+				snapshot, err := common.Marshal(audit)
+				require.NoError(t, err)
+				assert.NotContains(t, string(snapshot), "updated-private-value")
+				assert.NotContains(t, string(snapshot), "proof")
+				// Old catalog accounts inherit the explicitly configured base tier. Extra tiers
+				// only have monthly prices and may not borrow the base quarter/year rate.
+				profile, err := model.GetGuardianCustomerServiceRenewalQuote(buyer, delivered.CustomerServiceID)
+				require.NoError(t, err)
+				require.Len(t, profile.Items, 1)
+				assert.Empty(t, profile.Items[0].Tiers)
+				finished.FinishedAccountPlan = "claude_pro"
+				finished.ClaudeMaxRenewalCents = 30000
+				finished.AccountRenewalQuarterCents = 49900
+				require.NoError(t, finished.Validate())
+				require.NoError(t, db.Save(&finished).Error)
+				profile, err = model.GetGuardianCustomerServiceRenewalQuote(buyer, delivered.CustomerServiceID)
+				require.NoError(t, err)
+				require.Len(t, profile.Items[0].Periods, 2)
+				require.Equal(t, []model.GuardianRenewalTierQuote{{PlanCode: "claude_pro", AmountCents: 19000}, {PlanCode: "claude_max", AmountCents: 30000}}, profile.Items[0].Tiers)
+				switchRequest.CustomerServiceID = delivered.CustomerServiceID
+				targetPrice = 30000
+				switchRequest.Items = []model.GuardianRenewalOrderItemRequest{{CustomerServiceItemID: profile.Items[0].Item.ID, BillingPeriod: "quarterly", CurrentPlanCode: "claude_pro", TargetPlanCode: "claude_max"}}
+				_, err = model.CreateGuardianRenewalOrder(buyer, switchRequest)
+				require.ErrorContains(t, err, "月续")
+				switchRequest.Items[0].BillingPeriod = "monthly"
+				toMax, err := model.CreateGuardianRenewalOrder(buyer, switchRequest)
+				require.NoError(t, err)
+				require.EqualValues(t, 30000, toMax.AmountCents)
+				require.NoError(t, model.CompleteGuardianOrder(toMax.TradeNo, "{}", "300", "alipay"))
+				_, err = model.ConfirmGuardianRenewalOrder(toMax.ID, admin, model.GuardianConfirmRenewalRequest{})
+				require.NoError(t, err)
+				profile, err = model.GetGuardianCustomerServiceRenewalQuote(buyer, delivered.CustomerServiceID)
+				require.NoError(t, err)
+				assert.Equal(t, "claude_max", profile.Items[0].Item.PlanCode)
+				require.Len(t, profile.Items[0].Periods, 1)
+				assert.EqualValues(t, 30000, profile.Items[0].Periods[0].AmountCents)
+				assert.Equal(t, "Offsite account", profile.Items[0].Item.Label)
+
 			})
 
 		})

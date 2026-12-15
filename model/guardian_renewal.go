@@ -49,6 +49,7 @@ type GuardianOrderRenewalItem struct {
 	CustomerServiceID     int    `json:"customer_service_id" gorm:"index"`
 	CustomerServiceItemID int    `json:"customer_service_item_id" gorm:"index"`
 	ItemType              string `json:"item_type" gorm:"type:varchar(24)"`
+	BeforePlanCode        string `json:"before_plan_code,omitempty" gorm:"type:varchar(64)"`
 	PlanCode              string `json:"plan_code" gorm:"type:varchar(64)"`
 	ItemLabel             string `json:"item_label" gorm:"type:varchar(128)"`
 	ResourceRef           string `json:"resource_ref" gorm:"type:varchar(128)"`
@@ -92,7 +93,13 @@ type GuardianRenewalPeriodQuote struct {
 	RecommendedExpiresAt int64  `json:"recommended_expires_at"`
 }
 
+type GuardianRenewalTierQuote struct {
+	PlanCode    string `json:"plan_code"`
+	AmountCents int64  `json:"amount_cents"`
+}
+
 type GuardianRenewalItemQuote struct {
+	Tiers             []GuardianRenewalTierQuote      `json:"tiers,omitempty"`
 	Item              GuardianCustomerServiceItemView `json:"item"`
 	Renewable         bool                            `json:"renewable"`
 	UnavailableReason string                          `json:"unavailable_reason,omitempty"`
@@ -114,6 +121,8 @@ type GuardianCustomerServiceRenewalQuote struct {
 }
 
 type GuardianRenewalOrderItemRequest struct {
+	TargetPlanCode        string `json:"target_plan_code"`
+	CurrentPlanCode       string `json:"current_plan_code"`
 	CustomerServiceItemID int    `json:"customer_service_item_id"`
 	BillingPeriod         string `json:"billing_period"`
 }
@@ -242,6 +251,21 @@ func parseMacDeliveryMeta(adminNote string) (machineID, expiresAt, claudeAccount
 		return "", "", ""
 	}
 	return strings.TrimSpace(payload.ID), strings.TrimSpace(payload.Ex), strings.TrimSpace(payload.CA)
+}
+
+func (order GuardianServiceOrder) initialAccountPlan() string {
+	if order.AccountPlan != "" {
+		return order.AccountPlan
+	}
+	switch {
+	case order.ClaudeProPriceCents > 0:
+		return "claude_pro"
+	case order.ClaudeMaxPriceCents > 0:
+		return "claude_max"
+	case order.ClaudeUltraPriceCents > 0:
+		return "claude_ultra"
+	}
+	return ""
 }
 
 func guardianDefaultItemLabel(itemType, planCode, serviceTitle, ipOptionName string) string {
@@ -391,14 +415,7 @@ func ensureLegacyCustomerServiceItemsTx(tx *gorm.DB, cs *GuardianCustomerService
 			UpdatedAt:         now,
 		})
 		if hasInitial {
-			planCode := ""
-			if initialOrder.ClaudeProPriceCents > 0 {
-				planCode = "claude_pro"
-			} else if initialOrder.ClaudeMaxPriceCents > 0 {
-				planCode = "claude_max"
-			} else if initialOrder.ClaudeUltraPriceCents > 0 {
-				planCode = "claude_ultra"
-			}
+			planCode := initialOrder.initialAccountPlan()
 			if planCode != "" {
 				created = append(created, GuardianCustomerServiceItem{
 					CustomerServiceID: cs.ID,
@@ -420,6 +437,7 @@ func ensureLegacyCustomerServiceItemsTx(tx *gorm.DB, cs *GuardianCustomerService
 				CustomerServiceID: cs.ID,
 				UserID:            cs.UserID,
 				ItemType:          GuardianItemTypeFinishedAccount,
+				PlanCode:          initialOrder.AccountPlan,
 				Label:             guardianDefaultItemLabel(GuardianItemTypeFinishedAccount, "", cs.Title, ""),
 				Status:            "active",
 				ExpiresAt:         0,
@@ -529,7 +547,7 @@ func hydrateGuardianCustomerServices(services []GuardianCustomerService, include
 		itemsByCS[it.CustomerServiceID] = append(itemsByCS[it.CustomerServiceID], view)
 	}
 	usernames := map[int]string{}
-	tradeNos := map[int]string{}
+	initialOrders := map[int]GuardianServiceOrder{}
 	if includeAdmin {
 		if len(userIDs) > 0 {
 			users := []User{}
@@ -542,11 +560,11 @@ func hydrateGuardianCustomerServices(services []GuardianCustomerService, include
 		}
 		if len(orderIDs) > 0 {
 			orders := []GuardianServiceOrder{}
-			if err := DB.Select("id", "trade_no").Where("id IN ?", orderIDs).Find(&orders).Error; err != nil {
+			if err := DB.Select("id", "trade_no", "account_plan", "claude_pro_price_cents", "claude_max_price_cents", "claude_ultra_price_cents").Where("id IN ?", orderIDs).Find(&orders).Error; err != nil {
 				return err
 			}
 			for _, o := range orders {
-				tradeNos[o.ID] = o.TradeNo
+				initialOrders[o.ID] = o
 			}
 		}
 	}
@@ -559,7 +577,8 @@ func hydrateGuardianCustomerServices(services []GuardianCustomerService, include
 				cs.ResellerUsername = usernames[cs.ResellerID]
 			}
 			if cs.InitialOrderID != nil {
-				cs.InitialTradeNo = tradeNos[*cs.InitialOrderID]
+				cs.InitialTradeNo = initialOrders[*cs.InitialOrderID].TradeNo
+				cs.InitialAccountPlan = initialOrders[*cs.InitialOrderID].initialAccountPlan()
 			}
 		}
 	}
@@ -572,7 +591,7 @@ func provisionGuardianCustomerServiceOnDeliveryTx(tx *gorm.DB, order *GuardianSe
 		return err
 	}
 	isMac := order.Route == "mac_mini"
-	hasAccount := !isMac && svc.RenewableAccountEnabled
+	hasAccount := !isMac && (svc.RenewableAccountEnabled || order.PaymentSource == "external")
 	hasIP := !isMac && order.IPOptionID != ""
 	if !isMac && !hasAccount && !hasIP {
 		return nil
@@ -665,14 +684,7 @@ func provisionGuardianCustomerServiceOnDeliveryTx(tx *gorm.DB, order *GuardianSe
 			CreatedAt:         now,
 			UpdatedAt:         now,
 		})
-		planCode := ""
-		if order.ClaudeProPriceCents > 0 {
-			planCode = "claude_pro"
-		} else if order.ClaudeMaxPriceCents > 0 {
-			planCode = "claude_max"
-		} else if order.ClaudeUltraPriceCents > 0 {
-			planCode = "claude_ultra"
-		}
+		planCode := order.initialAccountPlan()
 		if planCode != "" {
 			accExpires := RecommendedRenewalExpiresAt(0, now, 1)
 			accLabel := guardianDefaultItemLabel(GuardianItemTypeMacAccount, planCode, order.ServiceTitle, "")
@@ -721,6 +733,7 @@ func provisionGuardianCustomerServiceOnDeliveryTx(tx *gorm.DB, order *GuardianSe
 			CustomerServiceID: cs.ID,
 			UserID:            order.UserID,
 			ItemType:          GuardianItemTypeFinishedAccount,
+			PlanCode:          order.AccountPlan,
 			Label:             accLabel,
 			ResourceRef:       accRef,
 			Status:            "active",
@@ -857,6 +870,16 @@ func resolveGuardianItemRenewalPricing(svc GuardianService, item GuardianCustome
 		return retail, supply, false, nil
 
 	case GuardianItemTypeFinishedAccount:
+		if !resellerActive && svc.FinishedAccountPlan != "" && item.PlanCode != "" && item.PlanCode != svc.FinishedAccountPlan && slices.Contains([]string{"claude_pro", "claude_max", "claude_ultra"}, item.PlanCode) {
+			if !svc.RenewableAccountEnabled || period != "monthly" {
+				return 0, 0, false, errors.New("该成品号档位暂未开放此周期续费")
+			}
+			price := map[string]int64{"claude_pro": svc.ClaudeProRenewalCents, "claude_max": svc.ClaudeMaxRenewalCents, "claude_ultra": svc.ClaudeUltraRenewalCents}[item.PlanCode]
+			if price <= 0 {
+				return 0, 0, false, errors.New("该成品号档位暂未配置月续价格")
+			}
+			return price, 0, false, nil
+		}
 		directPrice, _, pErr := svc.AccountRenewalPriceForPeriod(period)
 		if pErr != nil {
 			return 0, 0, false, pErr
@@ -939,6 +962,37 @@ func resolveGuardianCustomerServiceResellerContext(tx *gorm.DB, cs GuardianCusto
 	return true, reseller.Code, false, &eff, setting.FeeBPS, nil
 }
 
+// Build the proposed item in memory. The active subscription is only changed
+// after payment and an administrator's confirmation of fulfillment.
+func (item GuardianCustomerServiceItem) renewalTarget(svc GuardianService, resellerID int, request GuardianRenewalOrderItemRequest) (GuardianCustomerServiceItem, error) {
+	if request.CurrentPlanCode != "" && request.CurrentPlanCode != item.PlanCode {
+		return item, errors.New("原档位已变更，请刷新报价")
+	}
+	target := request.TargetPlanCode
+	if target == "" {
+		return item, nil
+	}
+	mac := item.ItemType == GuardianItemTypeMacAccount && svc.Route == "mac_mini"
+	finished := item.ItemType == GuardianItemTypeFinishedAccount && svc.RenewableAccountEnabled && svc.FinishedAccountPlan != "" && svc.Route != "mac_mini"
+	if (!mac && !finished) || resellerID != 0 || request.BillingPeriod != "monthly" || request.CurrentPlanCode == "" {
+		return item, errors.New("仅平台直销的 Claude 账号月续支持调整档位，请重新获取报价")
+	}
+	if !slices.Contains([]string{"claude_pro", "claude_max", "claude_ultra"}, target) || !slices.Contains([]string{"claude_pro", "claude_max", "claude_ultra"}, item.PlanCode) {
+		return item, errors.New("请核对原档位和目标档位")
+	}
+	if target == item.PlanCode {
+		return item, nil
+	}
+	if (target == "claude_pro" && svc.ClaudeProOutOfStock) || (target == "claude_max" && svc.ClaudeMaxOutOfStock) || (target == "claude_ultra" && svc.ClaudeUltraOutOfStock) {
+		return item, errors.New("该 Claude 档位暂不可用")
+	}
+	if item.Label == "" || strings.EqualFold(item.Label, guardianDefaultItemLabel(GuardianItemTypeMacAccount, item.PlanCode, "", "")) {
+		item.Label = guardianDefaultItemLabel(GuardianItemTypeMacAccount, target, "", "")
+	}
+	item.PlanCode = target
+	return item, nil
+}
+
 func GetGuardianCustomerServiceRenewalQuote(userID, csID int) (*GuardianCustomerServiceRenewalQuote, error) {
 	if err := expireGuardianOrders(DB, userID); err != nil {
 		return nil, err
@@ -972,6 +1026,9 @@ func GetGuardianCustomerServiceRenewalQuote(userID, csID int) (*GuardianCustomer
 	now := time.Now().Unix()
 	itemQuotes := make([]GuardianRenewalItemQuote, 0, len(cs.Items))
 	for _, it := range cs.Items {
+		if it.ItemType == GuardianItemTypeFinishedAccount && cs.ResellerID == 0 && it.PlanCode == "" {
+			it.PlanCode = svc.FinishedAccountPlan
+		}
 		q := GuardianRenewalItemQuote{
 			Item:        it,
 			PassThrough: it.ItemType == GuardianItemTypeIP,
@@ -1004,6 +1061,18 @@ func GetGuardianCustomerServiceRenewalQuote(userID, csID int) (*GuardianCustomer
 					AmountCents:          price,
 					RecommendedExpiresAt: RecommendedRenewalExpiresAt(it.ExpiresAt, now, months),
 				})
+			}
+			if (it.ItemType == GuardianItemTypeMacAccount || (it.ItemType == GuardianItemTypeFinishedAccount && svc.FinishedAccountPlan != "")) && cs.ResellerID == 0 {
+				for _, plan := range []string{"claude_pro", "claude_max", "claude_ultra"} {
+					target, err := it.renewalTarget(svc, cs.ResellerID, GuardianRenewalOrderItemRequest{BillingPeriod: "monthly", CurrentPlanCode: it.PlanCode, TargetPlanCode: plan})
+					if err != nil {
+						continue
+					}
+					price, _, _, err := resolveGuardianItemRenewalPricing(svc, target, false, nil, 0, "monthly")
+					if err == nil {
+						q.Tiers = append(q.Tiers, GuardianRenewalTierQuote{PlanCode: target.PlanCode, AmountCents: price})
+					}
+				}
 			}
 			if len(q.Periods) > 0 {
 				q.Renewable = true
@@ -1124,16 +1193,8 @@ func CreateGuardianRenewalOrder(userID int, req GuardianRenewalOrderRequest) (*G
 		if len(csItems) != len(itemIDs) {
 			return errors.New("部分续费子项不存在或不属于该服务")
 		}
-		// Prevent duplicate overlapping renewal orders on the same item.
-		var activeRenewalCount int64
-		if err := tx.Table("guardian_order_renewal_items AS ri").
-			Joins("JOIN guardian_service_orders AS o ON o.id = ri.order_id").
-			Where("ri.customer_service_item_id IN ? AND o.status IN ?", itemIDs, []string{"pending_payment", "paid", "scheduled", "in_progress"}).
-			Count(&activeRenewalCount).Error; err != nil {
+		if err := checkGuardianRenewalOverlap(tx, cs.ID, csItems); err != nil {
 			return err
-		}
-		if activeRenewalCount > 0 {
-			return errors.New("所选服务项存在待处理续费订单，请先完成支付或等待管理员确认")
 		}
 
 		byID := map[int]GuardianCustomerServiceItem{}
@@ -1183,7 +1244,14 @@ func CreateGuardianRenewalOrder(userID int, req GuardianRenewalOrderRequest) (*G
 		var proPrice, maxPrice, ultraPrice, proSupply, maxSupply, ultraSupply int64
 		var singleBillingPeriod, singleIPID, singleIPName, singleIPPeriod string
 		for _, reqItem := range req.Items {
-			csItem := byID[reqItem.CustomerServiceItemID]
+			original := byID[reqItem.CustomerServiceItemID]
+			if original.ItemType == GuardianItemTypeFinishedAccount && cs.ResellerID == 0 && original.PlanCode == "" {
+				original.PlanCode = svc.FinishedAccountPlan
+			}
+			csItem, err := original.renewalTarget(svc, cs.ResellerID, reqItem)
+			if err != nil {
+				return err
+			}
 			price, supply, _, pErr := resolveGuardianItemRenewalPricing(svc, csItem, applyResellerSettlement, offer, feeBPS, reqItem.BillingPeriod)
 			if pErr != nil {
 				return pErr
@@ -1225,6 +1293,7 @@ func CreateGuardianRenewalOrder(userID int, req GuardianRenewalOrderRequest) (*G
 				CustomerServiceID:     cs.ID,
 				CustomerServiceItemID: csItem.ID,
 				ItemType:              csItem.ItemType,
+				BeforePlanCode:        original.PlanCode,
 				PlanCode:              csItem.PlanCode,
 				ItemLabel:             csItem.Label,
 				ResourceRef:           csItem.ResourceRef,
@@ -1335,7 +1404,44 @@ func CreateGuardianRenewalOrder(userID int, req GuardianRenewalOrderRequest) (*G
 	return order, err
 }
 
+// The caller holds the parent service lock. Read the latest committed orders
+// even on MySQL's repeatable-read isolation level. Legacy orders without item
+// rows apply only to the machine.
+func checkGuardianRenewalOverlap(tx *gorm.DB, serviceID int, items []GuardianCustomerServiceItem) error {
+	var pending []int
+	if err := lockForUpdate(tx).Model(&GuardianServiceOrder{}).
+		Where("customer_service_id = ? AND order_kind = ? AND status IN ?", serviceID, "renewal", []string{"pending_payment", "paid", "scheduled", "in_progress"}).
+		Order("id").Pluck("id", &pending).Error; err != nil || len(pending) == 0 {
+		return err
+	}
+	var rows []GuardianOrderRenewalItem
+	if err := lockForUpdate(tx).Select("order_id", "customer_service_item_id").Where("order_id IN ?", pending).Find(&rows).Error; err != nil {
+		return err
+	}
+	legacy := make(map[int]bool, len(pending))
+	for _, id := range pending {
+		legacy[id] = true
+	}
+	busy := map[int]bool{}
+	for _, row := range rows {
+		delete(legacy, row.OrderID)
+		busy[row.CustomerServiceItemID] = true
+	}
+	for _, item := range items {
+		if busy[item.ID] || (len(legacy) > 0 && item.ItemType == GuardianItemTypeMacMachine) {
+			return errors.New("所选服务项存在待处理续费订单，请先完成支付或等待管理员确认")
+		}
+	}
+	return nil
+}
+
 func applyGuardianRenewalConfirmationTx(tx *gorm.DB, order *GuardianServiceOrder, actorID int, overrides []GuardianConfirmRenewalItemInput, now int64) error {
+	if order.PaymentSource == "external" {
+		var service GuardianCustomerService
+		if err := lockForUpdate(tx).First(&service, "id = ? AND user_id = ? AND service_id = ?", order.CustomerServiceID, order.UserID, order.ServiceID).Error; err != nil || service.ResellerID != 0 || service.EffectiveStatus() != "active" {
+			return errors.New("服务状态或归属已变更，请核对后处理")
+		}
+	}
 	renewalRows := []GuardianOrderRenewalItem{}
 	if err := lockForUpdate(tx).Where("order_id = ?", order.ID).Order("id ASC").Find(&renewalRows).Error; err != nil {
 		return err
@@ -1352,6 +1458,9 @@ func applyGuardianRenewalConfirmationTx(tx *gorm.DB, order *GuardianServiceOrder
 				return nil
 			}
 			return err
+		}
+		if item.LastRenewedOrderID > order.ID {
+			return errors.New("服务已被后续订单续费，请核对后处理，未重复延期")
 		}
 		months, err := guardianPeriodMonths(order.BillingPeriod)
 		if err != nil {
@@ -1411,18 +1520,38 @@ func applyGuardianRenewalConfirmationTx(tx *gorm.DB, order *GuardianServiceOrder
 		if item == nil {
 			return errors.New("关联的客户服务子项不存在")
 		}
+		if item.LastRenewedOrderID > order.ID || (order.PaymentSource == "external" && (item.Status != "active" || item.ExpiresAt != ri.BeforeExpiresAt)) {
+			return errors.New("服务已变更或已被后续订单续费，请核对后处理，未重复延期")
+		}
 		beforeExp := item.ExpiresAt
 		beforeStatus := item.Status
 		afterExp := RecommendedRenewalExpiresAt(beforeExp, now, ri.PeriodMonths)
 		if custom, ok := overrideByID[ri.ID]; ok {
 			afterExp = custom
 		}
-		if err := tx.Model(item).Updates(map[string]any{
-			"expires_at":            afterExp,
-			"status":                "active",
-			"last_renewed_order_id": order.ID,
-			"updated_at":            now,
-		}).Error; err != nil {
+		updates := map[string]any{"expires_at": afterExp, "status": "active", "last_renewed_order_id": order.ID, "updated_at": now}
+		note := fmt.Sprintf("续费确认（%s）", ri.ItemLabel)
+		if (ri.ItemType == GuardianItemTypeMacAccount || ri.ItemType == GuardianItemTypeFinishedAccount) && ri.BeforePlanCode != "" {
+			if ri.ItemType == GuardianItemTypeFinishedAccount && item.PlanCode == "" {
+				var svc GuardianService
+				if err := tx.Select("finished_account_plan").First(&svc, order.ServiceID).Error; err != nil {
+					return err
+				}
+				item.PlanCode = svc.FinishedAccountPlan
+				updates["plan_code"] = item.PlanCode
+			}
+			if item.PlanCode != ri.BeforePlanCode || item.Status != "active" || item.CustomerServiceID != ri.CustomerServiceID || item.UserID != order.UserID {
+				return errors.New("账号档位或服务状态已变更，请重新核对，未执行续费")
+			}
+			if ri.PlanCode != ri.BeforePlanCode {
+				updates["plan_code"] = ri.PlanCode
+				if strings.EqualFold(item.Label, guardianDefaultItemLabel(GuardianItemTypeMacAccount, item.PlanCode, "", "")) || item.Label == "" {
+					updates["label"] = guardianDefaultItemLabel(GuardianItemTypeMacAccount, ri.PlanCode, "", "")
+				}
+				note = fmt.Sprintf("续费确认（%s → %s）", guardianDefaultItemLabel(GuardianItemTypeMacAccount, ri.BeforePlanCode, "", ""), guardianDefaultItemLabel(GuardianItemTypeMacAccount, ri.PlanCode, "", ""))
+			}
+		}
+		if err := tx.Model(item).Updates(updates).Error; err != nil {
 			return err
 		}
 		if err := tx.Model(ri).Updates(map[string]any{
@@ -1442,7 +1571,7 @@ func applyGuardianRenewalConfirmationTx(tx *gorm.DB, order *GuardianServiceOrder
 			AfterExpiresAt:        afterExp,
 			BeforeStatus:          beforeStatus,
 			AfterStatus:           "active",
-			Note:                  fmt.Sprintf("续费确认（%s）", ri.ItemLabel),
+			Note:                  note,
 			CreatedAt:             now,
 		}).Error; err != nil {
 			return err

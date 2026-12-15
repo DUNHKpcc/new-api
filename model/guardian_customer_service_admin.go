@@ -11,6 +11,7 @@ import (
 )
 
 type AdminGuardianCustomerServiceFilter struct {
+	UserID        int
 	Keyword       string
 	ItemType      string
 	ExpiryBucket  string
@@ -86,6 +87,9 @@ func AdminListGuardianCustomerServices(filter AdminGuardianCustomerServiceFilter
 	now := time.Now().Unix()
 
 	query := DB.Model(&GuardianCustomerService{})
+	if filter.UserID > 0 {
+		query = query.Where("user_id = ?", filter.UserID)
+	}
 	if filter.Status != "" {
 		if filter.Status == "active" {
 			query = query.Where("status = ? OR status = ? OR status IS NULL", "active", "")
@@ -260,6 +264,12 @@ func AdminCreateGuardianCustomerService(actorID int, req AdminCreateCustomerServ
 			}
 		}
 		for _, it := range req.Items {
+			if it.ItemType == GuardianItemTypeFinishedAccount && it.PlanCode == "" {
+				it.PlanCode = svc.FinishedAccountPlan
+				if initialOrder != nil && initialOrder.AccountPlan != "" {
+					it.PlanCode = initialOrder.AccountPlan
+				}
+			}
 			label := strings.TrimSpace(it.Label)
 			if label == "" {
 				label = guardianDefaultItemLabel(it.ItemType, it.PlanCode, title, "")
@@ -375,6 +385,9 @@ func AdminAddGuardianCustomerServiceItem(csID, actorID int, req GuardianProvisio
 		if err := validateGuardianItemMatchesService(svc.Route, req.ItemType); err != nil {
 			return err
 		}
+		if req.ItemType == GuardianItemTypeFinishedAccount && req.PlanCode == "" {
+			req.PlanCode = svc.FinishedAccountPlan
+		}
 		if req.Label == "" {
 			req.Label = guardianDefaultItemLabel(req.ItemType, req.PlanCode, cs.Title, "")
 		}
@@ -430,6 +443,14 @@ func AdminUpdateGuardianCustomerServiceItem(itemID, actorID int, req AdminUpdate
 		}
 		if err := validateGuardianItemTypeAndPlan(item.ItemType, req.PlanCode); err != nil {
 			return err
+		}
+		if item.ItemType == GuardianItemTypeMacAccount && req.PlanCode != item.PlanCode {
+			if err := checkGuardianRenewalOverlap(tx, item.CustomerServiceID, []GuardianCustomerServiceItem{item}); err != nil {
+				return err
+			}
+			if strings.EqualFold(item.Label, guardianDefaultItemLabel(item.ItemType, item.PlanCode, "", "")) && req.Label == item.Label {
+				req.Label = guardianDefaultItemLabel(item.ItemType, req.PlanCode, "", "")
+			}
 		}
 		beforeExp, beforeStatus := item.ExpiresAt, item.Status
 		if (beforeExp != req.ExpiresAt || beforeStatus != req.Status) && req.Note == "" {

@@ -37,7 +37,21 @@ type PlatformRevenueTimelinePoint struct {
 	Count         int64  `json:"count"`
 }
 
+// Business breakdown only. Never add these overlapping dimensions to totals.
+type GuardianRevenueBreakdown struct {
+	Gross          int64 `json:"gross,string"`
+	Platform       int64 `json:"platform,string"`
+	Offsite        int64 `json:"offsite,string"`
+	Purchases      int64 `json:"purchases,string"`
+	Renewals       int64 `json:"renewals,string"`
+	Mac            int64 `json:"mac,string"`
+	Catalog        int64 `json:"catalog,string"`
+	Buyers         int   `json:"buyers"`
+	RenewingBuyers int   `json:"renewing_buyers"`
+}
+
 type PlatformRevenueSummary struct {
+	Guardian           GuardianRevenueBreakdown       `json:"guardian"`
 	Totals             []PlatformRevenueTotal         `json:"totals"`
 	BySource           []PlatformRevenueSourceTotal   `json:"by_source"`
 	ByPaymentMethod    []PlatformRevenueMethodTotal   `json:"by_payment_method"`
@@ -77,7 +91,7 @@ func GetPlatformRevenueSummary(startTime int64, endTime int64, timezoneOffset in
 	}
 
 	var guardianOrders []GuardianServiceOrder
-	err = DB.Select("amount_cents", "payment_method", "paid_at").
+	err = DB.Select("amount_cents", "payment_method", "paid_at", "payment_source", "order_kind", "route", "user_id").
 		Where("paid_at > 0 AND paid_at >= ? AND paid_at < ?", startTime, endTime).
 		Find(&guardianOrders).Error
 	if err != nil {
@@ -99,7 +113,35 @@ func GetPlatformRevenueSummary(startTime int64, endTime int64, timezoneOffset in
 		}
 		entries = append(entries, revenueEntry{amount, currency, topUp.PaymentMethod, topUp.CompleteTime, verified, "recharge_subscription"})
 	}
+	var guardian GuardianRevenueBreakdown
+	buyers, renewing := map[int]bool{}, map[int]bool{}
 	for _, order := range guardianOrders {
+		amount := order.AmountCents
+		if amount < 0 || guardian.Gross > math.MaxInt64-amount {
+			return nil, errors.New("invalid Guardian revenue total")
+		}
+		guardian.Gross += amount
+		if order.UserID > 0 {
+			buyers[order.UserID] = true
+		}
+		if order.Route == "mac_mini" {
+			guardian.Mac += amount
+		} else {
+			guardian.Catalog += amount
+		}
+		if order.OrderKind == "renewal" {
+			guardian.Renewals += amount
+			if order.UserID > 0 {
+				renewing[order.UserID] = true
+			}
+		} else {
+			guardian.Purchases += amount
+		}
+		if order.PaymentSource == "external" {
+			guardian.Offsite += amount
+			continue
+		}
+		guardian.Platform += amount
 		entries = append(entries, revenueEntry{order.AmountCents, "CNY", order.PaymentMethod, order.PaidAt, true, "guardian"})
 	}
 
@@ -153,7 +195,8 @@ func GetPlatformRevenueSummary(startTime int64, endTime int64, timezoneOffset in
 		timelineMap[timelineKey].Count++
 	}
 
-	summary := &PlatformRevenueSummary{
+	guardian.Buyers, guardian.RenewingBuyers = len(buyers), len(renewing)
+	summary := &PlatformRevenueSummary{Guardian: guardian,
 		Totals:             make([]PlatformRevenueTotal, 0, len(totalMap)),
 		BySource:           make([]PlatformRevenueSourceTotal, 0, len(sourceMap)),
 		ByPaymentMethod:    make([]PlatformRevenueMethodTotal, 0, len(methodMap)),

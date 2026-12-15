@@ -91,7 +91,8 @@ func AdminConfirmGuardianRenewalOrder(c *gin.Context) {
 
 func AdminListGuardianCustomerServices(c *gin.Context) {
 	page, size := guardianPagination(c)
-	result, err := model.AdminListGuardianCustomerServices(model.AdminGuardianCustomerServiceFilter{
+	userID, _ := strconv.Atoi(c.Query("user_id"))
+	result, err := model.AdminListGuardianCustomerServices(model.AdminGuardianCustomerServiceFilter{UserID: userID,
 		Keyword:       c.Query("keyword"),
 		ItemType:      c.Query("item_type"),
 		ExpiryBucket:  c.Query("expiry_bucket"),

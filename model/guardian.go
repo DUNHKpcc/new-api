@@ -37,6 +37,7 @@ func (f *GuardianFeatures) Scan(value any) error {
 }
 
 type GuardianService struct {
+	FinishedAccountPlan        string            `json:"finished_account_plan,omitempty" gorm:"type:varchar(24)"`
 	IPMode                     string            `json:"ip_mode" gorm:"type:varchar(16)"`
 	IPEnabled                  bool              `json:"ip_enabled"`
 	IPOptions                  GuardianIPOptions `json:"ip_options" gorm:"type:text"`
@@ -184,7 +185,11 @@ func (s *GuardianService) Validate() error {
 	if s.RenewableAccountEnabled && s.AccountRenewalPriceCents <= 0 {
 		return errors.New("开启成品号续费时须设置月续价格")
 	}
+	if s.RenewableAccountEnabled && s.FinishedAccountPlan != "" && !slices.Contains([]string{"claude_pro", "claude_max", "claude_ultra"}, s.FinishedAccountPlan) {
+		return errors.New("成品号原档位无效")
+	}
 	if !s.RenewableAccountEnabled {
+		s.FinishedAccountPlan = ""
 		s.AccountRenewalPriceCents, s.AccountRenewalQuarterCents, s.AccountRenewalAnnualCents = 0, 0, 0
 	}
 	if s.ClaudeProPriceCents < 0 || s.ClaudeProPriceCents > 10000000 {
@@ -223,7 +228,19 @@ func (s *GuardianService) Validate() error {
 		s.Chip, s.Region, s.HardwareConfig = "", "", ""
 		s.QuarterPriceCents, s.AnnualPriceCents = 0, 0
 		s.ClaudeProPriceCents, s.ClaudeMaxPriceCents, s.ClaudeUltraPriceCents = 0, 0, 0
-		s.ClaudeProRenewalCents, s.ClaudeMaxRenewalCents, s.ClaudeUltraRenewalCents = 0, 0, 0
+		if s.FinishedAccountPlan == "" {
+			s.ClaudeProRenewalCents, s.ClaudeMaxRenewalCents, s.ClaudeUltraRenewalCents = 0, 0, 0
+		} else {
+			// The default tier always uses the normal account price table, including term discounts.
+			switch s.FinishedAccountPlan {
+			case "claude_pro":
+				s.ClaudeProRenewalCents = 0
+			case "claude_max":
+				s.ClaudeMaxRenewalCents = 0
+			case "claude_ultra":
+				s.ClaudeUltraRenewalCents = 0
+			}
+		}
 		s.ClaudeProOutOfStock, s.ClaudeMaxOutOfStock, s.ClaudeUltraOutOfStock = false, false, false
 	}
 	if s.Title == "" || s.PriceCents < 1 || s.PriceCents > 10000000 || !slices.Contains([]string{"any", "local", "vm", "vps", "mac_mini"}, s.Route) {
@@ -373,6 +390,18 @@ func (r *GuardianOrderRequest) Validate() error {
 }
 
 type GuardianServiceOrder struct {
+	PaymentSource             string                     `json:"payment_source,omitempty" gorm:"type:varchar(16)"`
+	ExternalRevenueID         *int64                     `json:"-" gorm:"uniqueIndex"`
+	RegisteredBy              int                        `json:"-"`
+	InternalNote              string                     `json:"-" gorm:"type:varchar(500)"`
+	ReferenceAmountCents      int64                      `json:"-"`
+	AccountPlan               string                     `json:"account_plan,omitempty" gorm:"type:varchar(24)"`
+	DeliveryCiphertext        string                     `json:"-" gorm:"type:text"`
+	HasPrivateDelivery        bool                       `json:"has_private_delivery,omitempty"`
+	RefundEvidence            string                     `json:"-" gorm:"type:varchar(256)"`
+	ActualRefundAt            int64                      `json:"actual_refund_at,omitempty"`
+	ActualRefundCents         int64                      `json:"actual_refund_cents,omitempty"`
+	RefundRecordedBy          int                        `json:"-"`
 	OrderKind                 string                     `json:"order_kind" gorm:"type:varchar(16);index"`
 	RenewalItems              []GuardianOrderRenewalItem `json:"renewal_items,omitempty" gorm:"-"`
 	IPBillingPeriod           string                     `json:"ip_billing_period" gorm:"type:varchar(16)"`
@@ -417,7 +446,8 @@ type GuardianServiceOrder struct {
 }
 
 type AdminGuardianOrder struct {
-	PaymentAnomaly bool `json:"payment_anomaly"`
+	Collection     *GuardianCollectionDetails `json:"collection,omitempty"`
+	PaymentAnomaly bool                       `json:"payment_anomaly"`
 	GuardianServiceOrder
 	AdminUserID int    `json:"user_id" gorm:"column:user_id"`
 	Username    string `json:"username"`
@@ -565,6 +595,7 @@ func CreateGuardianOrder(userID int, req GuardianOrderRequest) (*GuardianService
 		now := time.Now().Unix()
 		*order = GuardianServiceOrder{
 			OrderKind:                 orderKind,
+			AccountPlan:               service.FinishedAccountPlan,
 			IPBillingPeriod:           req.IPBillingPeriod,
 			IPOptionID:                ipOption.ID,
 			IPOptionName:              ipOption.Name,
@@ -757,10 +788,10 @@ func CancelGuardianOrder(userID, id int) (*GuardianServiceOrder, error) {
 }
 
 func UpdateGuardianOrder(id, actorID int, status, note string) (*GuardianServiceOrder, error) {
-	return UpdateGuardianOrderWithProvision(id, actorID, status, note, nil)
+	return UpdateGuardianOrderWithProvision(id, actorID, status, note, nil, "")
 }
 
-func UpdateGuardianOrderWithProvision(id, actorID int, status, note string, provisionItems []GuardianProvisionItemInput) (*GuardianServiceOrder, error) {
+func UpdateGuardianOrderWithProvision(id, actorID int, status, note string, provisionItems []GuardianProvisionItemInput, privateDelivery string) (*GuardianServiceOrder, error) {
 	if utf8.RuneCountInString(note) > 2000 {
 		return nil, errors.New("交付备注最多 2000 字")
 	}
@@ -778,6 +809,25 @@ func UpdateGuardianOrderWithProvision(id, actorID int, status, note string, prov
 		}
 		before := *order
 		now := time.Now().Unix()
+		if order.PaymentSource == "external" && strings.Contains(note, "__guardian_mac_delivery_v1__:") {
+			return errors.New("请使用私密交付字段填写账号信息")
+		}
+		if privateDelivery != "" {
+			if status != "delivered" || order.OrderKind == "renewal" {
+				return errors.New("仅交付首购订单时可填写私密信息")
+			}
+			if order.PaymentSource == "external" {
+				if err := order.validateOffsiteItems(provisionItems); err != nil {
+					return err
+				}
+			}
+			if err := order.sealDelivery(privateDelivery); err != nil {
+				return err
+			}
+		}
+		if order.PaymentSource == "external" && order.OrderKind != "renewal" && status == "delivered" && !order.HasPrivateDelivery {
+			return errors.New("请先填写交付信息")
+		}
 		if status == "refunded" && order.Status != status {
 			if order.ResellerCode != "" {
 				return errors.New("请在代理结算中标记退款并填写原因")
@@ -791,13 +841,13 @@ func UpdateGuardianOrderWithProvision(id, actorID int, status, note string, prov
 					return err
 				}
 			} else if order.CustomerServiceID == 0 {
-				if err := provisionGuardianCustomerServiceOnDeliveryTx(tx, order, actorID, provisionItems, note, now); err != nil {
+				if err := provisionGuardianCustomerServiceOnDeliveryTx(tx, order, actorID, provisionItems, order.provisionMetadata(note, privateDelivery), now); err != nil {
 					return err
 				}
 			}
 		}
 		order.Status, order.AdminNote, order.UpdatedAt = status, note, now
-		if err := tx.Model(order).Select("status", "admin_note", "updated_at", "delivered_at", "refunded_at", "customer_service_id").Updates(order).Error; err != nil {
+		if err := tx.Model(order).Select("status", "admin_note", "updated_at", "delivered_at", "refunded_at", "customer_service_id", "delivery_ciphertext", "has_private_delivery").Updates(order).Error; err != nil {
 			return err
 		}
 		return recordGuardianOrderEvent(tx, before, *order, actorID, "admin", "admin_updated")
@@ -843,11 +893,25 @@ func ListUserGuardianOrders(userID, page, pageSize int, filter GuardianOrderFilt
 	return orders, total, nil
 }
 
-func ListAdminGuardianOrders(status, keyword string, page, pageSize int, anomaliesOnly bool, discovery, orderKind string) ([]AdminGuardianOrder, int64, error) {
+func ListAdminGuardianOrders(status, keyword string, page, pageSize int, anomaliesOnly bool, discovery, orderKind, paymentSource, salesChannel string) ([]AdminGuardianOrder, int64, error) {
 	if err := expireGuardianOrders(DB, 0); err != nil {
 		return nil, 0, err
 	}
 	query := DB.Model(&GuardianServiceOrder{})
+	switch paymentSource {
+	case "external":
+		query = query.Where("payment_source = ?", "external")
+	case "platform":
+		query = query.Where("payment_source IS NULL OR payment_source <> ?", "external")
+	case "wechat", "alipay", "other", "xianyu":
+		query = query.Where("payment_source = ? AND payment_method = ?", "external", "external_"+paymentSource)
+	}
+	switch salesChannel {
+	case "direct":
+		query = query.Where("reseller_code IS NULL OR reseller_code = ?", "")
+	case "reseller":
+		query = query.Where("reseller_code <> ?", "")
+	}
 	if orderKind == "renewal" {
 		query = query.Where("order_kind = ?", "renewal")
 	} else if orderKind == "new" {
@@ -903,7 +967,7 @@ func AdminGuardianOrders(orders []GuardianServiceOrder) ([]AdminGuardianOrder, e
 	}
 	result := make([]AdminGuardianOrder, 0, len(orders))
 	for _, order := range orders {
-		result = append(result, AdminGuardianOrder{GuardianServiceOrder: order, PaymentAnomaly: order.HasPaymentAnomaly, AdminUserID: order.UserID, Username: names[order.UserID]})
+		result = append(result, AdminGuardianOrder{Collection: order.CollectionDetails(), GuardianServiceOrder: order, PaymentAnomaly: order.HasPaymentAnomaly, AdminUserID: order.UserID, Username: names[order.UserID]})
 	}
 	return result, nil
 }

@@ -110,6 +110,14 @@ func GetGuardianReceipt(orderID, userID int, admin bool) (*GuardianReceiptView, 
 		view.RefundedAt = order.RefundedAt
 		if order.Status == "refunded" {
 			view.RefundState = "refunded"
+			if order.PaymentSource == "external" {
+				view.RefundState = "marked"
+				if order.ActualRefundAt > 0 {
+					view.RefundState = "completed"
+					view.RefundedAt = order.ActualRefundAt
+					view.RefundCents = &order.ActualRefundCents
+				}
+			}
 		}
 		var sale GuardianResellerSale
 		err = tx.First(&sale, "order_id = ?", order.ID).Error
@@ -148,8 +156,18 @@ func ensureGuardianReceipt(tx *gorm.DB, order GuardianServiceOrder) (*GuardianRe
 			return nil, err
 		}
 		for _, row := range renewalRows {
+			label := row.ItemLabel
+			if row.BeforePlanCode != "" && row.BeforePlanCode != row.PlanCode && (row.ItemType == GuardianItemTypeMacAccount || row.ItemType == GuardianItemTypeFinishedAccount) {
+				previous := guardianDefaultItemLabel(GuardianItemTypeMacAccount, row.BeforePlanCode, "", "")
+				next := guardianDefaultItemLabel(GuardianItemTypeMacAccount, row.PlanCode, "", "")
+				if label == next {
+					label = previous + " → " + next
+				} else {
+					label += " (" + previous + " → " + next + ")"
+				}
+			}
 			lineItems = append(lineItems, GuardianReceiptLineItem{
-				Label:         row.ItemLabel,
+				Label:         label,
 				ResourceRef:   row.ResourceRef,
 				BillingPeriod: row.BillingPeriod,
 				AmountCents:   row.AmountCents,

@@ -261,6 +261,7 @@ func TestGuardianPlatformRevenue(t *testing.T) {
 				orders = append(orders, GuardianServiceOrder{TradeNo: fmt.Sprintf("revenue-%s", status), Status: status, AmountCents: int64(i+1) * 100, PaidAt: start, CreatedAt: start - 86400, RefundedAt: end + 86400, PaymentMethod: "alipay"})
 			}
 			orders = append(orders,
+				GuardianServiceOrder{TradeNo: "offsite", PaymentSource: "external", AmountCents: 29900, PaidAt: start, Status: "delivered", OrderKind: "renewal", UserID: 2, Route: "mac_mini"},
 				GuardianServiceOrder{TradeNo: "unpaid-pending", Status: "pending_payment", AmountCents: 99999, PaidAt: 0},
 				GuardianServiceOrder{TradeNo: "unpaid-cancelled", Status: "cancelled", AmountCents: 99999, PaidAt: 0},
 				GuardianServiceOrder{TradeNo: "unpaid-refund", Status: "refunded", AmountCents: 99999, PaidAt: 0},
@@ -276,6 +277,9 @@ func TestGuardianPlatformRevenue(t *testing.T) {
 			require.NoError(t, db.Create(&topups).Error)
 			summary, err := GetPlatformRevenueSummary(start, end, 480)
 			require.NoError(t, err)
+			assert.EqualValues(t, 29900, summary.Guardian.Offsite)
+			assert.EqualValues(t, 29900, summary.Guardian.Renewals)
+			assert.EqualValues(t, 33500, summary.Guardian.Gross)
 			assert.Equal(t, []PlatformRevenueTotal{{Currency: "CNY", AmountMinor: 4350, Count: 10, VerifiedCount: 9}, {Currency: "USD", AmountMinor: 900, Count: 1, VerifiedCount: 1}}, summary.Totals)
 			assert.Equal(t, []PlatformRevenueSourceTotal{
 				{Source: "guardian", PlatformRevenueTotal: PlatformRevenueTotal{Currency: "CNY", AmountMinor: 3600, Count: 8, VerifiedCount: 8}},

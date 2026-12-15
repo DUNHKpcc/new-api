@@ -45,7 +45,12 @@ func guardianOrderState(order GuardianServiceOrder) GuardianOrderState {
 }
 func recordGuardianOrderEvent(tx *gorm.DB, before, after GuardianServiceOrder, actorID int, actorType, action string) error {
 	previous, next := guardianOrderState(before), guardianOrderState(after)
-	if previous == next {
+	// Sensitive changes are audited by action only. Do not copy encrypted
+	// credentials or private refund evidence into the history snapshots.
+	if before.HasPrivateDelivery && before.DeliveryCiphertext != after.DeliveryCiphertext {
+		action = "private_delivery_updated"
+	}
+	if previous == next && action != "private_delivery_updated" && action != "external_refund_recorded" {
 		return nil
 	}
 	return tx.Create(&GuardianOrderEvent{OrderID: after.ID, ActorID: actorID, ActorType: actorType, Action: action, Before: previous, After: next, CreatedAt: time.Now().Unix()}).Error
