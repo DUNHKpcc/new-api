@@ -32,7 +32,6 @@ interface GuardianPartnerItem {
   darkImage?: string
   bannerTone: 'light' | 'dark' | 'adaptive'
   bannerClassName?: string
-  wide?: boolean
   promoCode?: string
   promoNote?: string
 }
@@ -100,12 +99,7 @@ function PartnerCard(props: {
   const isClone = Boolean(props.isClone)
 
   return (
-    <li
-      className={cn(
-        'shrink-0',
-        partner.wide ? 'w-[22rem] sm:w-[28.5rem]' : 'w-[19rem] sm:w-[22.5rem]'
-      )}
-    >
+    <li className='w-[17rem] shrink-0 sm:w-[19.5rem]'>
       <article className='g-rule flex h-full flex-col overflow-hidden rounded-[8px] border bg-[var(--g-paper-raised)] shadow-[0_1px_0_var(--g-rule)] transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-[var(--g-rule-strong)] hover:shadow-[0_16px_32px_-24px_rgb(40_30_20/0.35)] motion-reduce:transform-none motion-reduce:transition-none'>
         <a
           href={partner.href}
@@ -116,16 +110,16 @@ function PartnerCard(props: {
         >
           <div
             className={cn(
-              'g-rule relative h-[6.5rem] w-full overflow-hidden border-b sm:h-[7rem]',
+              'g-rule relative h-[5.5rem] w-full overflow-hidden border-b sm:h-[6rem]',
               partner.bannerClassName ?? getBannerFrameClass(partner.bannerTone)
             )}
           >
             <PartnerBannerImage partner={partner} isClone={isClone} />
           </div>
 
-          <div className='flex flex-1 flex-col px-4 pt-3.5 pb-3'>
+          <div className='flex min-h-[6.5rem] flex-1 flex-col px-3.5 pt-3 pb-2.5'>
             <div className='flex items-start justify-between gap-2'>
-              <h3 className='text-[0.9375rem] leading-snug font-medium text-[var(--g-ink)] transition-colors group-hover/partner:text-[var(--g-accent)]'>
+              <h3 className='text-[0.875rem] leading-snug font-medium text-[var(--g-ink)] transition-colors group-hover/partner:text-[var(--g-accent)]'>
                 {partner.name}
               </h3>
               <ArrowUpRight
@@ -133,13 +127,13 @@ function PartnerCard(props: {
                 className='mt-0.5 size-4 shrink-0 text-[var(--g-ink-soft)] transition-transform duration-200 group-hover/partner:translate-x-0.5 group-hover/partner:-translate-y-0.5 group-hover/partner:text-[var(--g-accent)] motion-reduce:transform-none'
               />
             </div>
-            <p className='mt-1.5 text-[0.8125rem] leading-relaxed text-[var(--g-ink-soft)]'>
+            <p className='mt-1.5 text-[0.75rem] leading-relaxed text-[var(--g-ink-soft)]'>
               {partner.description}
             </p>
           </div>
         </a>
 
-        <div className='g-rule flex min-h-11 items-center justify-between gap-2 border-t bg-[color-mix(in_srgb,var(--g-paper-sunk)_42%,var(--g-paper-raised))] px-4 py-2 text-xs'>
+        <div className='g-rule flex min-h-10 items-center justify-between gap-2 border-t bg-[color-mix(in_srgb,var(--g-paper-sunk)_42%,var(--g-paper-raised))] px-3.5 py-1.5 text-xs'>
           {partner.promoCode ? (
             <>
               <span className='flex min-w-0 items-center gap-1.5 text-[var(--g-ink-soft)]'>
@@ -190,6 +184,55 @@ function PartnerCard(props: {
   )
 }
 
+function PartnerMarqueeRow(props: {
+  partners: GuardianPartnerItem[]
+  ariaLabel: string
+  reverse?: boolean
+}) {
+  return (
+    <div className='g-partners-viewport'>
+      <div
+        className={cn(
+          'g-partners-track',
+          props.reverse && 'g-partners-track-reverse'
+        )}
+      >
+        <ul className='g-partners-group' aria-label={props.ariaLabel}>
+          {props.partners.map((partner) => (
+            <PartnerCard key={partner.id} partner={partner} />
+          ))}
+        </ul>
+        <ul
+          className='g-partners-group'
+          aria-hidden='true'
+          data-marquee-clone='true'
+        >
+          {props.partners.map((partner) => (
+            <PartnerCard
+              key={`${partner.id}-clone-1`}
+              partner={partner}
+              isClone
+            />
+          ))}
+        </ul>
+        <ul
+          className='g-partners-group'
+          aria-hidden='true'
+          data-marquee-clone='true'
+        >
+          {props.partners.map((partner) => (
+            <PartnerCard
+              key={`${partner.id}-clone-2`}
+              partner={partner}
+              isClone
+            />
+          ))}
+        </ul>
+      </div>
+    </div>
+  )
+}
+
 export function PartnersMarqueeSection() {
   const { i18n, t } = useTranslation()
   const isChinese = (i18n.resolvedLanguage || i18n.language || '')
@@ -198,6 +241,20 @@ export function PartnersMarqueeSection() {
   const proxyLaneVariant = isChinese ? 'zh' : 'en'
 
   const partners: GuardianPartnerItem[] = [
+    {
+      id: 'adspower',
+      name: t('AdsPower Antidetect Browser'),
+      description: t(
+        'Isolated browser profiles for every account ("one window, one account, one IP") to reduce ban risk. Sign up for a free 7-day trial (activate under "Free Trial" at bottom-left).'
+      ),
+      href: 'https://www.adspower.net/share/PcqC78',
+      displayUrl: 'adspower.net/share/PcqC78',
+      image: '/images/guardian/partners/adspower.jpg',
+      bannerTone: 'dark',
+      bannerClassName: 'bg-[#090d24] px-2.5 py-2',
+      promoCode: 'PcqC78',
+      promoNote: t('10% off 1st month · 50% off annual'),
+    },
     {
       id: 'proxylane',
       name: t('ProxyLane · Dedicated Static Residential IP for Claude'),
@@ -209,7 +266,6 @@ export function PartnersMarqueeSection() {
       image: `/images/guardian/partners/proxylane-${proxyLaneVariant}-light.png`,
       darkImage: `/images/guardian/partners/proxylane-${proxyLaneVariant}-dark.png`,
       bannerTone: 'adaptive',
-      wide: true,
       promoCode: 'GUARDIAN30',
       promoNote: t('30% off static IPs'),
     },
@@ -262,6 +318,10 @@ export function PartnersMarqueeSection() {
     },
   ]
 
+  const splitIndex = Math.ceil(partners.length / 2)
+  const topRowPartners = partners.slice(0, splitIndex)
+  const bottomRowPartners = partners.slice(splitIndex)
+
   return (
     <section
       id='partners'
@@ -285,29 +345,18 @@ export function PartnersMarqueeSection() {
         </div>
 
         <div
-          className='g-partners-viewport mt-7'
+          className='mt-7 flex flex-col gap-5'
           data-testid='guardian-partners-marquee'
         >
-          <div className='g-partners-track'>
-            <ul className='g-partners-group' aria-label={t('Partners')}>
-              {partners.map((partner) => (
-                <PartnerCard key={partner.id} partner={partner} />
-              ))}
-            </ul>
-            <ul
-              className='g-partners-group'
-              aria-hidden='true'
-              data-marquee-clone='true'
-            >
-              {partners.map((partner) => (
-                <PartnerCard
-                  key={`${partner.id}-clone`}
-                  partner={partner}
-                  isClone
-                />
-              ))}
-            </ul>
-          </div>
+          <PartnerMarqueeRow
+            partners={topRowPartners}
+            ariaLabel={t('Partners')}
+          />
+          <PartnerMarqueeRow
+            partners={bottomRowPartners}
+            ariaLabel={t('Partners')}
+            reverse
+          />
         </div>
       </div>
     </section>

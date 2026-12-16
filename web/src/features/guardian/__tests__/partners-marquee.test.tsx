@@ -44,7 +44,7 @@ async function createTestI18n(lng: 'en' | 'zh' = 'en') {
 }
 
 describe('PartnersMarqueeSection', () => {
-  test('renders all five README partners with exact links, banner images, and promo codes in Chinese', async () => {
+  test('renders all six README partners across two marquee rows with exact links, banner images, and promo codes in Chinese', async () => {
     const i18n = await createTestI18n('zh')
 
     render(
@@ -54,11 +54,15 @@ describe('PartnersMarqueeSection', () => {
     )
 
     const region = screen.getByRole('region', { name: '合作伙伴与生态服务' })
-    const primaryList = within(region).getByRole('list', { name: '合作伙伴' })
-    const links = within(primaryList).getAllByRole('link')
+    const primaryLists = within(region).getAllByRole('list', {
+      name: '合作伙伴',
+    })
+    expect(primaryLists).toHaveLength(2)
 
-    expect(links).toHaveLength(5)
+    const links = within(region).getAllByRole('link')
+    expect(links).toHaveLength(6)
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      'https://www.adspower.net/share/PcqC78',
       'https://proxylane.dev/?r=xrrkv5c14udx9pfz41f62icz',
       'https://api.dpccgaming.xyz',
       'https://api.dpccgaming.xyz/guardian',
@@ -71,8 +75,9 @@ describe('PartnersMarqueeSection', () => {
       expect(link).toHaveAttribute('rel', 'noopener noreferrer')
     }
 
-    const images = within(primaryList).getAllByRole('img')
+    const images = within(region).getAllByRole('img')
     expect(images.map((img) => img.getAttribute('src'))).toEqual([
+      '/images/guardian/partners/adspower.jpg',
       '/images/guardian/partners/proxylane-zh-light.png',
       '/images/guardian/partners/dpcc-api.webp',
       '/images/guardian/partners/guardian-setup.webp',
@@ -80,14 +85,18 @@ describe('PartnersMarqueeSection', () => {
       '/images/guardian/partners/qiansu.png',
     ])
     expect(
-      primaryList.querySelector(
+      region.querySelector(
         'img[src="/images/guardian/partners/proxylane-zh-dark.png"]'
       )
     ).not.toBeNull()
 
-    expect(within(primaryList).getByText('GUARDIAN30')).toBeInTheDocument()
-    expect(within(primaryList).getByText('静态 IP 7 折')).toBeInTheDocument()
-    expect(within(primaryList).getByText('qsuyun888')).toBeInTheDocument()
+    expect(within(primaryLists[0]).getByText('PcqC78')).toBeInTheDocument()
+    expect(
+      within(primaryLists[0]).getByText('首月 9 折 · 年付 5 折')
+    ).toBeInTheDocument()
+    expect(within(primaryLists[0]).getByText('GUARDIAN30')).toBeInTheDocument()
+    expect(within(primaryLists[0]).getByText('静态 IP 7 折')).toBeInTheDocument()
+    expect(within(primaryLists[1]).getByText('qsuyun888')).toBeInTheDocument()
   })
 
   test('switches ProxyLane banner variants to English when locale is en', async () => {
@@ -99,20 +108,21 @@ describe('PartnersMarqueeSection', () => {
       </I18nextProvider>
     )
 
-    const primaryList = screen.getByRole('list', { name: 'Partners' })
+    const primaryLists = screen.getAllByRole('list', { name: 'Partners' })
+    expect(primaryLists).toHaveLength(2)
     expect(
-      primaryList.querySelector(
+      primaryLists[0].querySelector(
         'img[src="/images/guardian/partners/proxylane-en-light.png"]'
       )
     ).not.toBeNull()
     expect(
-      primaryList.querySelector(
+      primaryLists[0].querySelector(
         'img[src="/images/guardian/partners/proxylane-en-dark.png"]'
       )
     ).not.toBeNull()
   })
 
-  test('keeps the duplicated marquee track hidden from assistive tech and keyboard focus', async () => {
+  test('keeps the duplicated marquee tracks hidden from assistive tech and keyboard focus', async () => {
     const i18n = await createTestI18n('en')
 
     const { container } = render(
@@ -121,23 +131,24 @@ describe('PartnersMarqueeSection', () => {
       </I18nextProvider>
     )
 
-    const cloneList = container.querySelector('[data-marquee-clone="true"]')
-    expect(cloneList).not.toBeNull()
-    expect(cloneList).toHaveAttribute('aria-hidden', 'true')
-
-    const cloneLinks = cloneList?.querySelectorAll('a') ?? []
-    expect(cloneLinks).toHaveLength(5)
-    for (const link of cloneLinks) {
-      expect(link).toHaveAttribute('tabindex', '-1')
+    const cloneLists = container.querySelectorAll('[data-marquee-clone="true"]')
+    expect(cloneLists).toHaveLength(4)
+    for (const cloneList of cloneLists) {
+      expect(cloneList).toHaveAttribute('aria-hidden', 'true')
+      const cloneLinks = cloneList.querySelectorAll('a')
+      expect(cloneLinks).toHaveLength(3)
+      for (const link of cloneLinks) {
+        expect(link).toHaveAttribute('tabindex', '-1')
+      }
+      expect(cloneList.querySelectorAll('button')).toHaveLength(0)
     }
-    expect(cloneList?.querySelectorAll('button') ?? []).toHaveLength(0)
 
-    // Only the primary track's 5 links and 2 promo copy buttons are exposed to accessible queries.
-    expect(screen.getAllByRole('link')).toHaveLength(5)
-    expect(screen.getAllByRole('button')).toHaveLength(2)
+    // Only the two primary tracks' 6 links and 3 promo copy buttons are exposed to accessible queries.
+    expect(screen.getAllByRole('link')).toHaveLength(6)
+    expect(screen.getAllByRole('button')).toHaveLength(3)
   })
 
-  test('copies both partner promo codes via the shared CopyButton', async () => {
+  test('copies all partner promo codes via the shared CopyButton', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -150,6 +161,12 @@ describe('PartnersMarqueeSection', () => {
         <PartnersMarqueeSection />
       </I18nextProvider>
     )
+
+    const adsPowerCopy = screen.getByRole('button', {
+      name: 'Copy promo code PcqC78',
+    })
+    fireEvent.click(adsPowerCopy)
+    expect(writeText).toHaveBeenCalledWith('PcqC78')
 
     const proxyLaneCopy = screen.getByRole('button', {
       name: 'Copy promo code GUARDIAN30',
@@ -164,7 +181,7 @@ describe('PartnersMarqueeSection', () => {
     expect(writeText).toHaveBeenCalledWith('qsuyun888')
     expect(
       await screen.findAllByRole('button', { name: 'Copied' })
-    ).toHaveLength(2)
+    ).toHaveLength(3)
   })
 
   test('links the hero scroll cue to the partners section right below the hero', async () => {
@@ -209,6 +226,7 @@ describe('PartnersMarqueeSection', () => {
     )
 
     expect(css).toContain('@keyframes guardian-partners-marquee')
+    expect(css).toContain('.guardian-root .g-partners-track-reverse')
     expect(css).toContain(
       '.guardian-root .g-partners-viewport:hover .g-partners-track'
     )
