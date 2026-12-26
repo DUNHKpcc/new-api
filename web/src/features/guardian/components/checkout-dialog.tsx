@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Dialog } from '@/components/dialog'
+import { PaymentMethodIcon } from '@/components/payment-method-icon'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -577,7 +578,14 @@ export function CheckoutDialog(props: {
                       className='g-rule flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-sm has-data-checked:border-[var(--g-ink)]'
                     >
                       <RadioGroupItem value={method.type} />
-                      {method.name || method.type}
+                      <PaymentMethodIcon
+                        type={method.type}
+                        icon={method.icon}
+                        color={method.color}
+                        name={method.name}
+                        className='size-4 shrink-0'
+                      />
+                      <span>{method.name || method.type}</span>
                     </label>
                   ))}
                 </RadioGroup>

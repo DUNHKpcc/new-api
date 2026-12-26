@@ -383,9 +383,10 @@ export function RechargeFormCard({
                           ) : (
                             getPaymentIcon(
                               method.type,
-                              'h-4 w-4',
+                              'h-5 w-5 shrink-0',
                               method.icon,
-                              method.name
+                              method.name,
+                              method.color
                             )
                           )}
                           <span className='flex min-w-0 flex-col items-start gap-0.5'>

@@ -53,6 +53,7 @@ export type SectionPageLayoutProps = {
   children: ReactNode
   fixedContent?: boolean
   stackActionsOnMobile?: boolean
+  centerActions?: boolean
 }
 
 export function SectionPageLayout(props: SectionPageLayoutProps) {
@@ -78,6 +79,15 @@ export function SectionPageLayout(props: SectionPageLayoutProps) {
     }
   })
 
+  let titleContainerClass = props.stackActionsOnMobile
+    ? 'min-w-0 flex-1 max-sm:basis-full'
+    : 'min-w-0 flex-1'
+  if (props.centerActions) {
+    titleContainerClass = props.stackActionsOnMobile
+      ? 'min-w-0 max-sm:basis-full sm:justify-self-start'
+      : 'min-w-0 sm:justify-self-start'
+  }
+
   return (
     <PageFooterProvider container={footerContainer}>
       <Main>
@@ -85,20 +95,26 @@ export function SectionPageLayout(props: SectionPageLayoutProps) {
           {breadcrumb != null && (
             <div className='mb-2 sm:mb-3'>{breadcrumb}</div>
           )}
-          <div className='flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:gap-x-4'>
-            <div
-              className={
-                props.stackActionsOnMobile
-                  ? 'min-w-0 flex-1 max-sm:basis-full'
-                  : 'min-w-0 flex-1'
-              }
-            >
+          <div
+            className={
+              props.centerActions
+                ? 'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:gap-x-4'
+                : 'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:gap-x-4'
+            }
+          >
+            <div className={titleContainerClass}>
               <h2 className='truncate text-base font-bold tracking-tight sm:text-lg'>
                 {title}
               </h2>
             </div>
             {actions != null && (
-              <div className='flex shrink-0 flex-wrap items-center justify-end gap-2 sm:gap-x-4'>
+              <div
+                className={
+                  props.centerActions
+                    ? 'flex shrink-0 flex-wrap items-center justify-center gap-2 max-sm:basis-full sm:gap-x-4 sm:justify-self-center'
+                    : 'flex shrink-0 flex-wrap items-center justify-end gap-2 sm:gap-x-4'
+                }
+              >
                 {actions}
               </div>
             )}

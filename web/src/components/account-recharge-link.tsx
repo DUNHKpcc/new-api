@@ -73,10 +73,15 @@ export function AccountRechargeLink(props: AccountRechargeLinkProps) {
   )
 }
 
-export function AccountServiceLinks() {
+export function AccountServiceLinks(props: AccountRechargeLinkProps) {
   const { t } = useTranslation()
   return (
-    <div className='flex min-w-0 flex-wrap items-center gap-2'>
+    <div
+      className={cn(
+        'flex min-w-0 flex-wrap items-center gap-2',
+        props.className
+      )}
+    >
       <AccountRechargeLink />
       <Button
         variant='outline'

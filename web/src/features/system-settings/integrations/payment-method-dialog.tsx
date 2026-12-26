@@ -23,7 +23,7 @@ import { useTranslation } from 'react-i18next'
 import * as z from 'zod'
 
 import { Dialog } from '@/components/dialog'
-import { ReactIconByName } from '@/components/react-icon-by-name'
+import { PaymentMethodIcon } from '@/components/payment-method-icon'
 import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
 import {
@@ -68,6 +68,7 @@ type PaymentMethodDialogProps = {
 
 const PAYMENT_TYPE_ICON_NAMES: Record<string, string> = {
   alipay: 'SiAlipay',
+  paypal: 'FaCcPaypal',
   stripe: 'SiStripe',
   waffo_pancake: 'LuCreditCard',
   wxpay: 'SiWechat',
@@ -124,6 +125,7 @@ export function PaymentMethodDialog({
   })
 
   const iconValue = form.watch('icon')
+  const typeValue = form.watch('type')
 
   useEffect(() => {
     if (editData) {
@@ -271,10 +273,10 @@ export function PaymentMethodDialog({
                       className='flex-1'
                     />
                     {iconValue && (
-                      <ReactIconByName
-                        name={iconValue}
-                        className='text-muted-foreground size-5 shrink-0'
-                        title={iconValue}
+                      <PaymentMethodIcon
+                        type={typeValue}
+                        icon={iconValue}
+                        className='size-5 shrink-0'
                       />
                     )}
                   </div>

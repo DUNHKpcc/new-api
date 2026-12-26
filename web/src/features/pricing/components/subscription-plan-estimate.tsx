@@ -107,7 +107,10 @@ export function SubscriptionPlanEstimate(props: SubscriptionPlanEstimateProps) {
               {t('Current pricing')}
             </span>
           </div>
-          <div className='bg-muted/20 border-border/60 divide-y rounded-lg border'>
+          <p className='text-muted-foreground text-[10px] leading-4'>
+            {t('All models supported; estimates show sample models only')}
+          </p>
+          <div className='bg-muted/45 border-border/70 divide-border/60 divide-y rounded-lg border'>
             {estimateRows.map((row) => {
               const estimate = row.estimate
               let estimateLabel = t('Not available')

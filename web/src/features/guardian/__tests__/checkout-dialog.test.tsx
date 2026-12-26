@@ -648,3 +648,30 @@ it('blocks ordering when required IP has no available plans', async () => {
   )
   expect(screen.getByRole('button', { name: /^Pay / })).toBeDisabled()
 })
+
+it('renders colored payment brand icons while preserving accessible radio names', () => {
+  renderDialog(
+    <CheckoutDialog
+      service={service}
+      payMethods={[
+        { type: 'alipay', name: 'Alipay' },
+        { type: 'paypal', name: 'PayPal' },
+        { type: 'wxpay', name: 'WeChat Pay' },
+      ]}
+      onClose={() => undefined}
+    />
+  )
+
+  expect(screen.getByRole('radio', { name: 'Alipay' })).toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: 'PayPal' })).toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: 'WeChat Pay' })).toBeInTheDocument()
+  expect(
+    document.querySelector('svg[data-payment-brand="alipay"]')
+  ).toHaveAttribute('aria-hidden', 'true')
+  expect(
+    document.querySelector('svg[data-payment-brand="paypal"]')
+  ).toHaveAttribute('aria-hidden', 'true')
+  expect(
+    document.querySelector('svg[data-payment-brand="wxpay"]')
+  ).toHaveAttribute('aria-hidden', 'true')
+})

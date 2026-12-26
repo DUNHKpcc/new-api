@@ -25,6 +25,7 @@ import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { Dialog } from '@/components/dialog'
+import { PaymentMethodIcon } from '@/components/payment-method-icon'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -534,7 +535,14 @@ export function RenewalCheckoutDialog(props: {
                         className='g-rule flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-sm has-data-checked:border-[var(--g-ink)]'
                       >
                         <RadioGroupItem value={method.type} />
-                        {method.name || method.type}
+                        <PaymentMethodIcon
+                          type={method.type}
+                          icon={method.icon}
+                          color={method.color}
+                          name={method.name}
+                          className='size-4 shrink-0'
+                        />
+                        <span>{method.name || method.type}</span>
                       </label>
                     ))}
                   </RadioGroup>

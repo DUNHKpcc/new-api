@@ -22,7 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { StaticDataTable } from '@/components/data-table/static/static-data-table'
 import { StaticRowActions } from '@/components/data-table/static/static-row-actions'
-import { ReactIconByName } from '@/components/react-icon-by-name'
+import { PaymentMethodIcon } from '@/components/payment-method-icon'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -45,6 +45,7 @@ type PaymentMethodsVisualEditorProps = {
 
 const PAYMENT_TYPE_ICON_NAMES: Record<string, string> = {
   alipay: 'SiAlipay',
+  paypal: 'FaCcPaypal',
   stripe: 'SiStripe',
   waffo_pancake: 'LuCreditCard',
   wxpay: 'SiWechat',
@@ -333,10 +334,12 @@ export function PaymentMethodsVisualEditor({
 
                   return iconName ? (
                     <div className='flex items-center gap-2'>
-                      <ReactIconByName
-                        name={iconName}
-                        className='text-muted-foreground size-5 shrink-0'
-                        title={iconName}
+                      <PaymentMethodIcon
+                        type={method.type}
+                        icon={iconName}
+                        color={method.color}
+                        name={method.name}
+                        className='size-5 shrink-0'
                       />
                       <span className='text-muted-foreground truncate font-mono text-sm'>
                         {iconName}
@@ -434,10 +437,12 @@ export function PaymentMethodsVisualEditor({
                       </span>
                       {iconName ? (
                         <div className='flex min-w-0 items-center gap-2'>
-                          <ReactIconByName
-                            name={iconName}
-                            className='text-muted-foreground size-5 shrink-0'
-                            title={iconName}
+                          <PaymentMethodIcon
+                            type={method.type}
+                            icon={iconName}
+                            color={method.color}
+                            name={method.name}
+                            className='size-5 shrink-0'
                           />
                           <span className='text-muted-foreground truncate font-mono text-xs'>
                             {iconName}

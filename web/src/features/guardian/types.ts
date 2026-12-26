@@ -99,6 +99,8 @@ export type GuardianServicePayload = Omit<
 export interface GuardianPayMethod {
   type: string
   name: string
+  icon?: string
+  color?: string
 }
 
 export interface GuardianCatalog {

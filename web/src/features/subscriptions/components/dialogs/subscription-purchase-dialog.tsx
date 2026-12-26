@@ -23,6 +23,7 @@ import { toast } from 'sonner'
 
 import { Dialog } from '@/components/dialog'
 import { GroupBadge } from '@/components/group-badge'
+import { PaymentMethodIcon } from '@/components/payment-method-icon'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
@@ -49,6 +50,8 @@ import type { PlanRecord } from '../../types'
 interface PaymentMethod {
   type: string
   name?: string
+  icon?: string
+  color?: string
 }
 
 interface Props {
@@ -348,30 +351,42 @@ export function SubscriptionPurchaseDialog(props: Props) {
                 {hasStripe && (
                   <Button
                     variant='outline'
-                    className='flex-1'
+                    className='flex-1 gap-1.5'
                     onClick={handlePayStripe}
                     disabled={paying || limitReached}
                   >
+                    <PaymentMethodIcon
+                      type='stripe'
+                      className='size-4 shrink-0'
+                    />
                     Stripe
                   </Button>
                 )}
                 {hasCreem && (
                   <Button
                     variant='outline'
-                    className='flex-1'
+                    className='flex-1 gap-1.5'
                     onClick={handlePayCreem}
                     disabled={paying || limitReached}
                   >
+                    <PaymentMethodIcon
+                      type='creem'
+                      className='size-4 shrink-0'
+                    />
                     Creem
                   </Button>
                 )}
                 {hasWaffoPancake && (
                   <Button
                     variant='outline'
-                    className='flex-1'
+                    className='flex-1 gap-1.5'
                     onClick={handlePayWaffoPancake}
                     disabled={paying || limitReached}
                   >
+                    <PaymentMethodIcon
+                      type='waffo_pancake'
+                      className='size-4 shrink-0'
+                    />
                     Waffo Pancake
                   </Button>
                 )}
@@ -380,9 +395,19 @@ export function SubscriptionPurchaseDialog(props: Props) {
             {hasEpay && (
               <div className='grid grid-cols-[minmax(0,1fr)_auto] gap-2'>
                 <Combobox
+                  showSelectedIcon
                   options={(props.epayMethods || []).map((m) => ({
                     value: m.type,
                     label: m.name || m.type,
+                    icon: (
+                      <PaymentMethodIcon
+                        type={m.type}
+                        icon={m.icon}
+                        color={m.color}
+                        name={m.name}
+                        className='size-4 shrink-0'
+                      />
+                    ),
                   }))}
                   value={selectedEpayMethod}
                   onValueChange={(v) => v !== null && setSelectedEpayMethod(v)}
