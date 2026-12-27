@@ -39,6 +39,12 @@ import {
   guardianPeriodPrice,
   resolveGuardianIPMode,
 } from '../lib/price'
+import {
+  serviceCategory,
+  serviceDisplayTags,
+  SERVICE_CATEGORIES,
+  type ServiceCategory,
+} from '../lib/service-category'
 import type { GuardianService, GuardianBillingPeriod } from '../types'
 import { CheckoutDialog } from './checkout-dialog'
 import { ClaudeSubscriptionAddon } from './claude-subscription-addon'
@@ -177,6 +183,8 @@ function ServiceCard(props: {
   const [period, setPeriod] = useState<GuardianBillingPeriod>('monthly')
   const pricing = guardianPeriodPrice(props.service, period)
   const macMini = props.service.route === 'mac_mini'
+  const category = serviceCategory(props.service)
+  const displayTags = serviceDisplayTags(props.service)
   let variant: ServiceCardVariant = 'grid'
   if (macMini) {
     variant = 'mac_mini'
@@ -228,7 +236,9 @@ function ServiceCard(props: {
           isCompactGrid ? 'min-w-0 truncate' : 'shrink-0'
         )}
       >
-        {labels.serviceRoute[props.service.route]}
+        {category && props.service.route === 'any'
+          ? labels.serviceCategory[category]
+          : labels.serviceRoute[props.service.route]}
       </p>
       <div
         className={cn(
@@ -316,7 +326,7 @@ function ServiceCard(props: {
     </div>
   )
 
-  const tagBadges = !!props.service.tags?.length && (
+  const tagBadges = displayTags.length > 0 && (
     <div
       className={cn(
         'flex flex-wrap content-start',
@@ -325,7 +335,7 @@ function ServiceCard(props: {
       )}
       aria-label={!isCompactGrid ? t('Display tags') : undefined}
     >
-      {props.service.tags.map((tag) => (
+      {displayTags.map((tag) => (
         <Badge
           key={tag}
           variant='outline'
@@ -350,7 +360,7 @@ function ServiceCard(props: {
     <ScrollFadeBox
       className='mt-2.5 h-[3.5rem]'
       fadeHeightClass='h-5'
-      ariaLabel={props.service.tags?.length ? t('Display tags') : undefined}
+      ariaLabel={displayTags.length ? t('Display tags') : undefined}
     >
       {tagBadges}
     </ScrollFadeBox>
@@ -642,7 +652,10 @@ export function ServicesSection(props: {
   requestedClaudeUltra?: boolean
   onRequestHandled: () => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const labels = useGuardianLabels()
+  const [filter, setFilter] = useState<ServiceCategory | 'all'>('all')
   const navigate = useNavigate()
   const user = useAuthStore((state) => state.auth.user)
   const [addClaudeMax, setAddClaudeMax] = useState(false)
@@ -657,10 +670,22 @@ export function ServicesSection(props: {
     meta: { errorToast: false },
     retry: 1,
   })
-  const services = (catalog.data?.services ?? []).filter(
-    (service) =>
-      (service.route === 'mac_mini') === (props.category === 'mac_mini')
+  const isMacMiniCategory = props.category === 'mac_mini'
+  const listings = (catalog.data?.services ?? []).filter(
+    (service) => (service.route === 'mac_mini') === isMacMiniCategory
   )
+  const groups: Partial<Record<ServiceCategory | 'all', GuardianService[]>> = {
+    all: listings,
+  }
+  for (const service of listings) {
+    const category = serviceCategory(service)
+    if (!category) continue
+    groups[category] ??= []
+    groups[category].push(service)
+  }
+  const categories = SERVICE_CATEGORIES.filter((key) => groups[key])
+  const activeFilter = groups[filter] ? filter : 'all'
+  const services = groups[filter] ?? listings
   const purchaseEnabled = !!catalog.data?.purchase_enabled
   const {
     requestedServiceId,
@@ -745,9 +770,10 @@ export function ServicesSection(props: {
     setSelected(service)
   }
 
-  const isMacMiniCategory = props.category === 'mac_mini'
   const hasFeatured =
-    !isMacMiniCategory && services.length >= 5 && services.length % 4 === 1
+    !isMacMiniCategory &&
+    ((activeFilter === 'guardian:setup' && services.length === 1) ||
+      (services.length >= 5 && services.length % 4 === 1))
   const featuredService = hasFeatured ? services[0] : null
   const gridServices = hasFeatured ? services.slice(1) : services
   const useCenteredFlex = isMacMiniCategory || gridServices.length <= 3
@@ -806,6 +832,29 @@ export function ServicesSection(props: {
 
       {catalog.isSuccess && services.length > 0 && (
         <>
+          {categories.length > 0 && (
+            <div
+              role='group'
+              aria-label={t('Claude Suite category')}
+              className='g-hero-actions mb-6 flex flex-wrap justify-center gap-1.5 sm:gap-2'
+            >
+              {(['all', ...categories] as const).map((key) => (
+                <Button
+                  key={key}
+                  type='button'
+                  variant={activeFilter === key ? 'default' : 'outline'}
+                  aria-pressed={activeFilter === key}
+                  onClick={() => setFilter(key)}
+                  className='h-9 gap-1.5 px-3 text-[0.8125rem] sm:px-4 sm:text-sm'
+                >
+                  {key === 'all' ? t('All') : labels.serviceCategory[key]}{' '}
+                  <span className='g-mono text-xs opacity-75'>
+                    {formatNumber(groups[key]?.length, locale)}
+                  </span>
+                </Button>
+              ))}
+            </div>
+          )}
           {!purchaseEnabled && (
             <p
               role='status'
@@ -834,18 +883,20 @@ export function ServicesSection(props: {
                   : gridClass
               }
             >
+              {/* Keep layout changes off the element whose visibility AnimateInView controls. */}
               {gridServices.map((service, index) => (
-                <AnimateInView
-                  key={service.id}
-                  delay={(index + (featuredService ? 1 : 0)) * 70}
-                  className={gridItemClass}
-                >
-                  <ServiceCard
-                    service={service}
-                    purchaseEnabled={purchaseEnabled}
-                    onBook={book}
-                  />
-                </AnimateInView>
+                <div key={service.id} className={gridItemClass}>
+                  <AnimateInView
+                    delay={(index + (featuredService ? 1 : 0)) * 70}
+                    className='h-full'
+                  >
+                    <ServiceCard
+                      service={service}
+                      purchaseEnabled={purchaseEnabled}
+                      onBook={book}
+                    />
+                  </AnimateInView>
+                </div>
               ))}
             </div>
           </div>

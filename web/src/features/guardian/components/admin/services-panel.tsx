@@ -40,6 +40,7 @@ import { listAdminGuardianServices } from '../../api'
 import { GUARDIAN_QUERY_KEYS } from '../../constants'
 import { useGuardianLabels } from '../../hooks/use-guardian-labels'
 import { formatCny } from '../../lib/price'
+import { serviceCategory } from '../../lib/service-category'
 import type { GuardianService } from '../../types'
 import { GuardianServiceDialog } from './service-dialog'
 
@@ -89,6 +90,7 @@ export function GuardianServicesPanel() {
           <TableHeader>
             <TableRow>
               <TableHead>{t('Service name')}</TableHead>
+              <TableHead>{t('Service category')}</TableHead>
               <TableHead>{t('Price')}</TableHead>
               <TableHead>{t('Route')}</TableHead>
               <TableHead>{t('Status')}</TableHead>
@@ -106,6 +108,11 @@ export function GuardianServicesPanel() {
                       {service.subtitle}
                     </div>
                   )}
+                </TableCell>
+                <TableCell>
+                  {service.route === 'mac_mini'
+                    ? labels.serviceRoute.mac_mini
+                    : labels.serviceCategory[serviceCategory(service)]}
                 </TableCell>
                 <TableCell>{formatCny(service.price_cents, locale)}</TableCell>
                 <TableCell>{labels.serviceRoute[service.route]}</TableCell>

@@ -20,6 +20,7 @@ import { z } from 'zod'
 
 import { GUARDIAN_MAX_FEATURES } from '../constants'
 import { yuanToCents } from './price'
+import { isCategoryTag, SERVICE_CATEGORIES } from './service-category'
 
 /**
  * Catches the credential shapes people most often paste by mistake. The order
@@ -147,6 +148,7 @@ export const guardianServiceSchema = z
       .string()
       .trim()
       .max(5000, 'Description must be at most 5000 characters'),
+    category: z.enum(['', ...SERVICE_CATEGORIES]),
     tags: z
       .array(
         z
@@ -155,7 +157,11 @@ export const guardianServiceSchema = z
           .min(1)
           .max(24, 'Each display tag must be at most 24 characters')
       )
-      .max(8, 'Use at most 8 display tags'),
+      .max(8, 'Use at most 8 display tags')
+      .refine(
+        (tags) => !tags.some(isCategoryTag),
+        'Use the category selector for category tags'
+      ),
     features: z
       .string()
       .refine(
@@ -182,6 +188,13 @@ export const guardianServiceSchema = z
       .max(9999),
   })
   .superRefine((value, ctx) => {
+    if (value.route !== 'mac_mini' && value.category && value.tags.length > 7) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['tags'],
+        message: 'A manual category allows up to 7 display tags',
+      })
+    }
     if (
       value.route !== 'mac_mini' &&
       value.renewable_account_enabled &&

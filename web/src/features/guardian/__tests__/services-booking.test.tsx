@@ -378,6 +378,59 @@ it('keeps an out-of-stock service visible but disables booking', async () => {
   }
 })
 
+it('filters the suite by category, respects manual choices and keeps unknown services in All', async () => {
+  const original = catalog.services
+  const base = original[0]
+  catalog.services = [
+    { ...base, id: 1, title: 'Premium AI' },
+    { ...base, id: 2, title: 'Claude Ultra', out_of_stock: true },
+    { ...base, id: 3, title: 'Premium AI Pro' },
+    { ...base, id: 4, title: 'APEX CLAUDE' },
+    {
+      ...base,
+      id: 5,
+      title: 'Claude Max',
+      tags: ['guardian:custom', 'Special'],
+    },
+    { ...base, id: 6, title: 'New listing' },
+    { ...base, id: 7, title: 'Mac Mini M4', route: 'mac_mini' },
+  ]
+  // jsdom does not load the Tailwind stylesheet used by entrance animations.
+  const style = document.createElement('style')
+  style.textContent = '.opacity-0 { opacity: 0 }'
+  document.head.append(style)
+  try {
+    renderSection({})
+    const filters = within(
+      await screen.findByRole('group', { name: 'Claude Suite category' })
+    )
+    expect(screen.getAllByRole('article')).toHaveLength(6)
+    expect(screen.queryByText('guardian:custom')).not.toBeInTheDocument()
+    expect(screen.queryByText('Mac Mini M4')).not.toBeInTheDocument()
+    for (const [name, titles] of [
+      ['Environment setup only 1', ['Premium AI']],
+      ['Ready-made accounts 1', ['Claude Ultra']],
+      ['Setup + account 1', ['Premium AI Pro']],
+      ['Premium customization 2', ['APEX CLAUDE', 'Claude Max']],
+    ] as const) {
+      const button = filters.getByRole('button', { name })
+      await userEvent.click(button)
+      expect(button).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getAllByRole('article')).toHaveLength(titles.length)
+      for (const title of titles) expect(screen.getByText(title)).toBeVisible()
+      await userEvent.click(filters.getByRole('button', { name: 'All 6' }))
+      const cards = screen.getAllByRole('article')
+      expect(cards).toHaveLength(6)
+      for (const card of cards) expect(card).toBeVisible()
+    }
+    expect(screen.getByText('Special')).toBeVisible()
+    expect(screen.getByText('New listing')).toBeVisible()
+  } finally {
+    style.remove()
+    catalog.services = original
+  }
+})
+
 it('shows only configured display tags without changing the service price', async () => {
   ;(catalog.services[0] as GuardianService).tags = [
     'Static IP',
@@ -394,6 +447,63 @@ it('shows only configured display tags without changing the service price', asyn
   } finally {
     delete (catalog.services[0] as GuardianService).tags
   }
+})
+
+it('edits a manual category separately from display tags and can restore automatic grouping', async () => {
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true, data: {} } })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <GuardianServiceDialog
+        service={{
+          ...catalog.services[0],
+          title: 'Claude Pro',
+          tags: ['Custom network', 'guardian:custom'],
+        }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />
+    </QueryClientProvider>
+  )
+  const selector = screen.getByLabelText('Claude Suite category')
+  expect(selector).toHaveValue('guardian:custom')
+  expect(screen.getAllByRole('button', { name: 'Remove tag' })).toHaveLength(1)
+  await userEvent.selectOptions(selector, 'guardian:bundle')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+  expect(put.mock.calls[0][1]).toMatchObject({
+    tags: ['Custom network', 'guardian:bundle'],
+  })
+  expect(put.mock.calls[0][1]).not.toHaveProperty('category')
+  await userEvent.selectOptions(selector, '')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+  expect(put.mock.calls[1][1]).toMatchObject({ tags: ['Custom network'] })
+})
+
+it('preserves eight existing tags when a manual category would exceed the limit', async () => {
+  const put = vi.spyOn(api, 'put')
+  const tags = Array.from({ length: 8 }, (_, i) => `Tag ${i}`)
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <GuardianServiceDialog
+        service={{ ...catalog.services[0], tags }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />
+    </QueryClientProvider>
+  )
+  await userEvent.selectOptions(
+    screen.getByLabelText('Claude Suite category'),
+    'guardian:account'
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(
+    await screen.findByText('A manual category allows up to 7 display tags')
+  ).toBeVisible()
+  expect(screen.getAllByRole('button', { name: 'Remove tag' })).toHaveLength(8)
+  expect(put).not.toHaveBeenCalled()
 })
 
 it('edits optional display tags and allows removing all tags', async () => {

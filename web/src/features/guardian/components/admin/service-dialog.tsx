@@ -52,6 +52,12 @@ import {
   splitFeatureLines,
   type GuardianServiceForm,
 } from '../../lib/schema'
+import {
+  categoryByTitle,
+  isCategoryTag,
+  SERVICE_CATEGORIES,
+  serviceDisplayTags,
+} from '../../lib/service-category'
 import type { GuardianService } from '../../types'
 import { MacChipIcon } from '../mac-chip-icon'
 
@@ -79,6 +85,7 @@ function toFormValues(service?: GuardianService): GuardianServiceForm {
       subtitle: '',
       description: '',
       features: '',
+      category: '',
       tags: [],
       price: '',
       claude_max_price: '',
@@ -142,7 +149,8 @@ function toFormValues(service?: GuardianService): GuardianServiceForm {
     subtitle: service.subtitle,
     description: service.description,
     features: service.features.join('\n'),
-    tags: service.tags ?? [],
+    category: service.tags?.find(isCategoryTag) ?? '',
+    tags: serviceDisplayTags(service),
     price: centsToYuanInput(service.price_cents),
     claude_max_price: service.claude_max_price_cents
       ? centsToYuanInput(service.claude_max_price_cents)
@@ -258,7 +266,10 @@ export function GuardianServiceDialog(props: {
           subtitle: values.subtitle,
           description: values.description,
           features: splitFeatureLines(values.features),
-          tags: values.tags,
+          tags:
+            values.route !== 'mac_mini' && values.category
+              ? [...values.tags, values.category]
+              : values.tags,
           claude_max_price_cents:
             values.route === 'mac_mini'
               ? (yuanToCents(values.claude_max_price) ?? 0)
@@ -307,6 +318,8 @@ export function GuardianServiceDialog(props: {
     keyName: 'fieldKey',
   })
   const route = form.watch('route')
+  const manualCategory = route !== 'mac_mini' && !!form.watch('category')
+  const automaticCategory = categoryByTitle(form.watch('title'))
   const renewableAccountEnabled = form.watch('renewable_account_enabled')
   const finishedPlan = form.watch('finished_account_plan')
   const baseSales = form.watch('base_sales')
@@ -376,6 +389,29 @@ export function GuardianServiceDialog(props: {
             {fieldError(errors.price?.message)}
           </Field>
         </div>
+
+        {route !== 'mac_mini' && (
+          <Field>
+            <FieldLabel htmlFor='guardian-service-category'>
+              {t('Claude Suite category')}
+            </FieldLabel>
+            <NativeSelect
+              id='guardian-service-category'
+              {...form.register('category')}
+            >
+              <NativeSelectOption value=''>
+                {t('Automatic ({{category}})', {
+                  category: labels.serviceCategory[automaticCategory],
+                })}
+              </NativeSelectOption>
+              {SERVICE_CATEGORIES.map((category) => (
+                <NativeSelectOption key={category} value={category}>
+                  {labels.serviceCategory[category]}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+        )}
 
         {route === 'mac_mini' && (
           <div className='grid gap-4 sm:grid-cols-2'>
@@ -872,7 +908,7 @@ export function GuardianServiceDialog(props: {
                       disabled={
                         save.isPending ||
                         field.value.includes(tag) ||
-                        field.value.length >= 8
+                        field.value.length >= (manualCategory ? 7 : 8)
                       }
                       onClick={() => field.onChange([...field.value, tag])}
                     >
@@ -884,9 +920,13 @@ export function GuardianServiceDialog(props: {
             )}
           />
           <FieldDescription id='guardian-tags-help'>
-            {t(
-              'Optional display labels only. Add, edit or remove them without changing the price. Up to 8 tags, 24 characters each.'
-            )}
+            {manualCategory
+              ? t(
+                  'With a manual category, add up to 7 display tags of 24 characters each.'
+                )
+              : t(
+                  'Optional display labels only. Add, edit or remove them without changing the price. Up to 8 tags, 24 characters each.'
+                )}
           </FieldDescription>
           {fieldError(
             errors.tags?.message ??

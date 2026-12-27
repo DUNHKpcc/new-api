@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import type { ServiceCategory } from '../lib/service-category'
 import type {
   GuardianBillingPeriod,
   GuardianContactType,
@@ -44,6 +45,13 @@ export function useGuardianLabels() {
       vps: t('Remote server'),
       mac_mini: t('Overseas Mac mini'),
       unsure: t('Not sure yet'),
+    }
+    const serviceCategory: Record<ServiceCategory | '', string> = {
+      '': t('Uncategorized'),
+      'guardian:setup': t('Environment setup only'),
+      'guardian:account': t('Ready-made accounts'),
+      'guardian:bundle': t('Setup + account'),
+      'guardian:custom': t('Premium customization'),
     }
     const serviceRoute: Record<GuardianServiceRoute, string> = {
       any: t('Any route'),
@@ -116,6 +124,7 @@ export function useGuardianLabels() {
       itemType,
       serviceStatus,
       orderRoute,
+      serviceCategory,
       serviceRoute,
       os,
       contactType,
