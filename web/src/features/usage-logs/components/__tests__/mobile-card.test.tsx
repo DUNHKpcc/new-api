@@ -337,3 +337,27 @@ it('shows loading placeholders without displaying stale log fields', () => {
     screen.queryByRole('button', { name: /^Model:/ })
   ).not.toBeInTheDocument()
 })
+
+it('labels a no-output upstream failure apart from other errors', () => {
+  const errorLog = { ...log, type: 5, quota: 0, content: 'status_code=500' }
+  renderLogs({
+    logs: [
+      { ...errorLog, id: 11 },
+      {
+        ...log,
+        id: 13,
+        type: 2,
+        quota: 10,
+        other: JSON.stringify({ empty_failure: true }),
+      },
+      {
+        ...errorLog,
+        id: 12,
+        content: 'status_code=400, Invalid signature',
+        other: JSON.stringify({ empty_failure: true }),
+      },
+    ],
+  })
+  expect(screen.getAllByText('Error')).toHaveLength(1)
+  expect(screen.getAllByText('No-output failure')).toHaveLength(2)
+})

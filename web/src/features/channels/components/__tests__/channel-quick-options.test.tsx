@@ -41,12 +41,17 @@ import { CHANNEL_TYPE_ADVANCED_CUSTOM } from '../../lib/advanced-custom'
 import {
   CHANNEL_FORM_DEFAULT_VALUES,
   type ChannelFormValues,
+  transformChannelToFormDefaults,
+  transformFormDataToCreatePayload,
+  transformFormDataToUpdatePayload,
 } from '../../lib/channel-form'
+import { channelSchema } from '../../types'
 import { ChannelQuickOptions } from '../channel-quick-options'
 import type { PassthroughKind } from '../dialogs/passthrough-warning-dialog'
 
 type HarnessProps = {
   channelType?: number
+  sensitiveLocked?: boolean
   layout?: 'stacked' | 'inline'
   values?: Partial<ChannelFormValues>
   confirm: (kind: PassthroughKind) => Promise<boolean>
@@ -80,7 +85,7 @@ function QuickOptionsHarness(props: HarnessProps) {
           >
             <ChannelQuickOptions
               channelType={channelType}
-              sensitiveLocked={false}
+              sensitiveLocked={props.sensitiveLocked ?? false}
               disabled={false}
               layout={props.layout}
               confirmEnablePassthrough={props.confirm}
@@ -261,7 +266,128 @@ describe('body passthrough quick option', () => {
   })
 })
 
-test('task plugin channels hide both passthrough switches', () => {
+describe("don't charge failures without output quick option", () => {
+  const NO_CHARGE_SWITCH = { name: "Don't charge failures without output" }
+
+  test('enabling warns first, waives the charge only after the user confirms and shows the switch in the warning color', async () => {
+    const user = userEvent.setup()
+    const saved: ChannelFormValues[] = []
+    render(
+      <QuickOptionsHarness
+        confirm={() => Promise.resolve(true)}
+        onSave={(values) => saved.push(values)}
+      />
+    )
+    const toggle = screen.getByRole('switch', NO_CHARGE_SWITCH)
+    await user.click(toggle)
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent("Don't charge failures without output?")
+    expect(dialog).toHaveTextContent(
+      'You cover any fees the upstream charges for these requests.'
+    )
+    expect(toggle).not.toBeChecked()
+    await user.click(
+      screen.getByRole('button', { name: 'OK, I understand the risk of loss' })
+    )
+    await waitFor(() => expect(toggle).toBeChecked())
+    expect(toggle).toHaveClass('data-checked:bg-warning')
+    expect(screen.getByRole('switch', BODY_SWITCH)).not.toHaveClass(
+      'data-checked:bg-warning'
+    )
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(saved[0].no_charge_empty_failure).toBe(true)
+  })
+
+  test('locked channels cannot opt in from the inline toolbar', () => {
+    render(
+      <QuickOptionsHarness
+        layout='inline'
+        sensitiveLocked
+        confirm={() => Promise.resolve(true)}
+      />
+    )
+    expect(screen.getByRole('switch', NO_CHARGE_SWITCH)).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
+  })
+
+  test('cancelling the warning keeps charging these failures', async () => {
+    const user = userEvent.setup()
+    render(<QuickOptionsHarness confirm={() => Promise.resolve(true)} />)
+    const toggle = screen.getByRole('switch', NO_CHARGE_SWITCH)
+    await user.click(toggle)
+    await screen.findByRole('alertdialog')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    )
+    expect(toggle).not.toBeChecked()
+  })
+
+  test('switching to a task plugin omits the hidden waiver on save', () => {
+    const payload = transformFormDataToCreatePayload({
+      ...CHANNEL_FORM_DEFAULT_VALUES,
+      type: CHANNEL_TYPE_TASK_PLUGIN,
+      no_charge_empty_failure: true,
+    })
+    expect(JSON.parse(payload.channel.setting ?? '{}')).not.toHaveProperty(
+      'no_charge_empty_failure'
+    )
+  })
+
+  test('turning the waiver off takes effect without a warning', async () => {
+    const user = userEvent.setup()
+    render(
+      <QuickOptionsHarness
+        confirm={() => Promise.resolve(true)}
+        values={{ no_charge_empty_failure: true }}
+      />
+    )
+    const toggle = screen.getByRole('switch', NO_CHARGE_SWITCH)
+    expect(toggle).toBeChecked()
+    await user.click(toggle)
+    expect(toggle).not.toBeChecked()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  test.each([true, false])(
+    'waiver %s survives create, update and reload, and is omitted from settings when off',
+    (enabled) => {
+      const channel = channelSchema.parse({
+        id: 43,
+        name: 'Empty failure channel',
+        type: 14,
+        key: '',
+        status: 1,
+        created_time: 0,
+        test_time: 0,
+        response_time: 0,
+        balance_updated_time: 0,
+        setting: JSON.stringify(
+          enabled ? { no_charge_empty_failure: true } : {}
+        ),
+      })
+      const values = transformChannelToFormDefaults(channel)
+      expect(values.no_charge_empty_failure).toBe(enabled)
+      const payloads = [
+        transformFormDataToCreatePayload(values).channel,
+        transformFormDataToUpdatePayload(values, channel.id),
+      ]
+      for (const payload of payloads) {
+        const setting = JSON.parse(payload.setting ?? '{}')
+        expect(setting.no_charge_empty_failure).toBe(enabled ? true : undefined)
+        expect(
+          transformChannelToFormDefaults({ ...channel, ...payload })
+            .no_charge_empty_failure
+        ).toBe(enabled)
+      }
+    }
+  )
+})
+
+test('task plugin channels hide passthrough and no-output switches', () => {
   render(
     <QuickOptionsHarness
       channelType={CHANNEL_TYPE_TASK_PLUGIN}
@@ -270,6 +396,11 @@ test('task plugin channels hide both passthrough switches', () => {
   )
   expect(screen.queryByRole('switch', BODY_SWITCH)).not.toBeInTheDocument()
   expect(screen.queryByRole('switch', HEADERS_SWITCH)).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('switch', {
+      name: "Don't charge failures without output",
+    })
+  ).not.toBeInTheDocument()
   expect(
     screen.getByRole('switch', { name: 'Auto-disable channel' })
   ).toBeInTheDocument()
