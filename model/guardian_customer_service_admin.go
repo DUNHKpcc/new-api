@@ -11,14 +11,13 @@ import (
 )
 
 type AdminGuardianCustomerServiceFilter struct {
-	UserID        int
-	Keyword       string
-	ItemType      string
-	ExpiryBucket  string
-	Status        string
-	SourceChannel string
-	Page          int
-	PageSize      int
+	UserID       int
+	Keyword      string
+	ItemType     string
+	ExpiryBucket string
+	Status       string
+	Page         int
+	PageSize     int
 }
 
 type AdminGuardianCustomerServiceSummary struct {
@@ -40,7 +39,6 @@ type AdminCreateCustomerServiceRequest struct {
 	InitialOrderID *int                         `json:"initial_order_id"`
 	Title          string                       `json:"title"`
 	AssetLabel     string                       `json:"asset_label"`
-	ResellerID     int                          `json:"reseller_id"`
 	AdminNote      string                       `json:"admin_note"`
 	Items          []GuardianProvisionItemInput `json:"items"`
 }
@@ -96,11 +94,6 @@ func AdminListGuardianCustomerServices(filter AdminGuardianCustomerServiceFilter
 		} else {
 			query = query.Where("status = ?", filter.Status)
 		}
-	}
-	if filter.SourceChannel == "direct" {
-		query = query.Where("reseller_id = 0")
-	} else if filter.SourceChannel == "reseller" {
-		query = query.Where("reseller_id > 0")
 	}
 	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
 		pattern := "%" + kw + "%"
@@ -177,7 +170,6 @@ func AdminCreateGuardianCustomerService(actorID int, req AdminCreateCustomerServ
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		userID := req.UserID
 		serviceID := req.ServiceID
-		resellerID := req.ResellerID
 		title := req.Title
 		var initialOrder *GuardianServiceOrder
 		if req.InitialOrderID != nil && *req.InitialOrderID > 0 {
@@ -204,12 +196,6 @@ func AdminCreateGuardianCustomerService(actorID int, req AdminCreateCustomerServ
 			if title == "" {
 				title = ord.ServiceTitle
 			}
-			if ord.ResellerCode != "" {
-				var sale GuardianResellerSale
-				if err := tx.First(&sale, ord.ID).Error; err == nil {
-					resellerID = sale.ResellerID
-				}
-			}
 		}
 		if userID <= 0 || serviceID <= 0 {
 			return errors.New("请指定有效的用户和关联商品")
@@ -230,12 +216,6 @@ func AdminCreateGuardianCustomerService(actorID int, req AdminCreateCustomerServ
 		if title == "" {
 			title = svc.Title
 		}
-		if resellerID > 0 {
-			var reseller GuardianReseller
-			if err := tx.First(&reseller, "user_id = ?", resellerID).Error; err != nil {
-				return errors.New("指定代理不存在")
-			}
-		}
 		kind := "deployment"
 		if svc.Route == "mac_mini" {
 			kind = "mac_mini"
@@ -251,7 +231,6 @@ func AdminCreateGuardianCustomerService(actorID int, req AdminCreateCustomerServ
 			Status:         "active",
 			Source:         "backfill",
 			AdminNote:      req.AdminNote,
-			ResellerID:     resellerID,
 			CreatedAt:      now,
 			UpdatedAt:      now,
 		}

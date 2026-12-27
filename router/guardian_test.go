@@ -96,14 +96,14 @@ type guardianRC54AccountStatus struct {
 
 func (guardianRC54AccountStatus) TableName() string { return "guardian_account_statuses" }
 
-// rc.51 order schema immediately before reseller support.
-type guardianOrderBeforeReseller struct {
+// rc.51 order schema.
+type guardianRC51Order struct {
 	Legacy              guardianOrderBeforePeriod `gorm:"embedded"`
 	BillingPeriod       string                    `gorm:"type:varchar(16)"`
 	ClaudeMaxPriceCents int64
 }
 
-func (guardianOrderBeforeReseller) TableName() string { return "guardian_service_orders" }
+func (guardianRC51Order) TableName() string { return "guardian_service_orders" }
 
 type guardianRC52ServiceOrder struct {
 	ClaudeUltraPriceCents     int64  `json:"claude_ultra_price_cents"`
@@ -137,38 +137,6 @@ type guardianRC52ServiceOrder struct {
 }
 
 func (guardianRC52ServiceOrder) TableName() string { return "guardian_service_orders" }
-
-type guardianRC52Reseller struct {
-	UserID    int    `json:"user_id" gorm:"primaryKey;autoIncrement:false"`
-	Status    string `json:"status" gorm:"type:varchar(16);not null"`
-	Code      string `json:"code" gorm:"type:varchar(32);not null;uniqueIndex"`
-	CreatedBy int    `json:"created_by"`
-	CreatedAt int64  `json:"created_at"`
-	UpdatedAt int64  `json:"updated_at"`
-}
-
-func (guardianRC52Reseller) TableName() string { return "guardian_resellers" }
-
-type guardianRC52ResellerOffer struct {
-	UltraSupplyCents   int64 `json:"ultra_supply_cents"`
-	UltraRetailCents   int64 `json:"ultra_retail_cents"`
-	ID                 int   `json:"id"`
-	ResellerID         int   `json:"reseller_id" gorm:"uniqueIndex:ux_guardian_offer,priority:1"`
-	ServiceID          int   `json:"service_id" gorm:"uniqueIndex:ux_guardian_offer,priority:2"`
-	Granted            bool  `json:"granted"`
-	Listed             bool  `json:"listed"`
-	SupplyCents        int64 `json:"supply_cents"`
-	QuarterSupplyCents int64 `json:"quarter_supply_cents"`
-	AnnualSupplyCents  int64 `json:"annual_supply_cents"`
-	MaxSupplyCents     int64 `json:"max_supply_cents"`
-	RetailCents        int64 `json:"retail_cents"`
-	QuarterRetailCents int64 `json:"quarter_retail_cents"`
-	AnnualRetailCents  int64 `json:"annual_retail_cents"`
-	MaxRetailCents     int64 `json:"max_retail_cents"`
-	UpdatedAt          int64 `json:"updated_at"`
-}
-
-func (guardianRC52ResellerOffer) TableName() string { return "guardian_reseller_offers" }
 
 // rc.53 schemas preserve the released data shape for upgrade verification.
 type guardianRC53Service struct {
@@ -256,65 +224,6 @@ type guardianRC53Receipt struct {
 }
 
 func (guardianRC53Receipt) TableName() string { return "guardian_receipts" }
-
-type guardianRC53Supply struct {
-	UltraSupplyCents   int64 `json:"ultra_supply_cents"`
-	Granted            bool  `json:"granted"`
-	SupplyCents        int64 `json:"supply_cents"`
-	QuarterSupplyCents int64 `json:"quarter_supply_cents"`
-	AnnualSupplyCents  int64 `json:"annual_supply_cents"`
-	MaxSupplyCents     int64 `json:"max_supply_cents"`
-}
-type guardianRC53Offer struct {
-	FollowTier         bool  `json:"follow_tier"`
-	UltraSupplyCents   int64 `json:"ultra_supply_cents"`
-	UltraRetailCents   int64 `json:"ultra_retail_cents"`
-	ID                 int   `json:"id"`
-	ResellerID         int   `json:"reseller_id" gorm:"uniqueIndex:ux_guardian_offer,priority:1"`
-	ServiceID          int   `json:"service_id" gorm:"uniqueIndex:ux_guardian_offer,priority:2"`
-	Granted            bool  `json:"granted"`
-	Listed             bool  `json:"listed"`
-	SupplyCents        int64 `json:"supply_cents"`
-	QuarterSupplyCents int64 `json:"quarter_supply_cents"`
-	AnnualSupplyCents  int64 `json:"annual_supply_cents"`
-	MaxSupplyCents     int64 `json:"max_supply_cents"`
-	RetailCents        int64 `json:"retail_cents"`
-	QuarterRetailCents int64 `json:"quarter_retail_cents"`
-	AnnualRetailCents  int64 `json:"annual_retail_cents"`
-	MaxRetailCents     int64 `json:"max_retail_cents"`
-	UpdatedAt          int64 `json:"updated_at"`
-}
-
-func (guardianRC53Offer) TableName() string { return "guardian_reseller_offers" }
-
-type guardianRC53Sale struct {
-	UltraSupplyCents   int64  `json:"ultra_supply_cents"`
-	RefundTermsVersion string `json:"refund_terms_version" gorm:"type:varchar(32)"`
-	OrderID            int    `json:"order_id" gorm:"primaryKey;autoIncrement:false"`
-	ResellerID         int    `json:"reseller_id" gorm:"index"`
-	SupplyCents        int64  `json:"supply_cents"`
-	MaxSupplyCents     int64  `json:"max_supply_cents"`
-	FeeBPS             int64  `json:"fee_bps"`
-	EstimatedFeeCents  int64  `json:"estimated_fee_cents"`
-	ActualFeeCents     int64  `json:"actual_fee_cents"`
-	FeeConfirmedAt     int64  `json:"fee_confirmed_at"`
-	FeeReference       string `json:"-" gorm:"type:varchar(128)"`
-	RefundState        string `json:"refund_state" gorm:"type:varchar(16)"`
-	RefundCents        int64  `json:"refund_cents"`
-	ReturnedFeeCents   int64  `json:"returned_fee_cents"`
-	RefundReference    string `json:"-" gorm:"type:varchar(128)"`
-}
-
-func (guardianRC53Sale) TableName() string { return "guardian_reseller_sales" }
-
-type guardianRC53Tier struct {
-	Tier      int                `json:"tier" gorm:"primaryKey;autoIncrement:false"`
-	ServiceID int                `json:"service_id" gorm:"primaryKey;autoIncrement:false"`
-	Supply    guardianRC53Supply `gorm:"embedded"`
-	UpdatedAt int64              `json:"updated_at"`
-}
-
-func (guardianRC53Tier) TableName() string { return "guardian_tier_supplies" }
 
 type guardianRC54Service struct {
 	Legacy                guardianRC53Service    `gorm:"embedded"`
@@ -428,27 +337,22 @@ func TestGuardianLifecycle(t *testing.T) {
 				require.NoError(t, db.Create(&guardianOrderBeforePeriod{AmountCents: 19900, TradeNo: "historical-" + suffix, ServiceID: legacy.ID, Status: "delivered"}).Error)
 			}
 			if os.Getenv("TEST_GUARDIAN_UPGRADE") == "1" {
-				require.NoError(t, db.AutoMigrate(&guardianOrderBeforeReseller{}))
-				require.NoError(t, db.Create(&guardianOrderBeforeReseller{Legacy: guardianOrderBeforePeriod{TradeNo: "rc51-" + suffix, AmountCents: 180000, Status: "delivered"}, BillingPeriod: "quarterly", ClaudeMaxPriceCents: 30000}).Error)
+				require.NoError(t, db.AutoMigrate(&guardianRC51Order{}))
+				require.NoError(t, db.Create(&guardianRC51Order{Legacy: guardianOrderBeforePeriod{TradeNo: "rc51-" + suffix, AmountCents: 180000, Status: "delivered"}, BillingPeriod: "quarterly", ClaudeMaxPriceCents: 30000}).Error)
 			}
 			if os.Getenv("TEST_GUARDIAN_UPGRADE") == "1" {
-				require.NoError(t, db.AutoMigrate(&guardianRC52ServiceOrder{}, &guardianRC52Reseller{}, &guardianRC52ResellerOffer{}))
-				require.NoError(t, db.Create(&guardianRC52Reseller{UserID: users[1].Id, Status: "active", Code: "rc52-" + suffix}).Error)
-				require.NoError(t, db.Create(&guardianRC52ResellerOffer{ResellerID: users[1].Id, ServiceID: legacy.ID, Granted: true, Listed: true, SupplyCents: 10000, RetailCents: 19900}).Error)
+				require.NoError(t, db.AutoMigrate(&guardianRC52ServiceOrder{}))
 				require.NoError(t, db.Create(&guardianRC52ServiceOrder{TradeNo: "rc52-order-" + suffix, UserID: users[1].Id, ServiceID: legacy.ID, ServiceTitle: "rc52 original", AmountCents: 19900, PaidAt: 123, Status: "delivered"}).Error)
 			}
 			var rc53Product guardianRC53Service
 			var rc53Order guardianRC53Order
 			if os.Getenv("TEST_GUARDIAN_RC53_UPGRADE") == "1" {
-				require.NoError(t, db.AutoMigrate(&guardianRC53Service{}, &guardianRC53Order{}, &guardianRC53Receipt{}, &guardianRC53Offer{}, &guardianRC53Sale{}, &guardianRC53Tier{}))
+				require.NoError(t, db.AutoMigrate(&guardianRC53Service{}, &guardianRC53Order{}, &guardianRC53Receipt{}))
 				rc53Product = guardianRC53Service{Title: "rc53 Mac", Route: "mac_mini", Enabled: true, PriceCents: 50000, ClaudeMaxPriceCents: 90000, ClaudeUltraPriceCents: 200000, InvoiceEnabled: true, Features: model.GuardianFeatures{"preserve"}}
 				require.NoError(t, db.Create(&rc53Product).Error)
 				rc53Order = guardianRC53Order{TradeNo: "rc53-" + suffix, UserID: users[0].Id, ServiceID: rc53Product.ID, AmountCents: 250000, ClaudeUltraPriceCents: 200000, InvoiceInformation: "original invoice", DiscoveryChannel: "github", PaidAt: 123, Status: "delivered"}
 				require.NoError(t, db.Create(&rc53Order).Error)
 				require.NoError(t, db.Create(&guardianRC53Receipt{OrderID: rc53Order.ID, Number: "rc53-receipt-" + suffix, AmountCents: 250000, UltraCents: 200000}).Error)
-				require.NoError(t, db.Create(&guardianRC53Offer{ResellerID: users[2].Id, ServiceID: rc53Product.ID, SupplyCents: 40000, UltraSupplyCents: 190000, UltraRetailCents: 200000, Granted: true, Listed: true, FollowTier: true}).Error)
-				require.NoError(t, db.Create(&guardianRC53Sale{OrderID: rc53Order.ID, ResellerID: users[2].Id, SupplyCents: 230000, UltraSupplyCents: 190000}).Error)
-				require.NoError(t, db.Create(&guardianRC53Tier{Tier: 3, ServiceID: rc53Product.ID, Supply: guardianRC53Supply{SupplyCents: 40000, UltraSupplyCents: 190000, Granted: true}}).Error)
 			}
 			var rc54Order guardianRC54Order
 			if os.Getenv("TEST_GUARDIAN_TERMS_UPGRADE") == "1" {
@@ -458,7 +362,7 @@ func TestGuardianLifecycle(t *testing.T) {
 				require.NoError(t, db.Create(&guardianRC54Receipt{Legacy: guardianRC53Receipt{OrderID: rc54Order.Legacy.ID, Number: "rc54-" + suffix, AmountCents: 30000, PaidAt: 123}, ProCents: 10000}).Error)
 			}
 			for range 2 {
-				require.NoError(t, db.AutoMigrate(&model.ExternalRevenueRecord{}, &model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReseller{}, &model.GuardianResellerEvent{}, &model.GuardianResellerOperation{}, &model.GuardianResellerSetting{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}, &model.GuardianReceipt{}, &model.GuardianResellerSale{}, &model.GuardianResellerWithdrawal{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
+				require.NoError(t, db.AutoMigrate(&model.ExternalRevenueRecord{}, &model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReceipt{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
 			}
 			if os.Getenv("TEST_GUARDIAN_RC68_UPGRADE") == "1" {
 				var initial model.GuardianServiceOrder
@@ -523,36 +427,11 @@ func TestGuardianLifecycle(t *testing.T) {
 				require.NoError(t, db.First(&receipt, order.ID).Error)
 				assert.EqualValues(t, 200000, receipt.UltraCents)
 				assert.Zero(t, receipt.ProCents)
-				var offer model.GuardianResellerOffer
-				require.NoError(t, db.Where("service_id = ?", product.ID).First(&offer).Error)
-				assert.True(t, offer.FollowTier)
-				assert.EqualValues(t, 190000, offer.UltraSupplyCents)
-				assert.Zero(t, offer.ProSupplyCents)
-				var sale model.GuardianResellerSale
-				require.NoError(t, db.First(&sale, order.ID).Error)
-				assert.EqualValues(t, 230000, sale.SupplyCents)
-				assert.Zero(t, sale.ProSupplyCents)
-				var tier model.GuardianTierSupply
-				require.NoError(t, db.Where("service_id = ?", product.ID).First(&tier).Error)
-				assert.EqualValues(t, 190000, tier.UltraSupplyCents)
-				assert.Zero(t, tier.ProSupplyCents)
 				require.NoError(t, db.Delete(&receipt).Error)
-				require.NoError(t, db.Delete(&sale).Error)
-				require.NoError(t, db.Delete(&offer).Error)
-				require.NoError(t, db.Delete(&tier).Error)
 				require.NoError(t, db.Delete(&order).Error)
 				require.NoError(t, db.Delete(&product).Error)
 			}
 			if legacy.ID != 0 {
-				var oldReseller model.GuardianReseller
-				require.NoError(t, db.First(&oldReseller, "user_id = ?", users[1].Id).Error)
-				assert.Zero(t, oldReseller.Tier)
-				oldOffers, err := model.ListGuardianResellerOffers(users[1].Id)
-				require.NoError(t, err)
-				require.Len(t, oldOffers, 1)
-				assert.False(t, oldOffers[0].FollowTier)
-				assert.EqualValues(t, 10000, oldOffers[0].SupplyCents)
-				assert.EqualValues(t, 19900, oldOffers[0].RetailCents)
 				var oldOrder model.GuardianServiceOrder
 				require.NoError(t, db.Where("trade_no = ?", "rc52-order-"+suffix).First(&oldOrder).Error)
 				assert.Empty(t, oldOrder.DiscoveryChannel)
@@ -560,8 +439,6 @@ func TestGuardianLifecycle(t *testing.T) {
 				assert.EqualValues(t, 19900, oldOrder.AmountCents)
 				assert.EqualValues(t, 123, oldOrder.PaidAt)
 				require.NoError(t, db.Delete(&oldOrder).Error)
-				require.NoError(t, db.Delete(&oldReseller).Error)
-				require.NoError(t, db.Delete(&oldOffers).Error)
 
 				var released model.GuardianServiceOrder
 				require.NoError(t, db.Where("trade_no = ?", "rc51-"+suffix).First(&released).Error)
@@ -569,7 +446,6 @@ func TestGuardianLifecycle(t *testing.T) {
 				assert.Equal(t, "quarterly", released.BillingPeriod)
 				assert.EqualValues(t, 30000, released.ClaudeMaxPriceCents)
 				assert.Zero(t, released.ClaudeUltraPriceCents)
-				assert.Empty(t, released.ResellerCode)
 				assert.Zero(t, released.CustomerServiceID)
 
 				var migratedStatus model.GuardianAccountStatus
@@ -1187,7 +1063,12 @@ func TestGuardianLifecycle(t *testing.T) {
 			require.NoError(t, db.Model(&model.GuardianService{}).Where("id = ?", id).Updates(map[string]any{"enabled": true, "price_cents": 0}).Error)
 			assert.Equal(t, false, decode(request("POST", "/api/guardian/orders", tokens[0], orderBody))["success"])
 			require.NoError(t, db.Model(&model.GuardianService{}).Where("id = ?", id).Update("price_cents", 59901).Error)
-			checkout := decode(request("POST", "/api/guardian/orders", tokens[0], orderBody))
+			// Old checkout links cannot override the platform price or silently accept a changed quote.
+			staleQuote := strings.Replace(orderBody, `"service_id":`, `"reseller_code":"old","expected_amount_cents":49900,"service_id":`, 1)
+			rejected := decode(request("POST", "/api/guardian/orders", tokens[0], staleQuote))
+			require.Equal(t, false, rejected["success"])
+			assert.Contains(t, rejected["message"], "报价已变更")
+			checkout := decode(request("POST", "/api/guardian/orders", tokens[0], strings.Replace(staleQuote, "49900", "59901", 1)))
 			require.Equal(t, true, checkout["success"])
 			pay := checkout["data"].(map[string]any)
 			trade := pay["trade_no"].(string)
@@ -1354,7 +1235,7 @@ func TestGuardianLifecycle(t *testing.T) {
 			assert.Equal(t, "进度说明", change["before"].(map[string]any)["admin_note"])
 			assert.Equal(t, "refund note", change["after"].(map[string]any)["admin_note"])
 			for range 2 {
-				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReseller{}, &model.GuardianResellerEvent{}, &model.GuardianResellerOperation{}, &model.GuardianResellerSetting{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}, &model.GuardianReceipt{}, &model.GuardianResellerSale{}, &model.GuardianResellerWithdrawal{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
+				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReceipt{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
 			}
 			var persistedAnomaly model.GuardianPaymentAnomaly
 			require.NoError(t, db.Where("order_id = ?", order.ID).First(&persistedAnomaly).Error)
@@ -1429,7 +1310,7 @@ func TestGuardianLifecycle(t *testing.T) {
 			assert.NotContains(t, accessLog.String(), operation_setting.EpayKey)
 			// Repeated migrations preserve rows, zero-valued fields, JSON arrays and unique order numbers.
 			for range 2 {
-				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReseller{}, &model.GuardianResellerEvent{}, &model.GuardianResellerOperation{}, &model.GuardianResellerSetting{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}, &model.GuardianReceipt{}, &model.GuardianResellerSale{}, &model.GuardianResellerWithdrawal{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
+				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReceipt{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
 			}
 			require.NoError(t, db.First(&order, order.ID).Error)
 			replacement := strings.Replace(payload, `"enabled":true,`, ``, 1)
@@ -1524,349 +1405,19 @@ func TestGuardianLifecycle(t *testing.T) {
 			assert.Equal(t, "", rows[queued["second"].ID]["queue_start_date"])
 			assert.Equal(t, false, setQueue(`{"daily_capacity":-1,"extra_slots":0,"paused":false,"resume_at":0}`)["success"])
 
-			t.Run("reseller money permissions renewals and full refund", func(t *testing.T) {
-				adminID, resellerID, buyerID := users[1].Id, users[2].Id, users[0].Id
-				require.NoError(t, db.Create(&model.GuardianTierSupply{Tier: 1, ServiceID: id, GuardianSupplyRequest: model.GuardianSupplyRequest{Granted: true, SupplyCents: 10000}}).Error)
-				accessPath := fmt.Sprintf("/api/guardian/admin/resellers/%d", resellerID)
-				assert.Equal(t, http.StatusForbidden, request("PUT", accessPath, tokens[2], `{"status":"active","reason":"unauthorized"}`).Code)
-				assert.Equal(t, http.StatusForbidden, request("PUT", accessPath, pat, `{"status":"active","reason":"token"}`).Code)
-				require.Equal(t, true, decode(request("PUT", accessPath, tokens[1], `{"tier":1,"status":"active","reason":"Approved reseller"}`))["success"])
-				resellerList := request("GET", "/api/guardian/admin/resellers", tokens[1], "")
-				resellerListData := decode(resellerList)
-				require.Equal(t, true, resellerListData["success"])
-				resellers := resellerListData["data"].([]any)
-				require.Len(t, resellers, 1)
-				assert.Equal(t, users[2].Username, resellers[0].(map[string]any)["username"])
-				assert.EqualValues(t, resellerID, resellers[0].(map[string]any)["user_id"])
-				assert.NotContains(t, resellerList.Body.String(), "password")
-				assert.Equal(t, http.StatusForbidden, request("GET", "/api/guardian/admin/resellers", tokens[0], "").Code)
-				assert.Equal(t, http.StatusForbidden, request("GET", "/api/guardian/admin/resellers", pat, "").Code)
-				reseller, err := model.GetGuardianReseller(resellerID)
-				require.NoError(t, err)
-				require.NotNil(t, reseller)
-				require.NoError(t, model.SaveGuardianResellerSetting(adminID, 60))
-				product := model.GuardianService{Title: "Reseller Mac", Route: "mac_mini", Enabled: true, PriceCents: 30000, QuarterPriceCents: 90000, AnnualPriceCents: 300000, ClaudeMaxPriceCents: 10000, ClaudeUltraPriceCents: 250000}
-				require.NoError(t, db.Create(&product).Error)
-				require.NoError(t, model.SaveGuardianSupply(resellerID, product.ID, adminID, model.GuardianSupplyRequest{Granted: true, SupplyCents: 20000, QuarterSupplyCents: 60000, AnnualSupplyCents: 240000, MaxSupplyCents: 7000, UltraSupplyCents: 200000}))
-				require.Error(t, model.SaveGuardianRetail(resellerID, product.ID, model.GuardianRetailRequest{Listed: true, RetailCents: 20000}))
-				require.NoError(t, model.SaveGuardianRetail(resellerID, product.ID, model.GuardianRetailRequest{Listed: true, RetailCents: 26000, QuarterRetailCents: 78000, AnnualRetailCents: 280000, MaxRetailCents: 8000, UltraRetailCents: 250000}))
-				catalogResponse := request("GET", "/api/guardian/resellers/"+reseller.Code, "", "")
-				require.Equal(t, true, decode(catalogResponse)["success"])
-				assert.NotContains(t, catalogResponse.Body.String(), "supply_cents")
-				assert.NotContains(t, catalogResponse.Body.String(), "fee_bps")
-				expected := int64(26000)
-				req := model.GuardianOrderRequest{AcceptAfterSalesTerms: true, AfterSalesTerms: "test terms", DiscoveryChannel: "github", ServiceID: product.ID, Route: "mac_mini", BillingPeriod: "monthly", PaymentMethod: "alipay", OS: "macos", ContactType: "telegram", Contact: "@buyer-private", Note: "private-note", ResellerCode: reseller.Code, ExpectedAmountCents: &expected, AcceptRefundFee: true}
-				_, err = model.CreateGuardianOrder(resellerID, req)
-				require.ErrorContains(t, err, "自己")
-				t.Run("IP uses platform price without reseller markup", func(t *testing.T) {
-					require.NoError(t, db.Model(&product).Updates(map[string]any{"route": "vps", "ip_enabled": true, "ip_options": model.GuardianIPOptions{{ID: "ip", Name: "Static IP", PriceCents: 5000, QuarterPriceCents: 14000, AnnualPriceCents: 50000, Enabled: true}}}).Error)
-					t.Cleanup(func() {
-						require.NoError(t, db.Model(&product).Updates(map[string]any{"route": "mac_mini", "ip_enabled": false, "ip_options": model.GuardianIPOptions{}}).Error)
-					})
-					ipReq := req
-					amount := int64(76000)
-					ipReq.Route = "vps"
-					ipReq.BillingPeriod = ""
-					ipReq.IPOptionID = "ip"
-					ipReq.IPBillingPeriod = "yearly"
-					ipReq.ExpectedAmountCents = &amount
-					ipOrder, err := model.CreateGuardianOrder(buyerID, ipReq)
-					require.NoError(t, err)
-					var sale model.GuardianResellerSale
-					require.NoError(t, db.First(&sale, ipOrder.ID).Error)
-					assert.EqualValues(t, 76000, ipOrder.AmountCents)
-					assert.EqualValues(t, 70000, sale.SupplyCents)
-					assert.EqualValues(t, 50000, ipOrder.IPOptionPriceCents)
-					assert.EqualValues(t, 156, sale.EstimatedFeeCents)
-					before, err := model.GetGuardianResellerBalance(resellerID)
-					require.NoError(t, err)
-					require.NoError(t, db.Model(ipOrder).Updates(map[string]any{"paid_at": time.Now().Unix(), "status": "paid"}).Error)
-					pending, err := model.GetGuardianResellerBalance(resellerID)
-					require.NoError(t, err)
-					assert.EqualValues(t, 5844, pending.PendingCents-before.PendingCents)
-					fee := model.GuardianFeeConfirmation{FeeCents: 760, Reference: "ip-channel-statement"}
-					require.NoError(t, model.ConfirmGuardianResellerFee(ipOrder.ID, users[1].Id, fee))
-					require.NoError(t, model.ConfirmGuardianResellerFee(ipOrder.ID, users[1].Id, fee))
-					view, err := model.GetGuardianResellerOrder(ipOrder.ID)
-					require.NoError(t, err)
-					assert.EqualValues(t, 760, view.ActualFeeCents)
-					assert.EqualValues(t, 260, view.SettlementFeeCents)
-					confirmed, err := model.GetGuardianResellerBalance(resellerID)
-					require.NoError(t, err)
-					assert.EqualValues(t, 5740, confirmed.PendingCents-before.PendingCents)
-
-					require.NoError(t, db.Delete(&sale).Error)
-					require.NoError(t, db.Where("order_id = ?", ipOrder.ID).Delete(&model.GuardianOrderEvent{}).Error)
-					require.NoError(t, db.Delete(ipOrder).Error)
-				})
-				for _, variant := range []struct {
-					period         string
-					addon          bool
-					amount, supply int64
-				}{
-					{"quarterly", false, 78000, 60000}, {"yearly", true, 288000, 247000},
+			t.Run("retired storefront, management and withdrawal routes are unavailable", func(t *testing.T) {
+				for _, route := range []struct{ method, path string }{
+					{"GET", "/api/guardian/resellers/old"},
+					{"GET", "/api/guardian/reseller"},
+					{"POST", "/api/guardian/reseller/withdrawals"},
+					{"GET", "/api/guardian/admin/resellers"},
+					{"POST", "/api/guardian/admin/tier-supplies"},
+					{"GET", "/api/guardian/admin/orders/1/reseller"},
 				} {
-					variantReq := req
-					variantReq.BillingPeriod, variantReq.AddClaudeMax, variantReq.ExpectedAmountCents = variant.period, variant.addon, &variant.amount
-					variantOrder, err := model.CreateGuardianOrder(buyerID, variantReq)
-					require.NoError(t, err)
-					var snapshot model.GuardianResellerSale
-					require.NoError(t, db.First(&snapshot, variantOrder.ID).Error)
-					assert.Equal(t, variant.amount, variantOrder.AmountCents)
-					assert.Equal(t, variant.supply, snapshot.SupplyCents)
-					assert.Equal(t, "deduct_channel_fee_v1", snapshot.RefundTermsVersion)
-					_, err = model.CancelGuardianOrder(buyerID, variantOrder.ID)
-					require.NoError(t, err)
+					assert.Equal(t, http.StatusNotFound, request(route.method, route.path, tokens[1], "").Code, route.path)
 				}
-
-				ultraReq := req
-				ultraTotal := int64(276000)
-				ultraReq.AddClaudeUltra, ultraReq.ExpectedAmountCents = true, &ultraTotal
-				ultraOrder, err := model.CreateGuardianOrder(buyerID, ultraReq)
-				require.NoError(t, err)
-				var ultraSale model.GuardianResellerSale
-				require.NoError(t, db.First(&ultraSale, ultraOrder.ID).Error)
-				assert.EqualValues(t, 250000, ultraOrder.ClaudeUltraPriceCents)
-				assert.Zero(t, ultraOrder.ClaudeMaxPriceCents)
-				assert.EqualValues(t, 220000, ultraSale.SupplyCents)
-				assert.EqualValues(t, 200000, ultraSale.UltraSupplyCents)
-				assert.Zero(t, ultraSale.MaxSupplyCents)
-				assert.EqualValues(t, 1656, ultraSale.EstimatedFeeCents)
-				require.Error(t, model.SaveGuardianRetail(resellerID, product.ID, model.GuardianRetailRequest{Listed: true, RetailCents: 26000, UltraRetailCents: 200000}))
-				require.NoError(t, model.SaveGuardianRetail(resellerID, product.ID, model.GuardianRetailRequest{Listed: true, RetailCents: 26000}))
-				_, err = model.CreateGuardianOrder(buyerID, ultraReq)
-				require.ErrorContains(t, err, "Ultra")
-				require.NoError(t, db.First(&ultraSale, ultraOrder.ID).Error)
-				assert.EqualValues(t, 220000, ultraSale.SupplyCents)
-				_, err = model.CancelGuardianOrder(buyerID, ultraOrder.ID)
-				require.NoError(t, err)
-				wrong := req
-				wrong.AcceptRefundFee = false
-				_, err = model.CreateGuardianOrder(buyerID, wrong)
-				require.Error(t, err)
-				wrongPrice := int64(1)
-				wrong = req
-				wrong.ExpectedAmountCents = &wrongPrice
-				_, err = model.CreateGuardianOrder(buyerID, wrong)
-				require.ErrorContains(t, err, "报价")
-				order, err := model.CreateGuardianOrder(buyerID, req)
-				require.NoError(t, err)
-				require.NoError(t, model.SaveGuardianRetail(resellerID, product.ID, model.GuardianRetailRequest{Listed: true, RetailCents: 27000}))
-				require.NoError(t, model.CompleteGuardianOrder(order.TradeNo, "fixture", "260.00", "alipay"))
-				require.NoError(t, model.CompleteGuardianOrder(order.TradeNo, "fixture-replay", "260.00", "alipay"))
-				var saleCount int64
-				require.NoError(t, db.Model(&model.GuardianResellerSale{}).Where("order_id = ?", order.ID).Count(&saleCount).Error)
-				assert.EqualValues(t, 1, saleCount)
-				financePath := fmt.Sprintf("/api/guardian/admin/orders/%d/reseller", order.ID)
-				finance := decode(request("GET", financePath, tokens[1], ""))
-				require.Equal(t, true, finance["success"])
-				financeData := finance["data"].(map[string]any)
-				assert.EqualValues(t, order.ID, financeData["order_id"])
-				assert.EqualValues(t, resellerID, financeData["reseller_id"])
-				assert.EqualValues(t, 20000, financeData["supply_cents"])
-				assert.EqualValues(t, 26000, financeData["amount_cents"])
-				assert.Equal(t, http.StatusForbidden, request("GET", financePath, tokens[2], "").Code)
-				assert.Equal(t, http.StatusForbidden, request("GET", financePath, pat, "").Code)
-				assert.Equal(t, false, decode(request("GET", "/api/guardian/admin/orders/999999/reseller", tokens[1], ""))["success"])
-				view := request("GET", "/api/guardian/reseller/orders", tokens[2], "")
-				require.Equal(t, true, decode(view)["success"])
-				for _, secret := range []string{"buyer-private", "private-note", "admin_note", "contact_type", "contact", "user_id"} {
-					assert.NotContains(t, view.Body.String(), secret)
-				}
-				assert.Equal(t, http.StatusForbidden, request("GET", "/api/guardian/reseller/orders", tokens[0], "").Code)
-				_, err = model.UpdateGuardianOrder(order.ID, adminID, "in_progress", "Internal note")
-				require.NoError(t, err)
-				delivered, err := model.UpdateGuardianOrder(order.ID, adminID, "delivered", "Internal note")
-				require.NoError(t, err)
-				require.Positive(t, delivered.CustomerServiceID)
-				balance, err := model.GetGuardianResellerBalance(resellerID)
-				require.NoError(t, err)
-				assert.EqualValues(t, 5844, balance.PendingCents)
-				assert.Zero(t, balance.AvailableCents)
-				missingFee := decode(request("PUT", fmt.Sprintf("/api/guardian/admin/reseller-orders/%d/fee", order.ID), tokens[1], `{"reference":"missing-fee"}`))
-				assert.Equal(t, false, missingFee["success"])
-				require.NoError(t, model.ConfirmGuardianResellerFee(order.ID, adminID, model.GuardianFeeConfirmation{FeeCents: 156, Reference: "channel-bill"}))
-				require.NoError(t, db.Model(order).Update("delivered_at", time.Now().Unix()-8*86400).Error)
-				balance, err = model.GetGuardianResellerBalance(resellerID)
-				require.NoError(t, err)
-				assert.EqualValues(t, 5844, balance.AvailableCents)
-				quote, err := model.GetGuardianRenewalQuote(buyerID, delivered.CustomerServiceID)
-				require.NoError(t, err)
-				assert.EqualValues(t, 27000, quote.Service.PriceCents)
-				assert.Equal(t, reseller.Code, quote.ResellerCode)
-				_, err = model.GetGuardianRenewalQuote(resellerID, delivered.CustomerServiceID)
-				require.Error(t, err)
-				renewal := req
-				renewal.CustomerServiceID = delivered.CustomerServiceID
-				renewal.ResellerCode = "forged-other-code"
-				renewPrice := int64(27000)
-				renewal.ExpectedAmountCents = &renewPrice
-				renewed, err := model.CreateGuardianOrder(buyerID, renewal)
-				require.NoError(t, err)
-				assert.Equal(t, reseller.Code, renewed.ResellerCode)
-				_, err = model.CancelGuardianOrder(buyerID, renewed.ID)
-				require.NoError(t, err)
-
-				withdrawal := model.GuardianWithdrawalRequest{AmountCents: 5000, Account: "test-recipient", PayeeName: "Test payee", RequestKey: "reseller-withdrawal-" + suffix}
-				require.NoError(t, withdrawal.Validate())
-				body, err := common.Marshal(withdrawal)
-				require.NoError(t, err)
-				assert.NotEqual(t, true, decode(request("POST", "/api/guardian/reseller/withdrawals", tokens[2], string(body)))["success"])
-				identity, err := service.ParseAccessToken(tokens[2])
-				require.NoError(t, err)
-				operation := service.VerificationOperation{Scope: service.VerificationScopeGuardianWithdrawal, Context: body}
-				binding, err := service.BindVerificationOperation(operation)
-				require.NoError(t, err)
-				proof, _, err := service.IssueSecurityProof(identity, service.VerificationMethodPassword, binding)
-				require.NoError(t, err)
-				sendWithdrawal := func(payload string, proofToken string) *httptest.ResponseRecorder {
-					req := httptest.NewRequest("POST", "/api/guardian/reseller/withdrawals", strings.NewReader(payload))
-					req.Header.Set("Content-Type", "application/json")
-					req.Header.Set("Authorization", "Bearer "+tokens[2])
-					req.Header.Set("X-Security-Proof", proofToken)
-					response := httptest.NewRecorder()
-					engine.ServeHTTP(response, req)
-					return response
-				}
-				changed := withdrawal
-				changed.Account = "different-recipient"
-				changedBody, err := common.Marshal(changed)
-				require.NoError(t, err)
-				assert.NotEqual(t, true, decode(sendWithdrawal(string(changedBody), proof))["success"])
-				accepted := decode(sendWithdrawal(string(body), proof))
-				require.Equal(t, true, accepted["success"], accepted)
-				assert.NotEqual(t, true, decode(sendWithdrawal(string(body), proof))["success"], "one-use proof cannot be replayed")
-				expiredProof, _, err := service.IssueSecurityProof(identity, service.VerificationMethodPassword, binding)
-				require.NoError(t, err)
-				require.NoError(t, db.Model(&model.AuthFlow{}).Where("user_id = ? AND purpose = ?", resellerID, model.AuthFlowPurposeSecurityProof).Update("expires_at", time.Now().Add(-time.Second)).Error)
-				assert.NotEqual(t, true, decode(sendWithdrawal(string(body), expiredProof))["success"])
-				passwordProof, _, err := service.IssueSecurityProof(identity, service.VerificationMethodPassword, binding)
-				require.NoError(t, err)
-				factor := model.TwoFA{UserId: resellerID, IsEnabled: true}
-				require.NoError(t, db.Create(&factor).Error)
-				assert.NotEqual(t, true, decode(sendWithdrawal(string(body), passwordProof))["success"], "enrolled MFA must not fall back to password")
-				require.NoError(t, db.Delete(&factor).Error)
-				wID := int(accepted["data"].(map[string]any)["id"].(float64))
-				duplicate, err := model.CreateGuardianWithdrawal(resellerID, withdrawal)
-				require.NoError(t, err)
-				assert.Equal(t, wID, duplicate.ID)
-				overdraw := withdrawal
-				overdraw.RequestKey += "-2"
-				_, err = model.CreateGuardianWithdrawal(resellerID, overdraw)
-				require.Error(t, err)
-				require.Error(t, model.UpdateGuardianWithdrawal(wID, buyerID, false, model.GuardianWithdrawalUpdate{Status: "cancelled", Note: "wrong owner"}))
-				const refundReason = "Customer refund"
-				require.ErrorContains(t, model.MarkGuardianResellerOrderRefunded(order.ID, adminID, refundReason), "未完成的提现")
-				require.NoError(t, model.UpdateGuardianWithdrawal(wID, adminID, true, model.GuardianWithdrawalUpdate{Status: "processing", FeeCents: 50, Note: "Verified recipient"}))
-				require.Error(t, model.UpdateGuardianWithdrawal(wID, resellerID, false, model.GuardianWithdrawalUpdate{Status: "cancelled", Note: "too late"}))
-				require.NoError(t, model.UpdateGuardianWithdrawal(wID, adminID, true, model.GuardianWithdrawalUpdate{Status: "paid", Reference: "transfer-" + suffix, Note: "Sent 49.50"}))
-				require.Error(t, model.UpdateGuardianWithdrawal(wID, adminID, true, model.GuardianWithdrawalUpdate{Status: "paid", Reference: "duplicate-" + suffix, Note: "Repeat"}))
-				balance, err = model.GetGuardianResellerBalance(resellerID)
-				require.NoError(t, err)
-				assert.EqualValues(t, 844, balance.AvailableCents)
-				assert.EqualValues(t, 5000, balance.PaidCents)
-				_, err = model.UpdateGuardianOrder(order.ID, adminID, "refunded", "bypass")
-				require.Error(t, err)
-				// Orders written by the old refund flow must still affect settlement and show their history.
-				saleRecord := db.Model(&model.GuardianResellerSale{}).Where("order_id = ?", order.ID)
-				require.NoError(t, saleRecord.Update("refund_state", "processing").Error)
-				held, err := model.GetGuardianResellerBalance(resellerID)
-				require.NoError(t, err)
-				assert.EqualValues(t, 5844, held.HeldCents)
-				assert.Zero(t, held.AvailableCents)
-				assert.Zero(t, held.DebtCents)
-				refundReference := "refund-" + suffix
-				refundedAt := time.Now().Unix()
-				require.NoError(t, saleRecord.Updates(map[string]any{"refund_state": "completed", "refund_cents": 25844, "refund_reference": refundReference}).Error)
-				require.NoError(t, db.Model(order).Updates(map[string]any{"status": "refunded", "refunded_at": refundedAt}).Error)
-				detail, err := common.Marshal(map[string]any{"order_id": order.ID, "request": map[string]string{"reason": refundReason}})
-				require.NoError(t, err)
-				require.NoError(t, db.Create(&model.GuardianResellerOperation{ResellerID: resellerID, ActorID: adminID, Action: "refund_complete", Detail: string(detail), CreatedAt: refundedAt}).Error)
-				var sale model.GuardianResellerSale
-				require.NoError(t, db.First(&sale, order.ID).Error)
-				assert.EqualValues(t, 25844, sale.RefundCents)
-				balance, err = model.GetGuardianResellerBalance(resellerID)
-				require.NoError(t, err)
-				assert.Zero(t, balance.AvailableCents)
-				assert.EqualValues(t, 5000, balance.DebtCents)
-				legacyDetail := decode(request("GET", financePath, tokens[1], ""))["data"].(map[string]any)
-				assert.Equal(t, refundReason, legacyDetail["refund_reason"])
-				assert.Equal(t, refundReference, legacyDetail["refund_reference"])
-				assert.NotEmpty(t, legacyDetail["fee_reference"])
-
-				t.Run("mark refund once without a channel record", func(t *testing.T) {
-					currentPrice := int64(27000)
-					markReq := req
-					markReq.ExpectedAmountCents = &currentPrice
-					marked, err := model.CreateGuardianOrder(buyerID, markReq)
-					require.NoError(t, err)
-					path := fmt.Sprintf("/api/guardian/admin/reseller-orders/%d/refund", marked.ID)
-					body := `{"action":"mark","reason":"Customer changed plans"}`
-					assert.Equal(t, false, decode(request("POST", path, tokens[1], body))["success"])
-					require.NoError(t, model.CompleteGuardianOrder(marked.TradeNo, "fixture", "270.00", "alipay"))
-					require.NoError(t, db.First(marked, marked.ID).Error)
-					paidAt := marked.PaidAt
-					for _, action := range []string{"start", "cancel", "complete"} {
-						oldBody := fmt.Sprintf(`{"action":%q,"reason":"Legacy request","reference":"legacy-reference"}`, action)
-						assert.Equal(t, false, decode(request("POST", path, tokens[1], oldBody))["success"], action)
-					}
-					require.Equal(t, true, decode(request("POST", path, tokens[1], body))["success"])
-					require.Equal(t, true, decode(request("POST", path, tokens[1], `{"action":"mark","reason":"Retry"}`))["success"])
-					require.NoError(t, db.First(marked, marked.ID).Error)
-					assert.Equal(t, "refunded", marked.Status)
-					assert.Positive(t, marked.RefundedAt)
-					assert.Equal(t, paidAt, marked.PaidAt)
-					assert.Equal(t, currentPrice, marked.AmountCents)
-					var audit []model.GuardianResellerOperation
-					require.NoError(t, db.Where("reseller_id = ? AND action = ?", resellerID, "refund_mark").Find(&audit).Error)
-					require.Len(t, audit, 1)
-					assert.Equal(t, adminID, audit[0].ActorID)
-					receipt, err := model.GetGuardianReceipt(marked.ID, buyerID, false)
-					require.NoError(t, err)
-					assert.Equal(t, "refunded", receipt.RefundState)
-					assert.Nil(t, receipt.RefundCents)
-					response := request("GET", "/api/guardian/reseller/orders", tokens[2], "")
-					items := decode(response)["data"].(map[string]any)["items"].([]any)
-					first := items[0].(map[string]any)
-					assert.EqualValues(t, marked.ID, first["order_id"])
-					assert.Equal(t, "refunded", first["status"])
-					assert.Equal(t, "Customer changed plans", first["refund_reason"])
-					assert.NotContains(t, response.Body.String(), refundReference)
-					assert.NotContains(t, response.Body.String(), "fee_reference")
-				})
-				_, err = model.SetGuardianResellerAccess(resellerID, adminID, model.GuardianResellerAccessRequest{Status: "suspended", Reason: "Pause"})
-				require.NoError(t, err)
-				require.Equal(t, true, decode(request("GET", "/api/guardian/reseller/orders", tokens[2], ""))["success"])
-				require.Error(t, model.SaveGuardianRetail(resellerID, product.ID, model.GuardianRetailRequest{Listed: true, RetailCents: 28000}))
-				quote, err = model.GetGuardianRenewalQuote(buyerID, delivered.CustomerServiceID)
-				require.NoError(t, err)
-				assert.True(t, quote.DirectConfirmationRequired)
-				directPrice := int64(30000)
-				renewal.ExpectedAmountCents = &directPrice
-				_, err = model.CreateGuardianOrder(buyerID, renewal)
-				require.ErrorContains(t, err, "明确确认")
-				renewal.AcceptDirectRenewal = true
-				direct, err := model.CreateGuardianOrder(buyerID, renewal)
-				require.NoError(t, err)
-				assert.Empty(t, direct.ResellerCode)
-				require.NoError(t, model.CompleteGuardianOrder(direct.TradeNo, "fixture", "300.00", "alipay"))
-				quote, err = model.GetGuardianRenewalQuote(buyerID, delivered.CustomerServiceID)
-				require.NoError(t, err)
-				assert.Empty(t, quote.ResellerCode)
-				assert.False(t, quote.DirectConfirmationRequired)
-				for range 2 {
-					require.NoError(t, db.AutoMigrate(&model.GuardianReseller{}, &model.GuardianResellerEvent{}, &model.GuardianResellerOperation{}, &model.GuardianResellerSetting{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}, &model.GuardianReceipt{}, &model.GuardianResellerSale{}, &model.GuardianResellerWithdrawal{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
-				}
-				var preservedSale model.GuardianResellerSale
-				require.NoError(t, db.First(&preservedSale, order.ID).Error)
-				assert.Equal(t, sale, preservedSale)
-				duplicateOffer := model.GuardianResellerOffer{ResellerID: resellerID, ServiceID: product.ID}
-				assert.Error(t, db.Create(&duplicateOffer).Error)
-				var original model.GuardianServiceOrder
-				require.NoError(t, db.First(&original, order.ID).Error)
-				assert.Equal(t, reseller.Code, original.ResellerCode)
-				assert.Equal(t, http.StatusNotFound, request("PUT", fmt.Sprintf("/api/guardian/admin/customer-services/%d/reseller", delivered.CustomerServiceID), tokens[1], `{"reseller_id":0,"reason":"Removed feature"}`).Code)
-
+				_, err := service.BindVerificationOperation(service.VerificationOperation{Scope: "guardian.withdrawal"})
+				assert.ErrorIs(t, err, service.ErrProofScope)
 			})
 			t.Run("stock availability and Pro snapshots", func(t *testing.T) {
 				buyer := model.User{Username: "stock-" + suffix, Password: "unused", AffCode: "stk" + suffix}
@@ -1916,48 +1467,6 @@ func TestGuardianLifecycle(t *testing.T) {
 				req.CustomerServiceID = 0
 				_, err = model.CreateGuardianOrder(buyer.Id, req)
 				require.ErrorContains(t, err, "缺货")
-				resellerUser := model.User{Username: "stock-reseller-" + suffix, Password: "unused", AffCode: "str" + suffix}
-				require.NoError(t, db.Create(&resellerUser).Error)
-				reseller := model.GuardianReseller{UserID: resellerUser.Id, Code: "stock-" + suffix, Status: "active", Tier: 2}
-				require.NoError(t, db.Create(&reseller).Error)
-				require.NoError(t, model.SaveGuardianSupply(reseller.UserID, product.ID, users[1].Id, model.GuardianSupplyRequest{Granted: true, SupplyCents: 20000, ProSupplyCents: 8000}))
-				require.NoError(t, model.SaveGuardianRetail(reseller.UserID, product.ID, model.GuardianRetailRequest{Listed: true, RetailCents: 28000, ProRetailCents: 11000}))
-				products, err := model.GuardianResellerCatalog(reseller.Code)
-				require.NoError(t, err)
-				require.Len(t, products, 1)
-				assert.True(t, products[0].OutOfStock)
-				assert.True(t, products[0].ClaudeMaxOutOfStock)
-				assert.EqualValues(t, 11000, products[0].ClaudeProPriceCents)
-				req.AddClaudePro, req.ResellerCode, req.AcceptRefundFee = true, reseller.Code, true
-				total := int64(39000)
-				req.ExpectedAmountCents = &total
-				_, err = model.CreateGuardianOrder(buyer.Id, req)
-				require.ErrorContains(t, err, "缺货")
-				require.NoError(t, db.Model(&product).Update("out_of_stock", false).Error)
-				sold, err := model.CreateGuardianOrder(buyer.Id, req)
-				require.NoError(t, err)
-				sale, err := model.GetGuardianResellerOrder(sold.ID)
-				require.NoError(t, err)
-				assert.EqualValues(t, 28000, sale.SupplyCents)
-				assert.EqualValues(t, 8000, sale.ProSupplyCents)
-				assert.EqualValues(t, 11000, sold.ClaudeProPriceCents)
-				change := model.GuardianTierChange{Tier: 2, Prices: []model.GuardianTierSupply{{ServiceID: product.ID, GuardianSupplyRequest: model.GuardianSupplyRequest{Granted: true, SupplyCents: 19000, ProSupplyCents: 7000}}}}
-				preview, err := model.ChangeGuardianTier(users[1].Id, change)
-				require.NoError(t, err)
-				change.PreviewToken = preview.Token
-				_, err = model.ChangeGuardianTier(users[1].Id, change)
-				require.NoError(t, err)
-				restore := model.GuardianTierChange{Tier: 2, ResellerIDs: []int{reseller.UserID}, ServiceIDs: []int{product.ID}, Restore: true}
-				preview, err = model.ChangeGuardianTier(users[1].Id, restore)
-				require.NoError(t, err)
-				restore.PreviewToken = preview.Token
-				_, err = model.ChangeGuardianTier(users[1].Id, restore)
-				require.NoError(t, err)
-				offers, err := model.ListGuardianResellerOffers(reseller.UserID)
-				require.NoError(t, err)
-				require.Len(t, offers, 1)
-				assert.EqualValues(t, 7000, offers[0].ProSupplyCents)
-				require.NoError(t, db.Delete(&reseller).Error)
 			})
 			t.Run("invoice availability and freeform information", func(t *testing.T) {
 				buyer := model.User{Username: "invoice-" + suffix, Password: "unused", AffCode: "inv" + suffix}
@@ -2001,7 +1510,7 @@ func TestGuardianLifecycle(t *testing.T) {
 				assert.Equal(t, "pending", view.EmailStatus)
 				contextResponse := decode(request("GET", "/api/guardian/checkout-context", tokens[0], ""))
 				assert.Equal(t, "github", contextResponse["data"].(map[string]any)["discovery_channel"])
-				filtered, _, err := model.ListAdminGuardianOrders("", "", 1, 50, false, "github", "", "", "")
+				filtered, _, err := model.ListAdminGuardianOrders("", "", 1, 50, false, "github", "", "")
 				require.NoError(t, err)
 				for _, row := range filtered {
 					assert.Equal(t, "github", row.DiscoveryChannel)
@@ -2068,80 +1577,6 @@ func TestGuardianLifecycle(t *testing.T) {
 				assert.Nil(t, refunded.RefundCents)
 			})
 
-			t.Run("tier supply preview inheritance overrides and historical snapshots", func(t *testing.T) {
-				resellerID, adminID := users[2].Id, users[1].Id
-				_, err := model.SetGuardianResellerAccess(resellerID, adminID, model.GuardianResellerAccessRequest{Status: "active", Reason: "tier test"})
-				require.NoError(t, err)
-				product := model.GuardianService{Title: "Tier product", Route: "vps", PriceCents: 20000, Enabled: true}
-				require.NoError(t, db.Create(&product).Error)
-				change := model.GuardianTierChange{Tier: 1, Prices: []model.GuardianTierSupply{{ServiceID: product.ID, GuardianSupplyRequest: model.GuardianSupplyRequest{Granted: true, SupplyCents: 10000}}}}
-				preview, err := model.ChangeGuardianTier(adminID, change)
-				require.NoError(t, err)
-				var count int64
-				require.NoError(t, db.Model(&model.GuardianTierSupply{}).Where("service_id = ?", product.ID).Count(&count).Error)
-				assert.Zero(t, count)
-				change.PreviewToken = preview.Token
-				_, err = model.ChangeGuardianTier(adminID, change)
-				require.NoError(t, err)
-				require.NoError(t, model.SaveGuardianRetail(resellerID, product.ID, model.GuardianRetailRequest{Listed: true, RetailCents: 15000}))
-				reseller, err := model.GetGuardianReseller(resellerID)
-				require.NoError(t, err)
-				price := int64(15000)
-				order, err := model.CreateGuardianOrder(users[0].Id, model.GuardianOrderRequest{AcceptAfterSalesTerms: true, AfterSalesTerms: "test terms", DiscoveryChannel: "qq", ServiceID: product.ID, Route: "vps", OS: "linux", PaymentMethod: "alipay", ContactType: "qq", Contact: "123456", ResellerCode: reseller.Code, ExpectedAmountCents: &price, AcceptRefundFee: true})
-				require.NoError(t, err)
-				change.PreviewToken = ""
-				change.Prices[0].SupplyCents = 16000
-				preview, err = model.ChangeGuardianTier(adminID, change)
-				require.NoError(t, err)
-				assert.Greater(t, preview.Unavailable, 0)
-				change.PreviewToken = preview.Token
-				_, err = model.ChangeGuardianTier(adminID, change)
-				require.NoError(t, err)
-				_, err = model.ChangeGuardianTier(adminID, change)
-				require.ErrorContains(t, err, "重新预览")
-				catalog, err := model.GuardianResellerCatalog(reseller.Code)
-				require.NoError(t, err)
-				for _, p := range catalog {
-					assert.NotEqual(t, product.ID, p.ID)
-				}
-				var sale model.GuardianResellerSale
-				require.NoError(t, db.First(&sale, order.ID).Error)
-				assert.EqualValues(t, 10000, sale.SupplyCents)
-				require.NoError(t, model.CompleteGuardianOrder(order.TradeNo, "fixture", "150.00", "alipay"))
-				require.NoError(t, model.SaveGuardianSupply(resellerID, product.ID, adminID, model.GuardianSupplyRequest{Granted: true, SupplyCents: 9000}))
-				offers, err := model.ListGuardianResellerOffers(resellerID)
-				require.NoError(t, err)
-				for _, o := range offers {
-					if o.ServiceID == product.ID {
-						assert.False(t, o.FollowTier)
-						assert.EqualValues(t, 9000, o.SupplyCents)
-					}
-				}
-				restore := model.GuardianTierChange{Tier: 1, ResellerIDs: []int{resellerID}, ServiceIDs: []int{product.ID}, Restore: true}
-				preview, err = model.ChangeGuardianTier(adminID, restore)
-				require.NoError(t, err)
-				restore.PreviewToken = preview.Token
-				_, err = model.ChangeGuardianTier(adminID, restore)
-				require.NoError(t, err)
-				offers, err = model.ListGuardianResellerOffers(resellerID)
-				require.NoError(t, err)
-				for _, o := range offers {
-					if o.ServiceID == product.ID {
-						assert.True(t, o.FollowTier)
-						assert.EqualValues(t, 16000, o.SupplyCents)
-					}
-				}
-				for range 2 {
-					require.NoError(t, db.AutoMigrate(&model.GuardianReseller{}, &model.GuardianTierSupply{}, &model.GuardianResellerOffer{}, &model.GuardianReceipt{}))
-				}
-				require.NoError(t, db.First(&sale, order.ID).Error)
-				assert.EqualValues(t, 10000, sale.SupplyCents)
-				assert.Error(t, db.Create(&model.GuardianTierSupply{Tier: 1, ServiceID: product.ID}).Error)
-				_, err = model.GetGuardianReceipt(order.ID, users[0].Id, false)
-				require.NoError(t, err)
-				assert.Error(t, db.Create(&model.GuardianReceipt{OrderID: order.ID, Number: "duplicate"}).Error)
-			})
-
 			t.Run("optional IP mode and full service renewal lifecycle", func(t *testing.T) {
 				// 1. Verify Beijing calendar month addition & end-of-month clamping.
 				jan31 := model.ParseBeijingExpiresAt("2027-01-31 23:59:59")
@@ -2193,30 +1628,16 @@ func TestGuardianLifecycle(t *testing.T) {
 				assert.Equal(t, model.GuardianItemTypeFinishedAccount, noIPItems[0].ItemType)
 
 				// 2b. Purchase optional-IP product WITH IP -> succeeds and provisions both finished_account + ip!
-				resellerUserID := users[2].Id
-				reseller, err := model.GetGuardianReseller(resellerUserID)
-				require.NoError(t, err)
-				require.NotNil(t, reseller)
-				require.NoError(t, model.SaveGuardianSupply(resellerUserID, acctSvc.ID, adminID, model.GuardianSupplyRequest{
-					Granted:                   true,
-					SupplyCents:               28000,
-					AccountRenewalSupplyCents: 18000,
-				}))
-				require.NoError(t, model.SaveGuardianRetail(resellerUserID, acctSvc.ID, model.GuardianRetailRequest{
-					Listed:                    true,
-					RetailCents:               34000,
-					AccountRenewalRetailCents: 23000,
-				}))
-				withIPExpected := int64(34000 + 6000)
+				withIPExpected := int64(35000 + 6000)
 				withIPOrder, err := model.CreateGuardianOrder(buyerID, model.GuardianOrderRequest{
 					ServiceID: acctSvc.ID, Route: "vps", OS: "macos", PaymentMethod: "alipay",
 					ContactType: "telegram", Contact: "@optbuyer", DiscoveryChannel: "github",
 					IPOptionID: optIP.ID, IPBillingPeriod: "monthly",
-					ResellerCode: reseller.Code, ExpectedAmountCents: &withIPExpected, AcceptRefundFee: true,
+					ExpectedAmountCents:   &withIPExpected,
 					AcceptAfterSalesTerms: true, AfterSalesTerms: "test terms",
 				})
 				require.NoError(t, err)
-				require.NoError(t, model.CompleteGuardianOrder(withIPOrder.TradeNo, "opt-with-ip", "400.00", "alipay"))
+				require.NoError(t, model.CompleteGuardianOrder(withIPOrder.TradeNo, "opt-with-ip", "410.00", "alipay"))
 				_, err = model.UpdateGuardianOrder(withIPOrder.ID, adminID, "in_progress", "")
 				require.NoError(t, err)
 				deliveredWithIP, err := model.UpdateGuardianOrder(withIPOrder.ID, adminID, "delivered", "delivered")
@@ -2224,9 +1645,7 @@ func TestGuardianLifecycle(t *testing.T) {
 				require.Greater(t, deliveredWithIP.CustomerServiceID, 0)
 				var csWithIP model.GuardianCustomerService
 				require.NoError(t, db.First(&csWithIP, deliveredWithIP.CustomerServiceID).Error)
-				assert.Equal(t, resellerUserID, csWithIP.ResellerID)
-
-				// 3. Pure IP renewal on reseller-owned service -> platform price pass-through, NO GuardianResellerSale, ResellerID preserved!
+				// Both account and standalone IP renewals use the platform catalog.
 				quoteResp, err := model.GetGuardianCustomerServiceRenewalQuote(buyerID, csWithIP.ID)
 				require.NoError(t, err)
 				require.Len(t, quoteResp.Items, 2)
@@ -2234,9 +1653,10 @@ func TestGuardianLifecycle(t *testing.T) {
 				for _, iq := range quoteResp.Items {
 					if iq.Item.ItemType == model.GuardianItemTypeFinishedAccount {
 						acctItemID = iq.Item.ID
+						require.NotEmpty(t, iq.Periods)
+						assert.EqualValues(t, 22000, iq.Periods[0].AmountCents)
 					} else if iq.Item.ItemType == model.GuardianItemTypeIP {
 						ipItemID = iq.Item.ID
-						assert.True(t, iq.PassThrough)
 					}
 				}
 				require.Greater(t, acctItemID, 0)
@@ -2252,10 +1672,7 @@ func TestGuardianLifecycle(t *testing.T) {
 				})
 				require.NoError(t, err)
 				assert.Equal(t, "renewal", pureIPOrder.OrderKind)
-				assert.Empty(t, pureIPOrder.ResellerCode)
-				var pureIPSaleCount int64
-				require.NoError(t, db.Model(&model.GuardianResellerSale{}).Where("order_id = ?", pureIPOrder.ID).Count(&pureIPSaleCount).Error)
-				assert.Zero(t, pureIPSaleCount)
+				assert.EqualValues(t, 6000, pureIPOrder.AmountCents)
 
 				// Duplicate pending renewal on same item is rejected.
 				_, err = model.CreateGuardianRenewalOrder(buyerID, model.GuardianRenewalOrderRequest{
@@ -2289,9 +1706,6 @@ func TestGuardianLifecycle(t *testing.T) {
 				// Second confirm must fail (cannot double extend).
 				_, err = model.ConfirmGuardianRenewalOrder(pureIPOrder.ID, adminID, model.GuardianConfirmRenewalRequest{})
 				require.Error(t, err)
-				// ResellerID on customer service stays intact.
-				require.NoError(t, db.First(&csWithIP, csWithIP.ID).Error)
-				assert.Equal(t, resellerUserID, csWithIP.ResellerID)
 
 				// Renewal receipt contains structured line_items.
 				renReceipt, err := model.GetGuardianReceipt(pureIPOrder.ID, buyerID, false)
@@ -2404,7 +1818,7 @@ func TestGuardianLifecycle(t *testing.T) {
 
 				// Repeat AutoMigrate twice to confirm idempotency on new tables & nullable InitialOrderID.
 				for range 2 {
-					require.NoError(t, db.AutoMigrate(&model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}, &model.GuardianReceipt{}, &model.GuardianResellerOffer{}, &model.GuardianTierSupply{}))
+					require.NoError(t, db.AutoMigrate(&model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}, &model.GuardianReceipt{}))
 				}
 			})
 			t.Run("offsite collection delivery and mixed renewals", func(t *testing.T) {

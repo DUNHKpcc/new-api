@@ -18,13 +18,11 @@ type GuardianCustomerService struct {
 	Status             string                            `json:"status" gorm:"type:varchar(16);index"`
 	Source             string                            `json:"source" gorm:"type:varchar(16)"`
 	AdminNote          string                            `json:"admin_note,omitempty" gorm:"type:varchar(500)"`
-	ResellerID         int                               `json:"reseller_id"`
 	CreatedAt          int64                             `json:"created_at"`
 	UpdatedAt          int64                             `json:"updated_at"`
 	Items              []GuardianCustomerServiceItemView `json:"items,omitempty" gorm:"-"`
 	Username           string                            `json:"username,omitempty" gorm:"-"`
 	InitialTradeNo     string                            `json:"initial_trade_no,omitempty" gorm:"-"`
-	ResellerUsername   string                            `json:"reseller_username,omitempty" gorm:"-"`
 }
 
 func (s GuardianCustomerService) EffectiveStatus() string {
@@ -58,8 +56,7 @@ func ListGuardianCustomerServices(userID int) ([]GuardianCustomerService, error)
 	return items, nil
 }
 
-// Attribution belongs to the renewed service, never to a link supplied by the browser.
-func guardianRenewalSource(tx *gorm.DB, userID int, req *GuardianOrderRequest) error {
+func validateGuardianRenewalService(tx *gorm.DB, userID int, req *GuardianOrderRequest) error {
 	var item GuardianCustomerService
 	if err := lockForUpdate(tx).First(&item, "id = ? AND user_id = ?", req.CustomerServiceID, userID).Error; err != nil {
 		return errors.New("续费服务不存在")
@@ -85,29 +82,11 @@ func guardianRenewalSource(tx *gorm.DB, userID int, req *GuardianOrderRequest) e
 			return err
 		}
 	}
-	req.ResellerCode = ""
-	if item.ResellerID == 0 {
-		return nil
-	}
-	var reseller GuardianReseller
-	if err := tx.First(&reseller, "user_id = ?", item.ResellerID).Error; err != nil {
-		return err
-	}
-	if reseller.Status != "active" {
-		if !req.AcceptDirectRenewal {
-			return errors.New("原代理已暂停，请明确确认转为平台直销续费")
-		}
-		req.renewalPreviousResellerID = item.ResellerID
-		return nil
-	}
-	req.ResellerCode = reseller.Code
 	return nil
 }
 
 type GuardianRenewalQuote struct {
-	Service                    GuardianService `json:"service"`
-	ResellerCode               string          `json:"reseller_code"`
-	DirectConfirmationRequired bool            `json:"direct_confirmation_required"`
+	Service GuardianService `json:"service"`
 }
 
 func GetGuardianRenewalQuote(userID, id int) (*GuardianRenewalQuote, error) {
@@ -122,29 +101,5 @@ func GetGuardianRenewalQuote(userID, id int) (*GuardianRenewalQuote, error) {
 	if !quote.Service.Enabled {
 		return nil, errors.New("服务暂未开放续费，请联系平台")
 	}
-	if item.ResellerID == 0 {
-		return &quote, nil
-	}
-	reseller, err := GetGuardianReseller(item.ResellerID)
-	if err != nil {
-		return nil, err
-	}
-	if reseller == nil {
-		return nil, errors.New("服务归属异常，请联系平台")
-	}
-	if reseller.Status != "active" {
-		quote.DirectConfirmationRequired = true
-		return &quote, nil
-	}
-	products, err := GuardianResellerCatalog(reseller.Code)
-	if err != nil {
-		return nil, err
-	}
-	for _, product := range products {
-		if product.ID == item.ServiceID {
-			quote.Service, quote.ResellerCode = product, reseller.Code
-			return &quote, nil
-		}
-	}
-	return nil, errors.New("原代理尚未提供有效续费报价，请联系平台处理")
+	return &quote, nil
 }

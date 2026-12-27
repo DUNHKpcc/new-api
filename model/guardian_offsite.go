@@ -17,7 +17,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// Keep reconciliation data out of all customer, receipt and reseller payloads.
+// Keep reconciliation data out of all customer and receipt payloads.
 type GuardianCollectionDetails struct {
 	RevenueID            int64  `json:"revenue_id"`
 	RegisteredBy         int    `json:"registered_by"`
@@ -390,8 +390,8 @@ func guardianOffsiteRenewal(tx *gorm.DB, o *GuardianServiceOrder, req GuardianOf
 		return nil, err
 	}
 	var cs GuardianCustomerService
-	if err := lockForUpdate(tx).First(&cs, "id = ? AND user_id = ? AND service_id = ?", req.CustomerServiceID, o.UserID, svc.ID).Error; err != nil || cs.ResellerID != 0 || cs.EffectiveStatus() != "active" {
-		return nil, errors.New("仅可为该客户有效的直销服务登记续费")
+	if err := lockForUpdate(tx).First(&cs, "id = ? AND user_id = ? AND service_id = ?", req.CustomerServiceID, o.UserID, svc.ID).Error; err != nil || cs.EffectiveStatus() != "active" {
+		return nil, errors.New("仅可为该客户有效的服务登记续费")
 	}
 	ids := make([]int, 0, len(req.Items))
 	requests := map[int]GuardianRenewalOrderItemRequest{}
@@ -439,14 +439,14 @@ func guardianOffsiteRenewal(tx *gorm.DB, o *GuardianServiceOrder, req GuardianOf
 			item.PlanCode = svc.FinishedAccountPlan
 		}
 		previousPlan := item.PlanCode
-		item, err := item.renewalTarget(svc, cs.ResellerID, request)
+		item, err := item.renewalTarget(svc, request)
 		if err != nil {
 			return nil, err
 		}
 		if item.PlanCode != previousPlan && req.ExpectedReferenceCents == nil {
 			return nil, errors.New("变更档位请先确认新报价")
 		}
-		price, _, _, err := resolveGuardianItemRenewalPricing(svc, item, false, nil, 0, period)
+		price, err := resolveGuardianItemRenewalPricing(svc, item, period)
 		if err != nil {
 			return nil, err
 		}

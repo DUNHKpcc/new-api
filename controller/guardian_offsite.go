@@ -87,8 +87,8 @@ func GetGuardianDelivery(admin bool) gin.HandlerFunc {
 func AdminGuardianOffsiteQuote(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	var cs model.GuardianCustomerService
-	if err != nil || id <= 0 || model.DB.Select("id", "user_id", "reseller_id").First(&cs, id).Error != nil || cs.ResellerID != 0 {
-		common.ApiErrorMsg(c, "请选择平台直销服务")
+	if err != nil || id <= 0 || model.DB.Select("id", "user_id").First(&cs, id).Error != nil {
+		common.ApiErrorMsg(c, "请选择有效的客户服务")
 		return
 	}
 	quote, err := model.GetGuardianCustomerServiceRenewalQuote(cs.UserID, id)

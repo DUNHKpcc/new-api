@@ -119,17 +119,6 @@ func GetGuardianReceipt(orderID, userID int, admin bool) (*GuardianReceiptView, 
 				}
 			}
 		}
-		var sale GuardianResellerSale
-		err = tx.First(&sale, "order_id = ?", order.ID).Error
-		if err == nil && sale.RefundState != "marked" {
-			view.RefundState = sale.RefundState
-			if sale.RefundState == "completed" {
-				view.RefundCents = &sale.RefundCents
-			}
-		}
-		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
 		return nil
 	})
 	return &view, err

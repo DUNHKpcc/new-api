@@ -93,13 +93,12 @@ func AdminListGuardianCustomerServices(c *gin.Context) {
 	page, size := guardianPagination(c)
 	userID, _ := strconv.Atoi(c.Query("user_id"))
 	result, err := model.AdminListGuardianCustomerServices(model.AdminGuardianCustomerServiceFilter{UserID: userID,
-		Keyword:       c.Query("keyword"),
-		ItemType:      c.Query("item_type"),
-		ExpiryBucket:  c.Query("expiry_bucket"),
-		Status:        c.Query("status"),
-		SourceChannel: c.Query("source"),
-		Page:          page,
-		PageSize:      size,
+		Keyword:      c.Query("keyword"),
+		ItemType:     c.Query("item_type"),
+		ExpiryBucket: c.Query("expiry_bucket"),
+		Status:       c.Query("status"),
+		Page:         page,
+		PageSize:     size,
 	})
 	if err != nil {
 		common.ApiError(c, err)

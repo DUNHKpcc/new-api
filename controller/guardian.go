@@ -250,7 +250,7 @@ func ListMyGuardianOrders(c *gin.Context) {
 func AdminListGuardianOrders(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("p", "1"))
 	size, _ := strconv.Atoi(c.DefaultQuery("page_size", "10"))
-	orders, total, err := model.ListAdminGuardianOrders(c.Query("status"), c.Query("keyword"), max(1, page), min(50, max(1, size)), c.Query("payment_anomaly") == "true", c.Query("discovery_channel"), c.Query("order_kind"), c.Query("payment_source"), c.Query("sales_channel"))
+	orders, total, err := model.ListAdminGuardianOrders(c.Query("status"), c.Query("keyword"), max(1, page), min(50, max(1, size)), c.Query("payment_anomaly") == "true", c.Query("discovery_channel"), c.Query("order_kind"), c.Query("payment_source"))
 	if err != nil {
 		common.ApiError(c, err)
 		return

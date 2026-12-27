@@ -331,29 +331,25 @@ func (s GuardianService) PriceForPeriod(period string) (int64, string, error) {
 }
 
 type GuardianOrderRequest struct {
-	IPBillingPeriod           string `json:"ip_billing_period"`
-	IPOptionID                string `json:"ip_option_id"`
-	AcceptAfterSalesTerms     bool   `json:"accept_after_sales_terms"`
-	AfterSalesTerms           string `json:"after_sales_terms"`
-	InvoiceInformation        string `json:"invoice_information"`
-	DiscoveryChannel          string `json:"discovery_channel"`
-	AddClaudePro              bool   `json:"add_claude_pro"`
-	AddClaudeUltra            bool   `json:"add_claude_ultra"`
-	renewalPreviousResellerID int
-	CustomerServiceID         int    `json:"customer_service_id"`
-	AcceptDirectRenewal       bool   `json:"accept_direct_renewal"`
-	ResellerCode              string `json:"reseller_code"`
-	ExpectedAmountCents       *int64 `json:"expected_amount_cents"`
-	AcceptRefundFee           bool   `json:"accept_refund_fee"`
-	AddClaudeMax              bool   `json:"add_claude_max"`
-	BillingPeriod             string `json:"billing_period"`
-	ServiceID                 int    `json:"service_id"`
-	PaymentMethod             string `json:"payment_method"`
-	Route                     string `json:"route"`
-	OS                        string `json:"os"`
-	ContactType               string `json:"contact_type"`
-	Contact                   string `json:"contact"`
-	Note                      string `json:"note"`
+	IPBillingPeriod       string `json:"ip_billing_period"`
+	IPOptionID            string `json:"ip_option_id"`
+	AcceptAfterSalesTerms bool   `json:"accept_after_sales_terms"`
+	AfterSalesTerms       string `json:"after_sales_terms"`
+	InvoiceInformation    string `json:"invoice_information"`
+	DiscoveryChannel      string `json:"discovery_channel"`
+	AddClaudePro          bool   `json:"add_claude_pro"`
+	AddClaudeUltra        bool   `json:"add_claude_ultra"`
+	CustomerServiceID     int    `json:"customer_service_id"`
+	ExpectedAmountCents   *int64 `json:"expected_amount_cents"`
+	AddClaudeMax          bool   `json:"add_claude_max"`
+	BillingPeriod         string `json:"billing_period"`
+	ServiceID             int    `json:"service_id"`
+	PaymentMethod         string `json:"payment_method"`
+	Route                 string `json:"route"`
+	OS                    string `json:"os"`
+	ContactType           string `json:"contact_type"`
+	Contact               string `json:"contact"`
+	Note                  string `json:"note"`
 }
 
 func (r *GuardianOrderRequest) Validate() error {
@@ -371,9 +367,6 @@ func (r *GuardianOrderRequest) Validate() error {
 	if r.CustomerServiceID < 0 {
 		return errors.New("续费服务 ID 无效")
 	}
-	if len(r.ResellerCode) > 32 {
-		return errors.New("代理标识无效")
-	}
 	if !slices.Contains([]string{"", "monthly", "quarterly", "yearly"}, r.BillingPeriod) {
 		return errors.New("付款周期无效")
 	}
@@ -390,59 +383,57 @@ func (r *GuardianOrderRequest) Validate() error {
 }
 
 type GuardianServiceOrder struct {
-	PaymentSource             string                     `json:"payment_source,omitempty" gorm:"type:varchar(16)"`
-	ExternalRevenueID         *int64                     `json:"-" gorm:"uniqueIndex"`
-	RegisteredBy              int                        `json:"-"`
-	InternalNote              string                     `json:"-" gorm:"type:varchar(500)"`
-	ReferenceAmountCents      int64                      `json:"-"`
-	AccountPlan               string                     `json:"account_plan,omitempty" gorm:"type:varchar(24)"`
-	DeliveryCiphertext        string                     `json:"-" gorm:"type:text"`
-	HasPrivateDelivery        bool                       `json:"has_private_delivery,omitempty"`
-	RefundEvidence            string                     `json:"-" gorm:"type:varchar(256)"`
-	ActualRefundAt            int64                      `json:"actual_refund_at,omitempty"`
-	ActualRefundCents         int64                      `json:"actual_refund_cents,omitempty"`
-	RefundRecordedBy          int                        `json:"-"`
-	OrderKind                 string                     `json:"order_kind" gorm:"type:varchar(16);index"`
-	RenewalItems              []GuardianOrderRenewalItem `json:"renewal_items,omitempty" gorm:"-"`
-	IPBillingPeriod           string                     `json:"ip_billing_period" gorm:"type:varchar(16)"`
-	IPOptionID                string                     `json:"ip_option_id" gorm:"type:varchar(64)"`
-	IPOptionName              string                     `json:"ip_option_name" gorm:"type:varchar(128)"`
-	IPOptionDescription       string                     `json:"ip_option_description" gorm:"type:text"`
-	IPOptionPriceCents        int64                      `json:"ip_option_price_cents"`
-	AfterSalesTerms           string                     `json:"after_sales_terms" gorm:"type:text"`
-	AfterSalesAcceptedAt      int64                      `json:"after_sales_accepted_at"`
-	InvoiceInformation        string                     `json:"invoice_information" gorm:"type:text"`
-	DiscoveryChannel          string                     `json:"discovery_channel" gorm:"type:varchar(16)"`
-	ReceiptNotification       bool                       `json:"-"`
-	ClaudeProPriceCents       int64                      `json:"claude_pro_price_cents"`
-	ClaudeUltraPriceCents     int64                      `json:"claude_ultra_price_cents"`
-	RenewalPreviousResellerID int                        `json:"-"`
-	CustomerServiceID         int                        `json:"customer_service_id" gorm:"index"`
-	ResellerCode              string                     `json:"reseller_code,omitempty" gorm:"type:varchar(32)"`
-	ClaudeMaxPriceCents       int64                      `json:"claude_max_price_cents"`
-	BillingPeriod             string                     `json:"billing_period" gorm:"type:varchar(16)"`
-	RefundedAt                int64                      `json:"refunded_at"`
-	HasPaymentAnomaly         bool                       `json:"-" gorm:"index"`
-	ID                        int                        `json:"id"`
-	TradeNo                   string                     `json:"trade_no" gorm:"type:varchar(64);uniqueIndex"`
-	UserID                    int                        `json:"-" gorm:"index"`
-	ServiceID                 int                        `json:"service_id" gorm:"index"`
-	ServiceTitle              string                     `json:"service_title" gorm:"type:varchar(128)"`
-	AmountCents               int64                      `json:"amount_cents"`
-	PaymentMethod             string                     `json:"payment_method" gorm:"type:varchar(32)"`
-	Status                    string                     `json:"status" gorm:"type:varchar(24);index"`
-	Route                     string                     `json:"route" gorm:"type:varchar(16)"`
-	OS                        string                     `json:"os" gorm:"type:varchar(32)"`
-	ContactType               string                     `json:"contact_type" gorm:"type:varchar(16)"`
-	Contact                   string                     `json:"contact" gorm:"type:varchar(128)"`
-	Note                      string                     `json:"note" gorm:"type:text"`
-	AdminNote                 string                     `json:"admin_note" gorm:"type:text"`
-	ProviderPayload           string                     `json:"-" gorm:"type:text"`
-	CreatedAt                 int64                      `json:"created_at"`
-	PaidAt                    int64                      `json:"paid_at"`
-	QueueSeq                  int64                      `json:"-" gorm:"index"`
-	DeliveredAt               int64                      `json:"delivered_at"`
-	UpdatedAt                 int64                      `json:"updated_at"`
+	PaymentSource         string                     `json:"payment_source,omitempty" gorm:"type:varchar(16)"`
+	ExternalRevenueID     *int64                     `json:"-" gorm:"uniqueIndex"`
+	RegisteredBy          int                        `json:"-"`
+	InternalNote          string                     `json:"-" gorm:"type:varchar(500)"`
+	ReferenceAmountCents  int64                      `json:"-"`
+	AccountPlan           string                     `json:"account_plan,omitempty" gorm:"type:varchar(24)"`
+	DeliveryCiphertext    string                     `json:"-" gorm:"type:text"`
+	HasPrivateDelivery    bool                       `json:"has_private_delivery,omitempty"`
+	RefundEvidence        string                     `json:"-" gorm:"type:varchar(256)"`
+	ActualRefundAt        int64                      `json:"actual_refund_at,omitempty"`
+	ActualRefundCents     int64                      `json:"actual_refund_cents,omitempty"`
+	RefundRecordedBy      int                        `json:"-"`
+	OrderKind             string                     `json:"order_kind" gorm:"type:varchar(16);index"`
+	RenewalItems          []GuardianOrderRenewalItem `json:"renewal_items,omitempty" gorm:"-"`
+	IPBillingPeriod       string                     `json:"ip_billing_period" gorm:"type:varchar(16)"`
+	IPOptionID            string                     `json:"ip_option_id" gorm:"type:varchar(64)"`
+	IPOptionName          string                     `json:"ip_option_name" gorm:"type:varchar(128)"`
+	IPOptionDescription   string                     `json:"ip_option_description" gorm:"type:text"`
+	IPOptionPriceCents    int64                      `json:"ip_option_price_cents"`
+	AfterSalesTerms       string                     `json:"after_sales_terms" gorm:"type:text"`
+	AfterSalesAcceptedAt  int64                      `json:"after_sales_accepted_at"`
+	InvoiceInformation    string                     `json:"invoice_information" gorm:"type:text"`
+	DiscoveryChannel      string                     `json:"discovery_channel" gorm:"type:varchar(16)"`
+	ReceiptNotification   bool                       `json:"-"`
+	ClaudeProPriceCents   int64                      `json:"claude_pro_price_cents"`
+	ClaudeUltraPriceCents int64                      `json:"claude_ultra_price_cents"`
+	CustomerServiceID     int                        `json:"customer_service_id" gorm:"index"`
+	ClaudeMaxPriceCents   int64                      `json:"claude_max_price_cents"`
+	BillingPeriod         string                     `json:"billing_period" gorm:"type:varchar(16)"`
+	RefundedAt            int64                      `json:"refunded_at"`
+	HasPaymentAnomaly     bool                       `json:"-" gorm:"index"`
+	ID                    int                        `json:"id"`
+	TradeNo               string                     `json:"trade_no" gorm:"type:varchar(64);uniqueIndex"`
+	UserID                int                        `json:"-" gorm:"index"`
+	ServiceID             int                        `json:"service_id" gorm:"index"`
+	ServiceTitle          string                     `json:"service_title" gorm:"type:varchar(128)"`
+	AmountCents           int64                      `json:"amount_cents"`
+	PaymentMethod         string                     `json:"payment_method" gorm:"type:varchar(32)"`
+	Status                string                     `json:"status" gorm:"type:varchar(24);index"`
+	Route                 string                     `json:"route" gorm:"type:varchar(16)"`
+	OS                    string                     `json:"os" gorm:"type:varchar(32)"`
+	ContactType           string                     `json:"contact_type" gorm:"type:varchar(16)"`
+	Contact               string                     `json:"contact" gorm:"type:varchar(128)"`
+	Note                  string                     `json:"note" gorm:"type:text"`
+	AdminNote             string                     `json:"admin_note" gorm:"type:text"`
+	ProviderPayload       string                     `json:"-" gorm:"type:text"`
+	CreatedAt             int64                      `json:"created_at"`
+	PaidAt                int64                      `json:"paid_at"`
+	QueueSeq              int64                      `json:"-" gorm:"index"`
+	DeliveredAt           int64                      `json:"delivered_at"`
+	UpdatedAt             int64                      `json:"updated_at"`
 }
 
 type AdminGuardianOrder struct {
@@ -569,24 +560,15 @@ func CreateGuardianOrder(userID int, req GuardianOrderRequest) (*GuardianService
 				return errors.New("该 IP 付款周期尚未开放")
 			}
 			amount += ipPrice
-			if req.ResellerCode == "" && (req.ExpectedAmountCents == nil || *req.ExpectedAmountCents != amount) {
-				return errors.New("报价已变更，请刷新后确认金额")
-			}
 		}
 		if req.CustomerServiceID > 0 {
-			if err := guardianRenewalSource(tx, userID, &req); err != nil {
+			if err := validateGuardianRenewalService(tx, userID, &req); err != nil {
 				return err
-			}
-			if req.ExpectedAmountCents == nil || (req.ResellerCode == "" && *req.ExpectedAmountCents != amount) {
-				return errors.New("报价已变更，请刷新后确认金额")
 			}
 		}
-		var sale *GuardianResellerSale
-		if req.ResellerCode != "" {
-			sale, amount, addonPrice, err = guardianResaleSnapshot(tx, userID, req, service, ipPrice)
-			if err != nil {
-				return err
-			}
+		requiresQuote := req.IPOptionID != "" || req.CustomerServiceID > 0
+		if (requiresQuote && req.ExpectedAmountCents == nil) || (req.ExpectedAmountCents != nil && *req.ExpectedAmountCents != amount) {
+			return errors.New("报价已变更，请刷新后确认金额")
 		}
 		orderKind := "new"
 		if req.CustomerServiceID > 0 {
@@ -594,36 +576,34 @@ func CreateGuardianOrder(userID int, req GuardianOrderRequest) (*GuardianService
 		}
 		now := time.Now().Unix()
 		*order = GuardianServiceOrder{
-			OrderKind:                 orderKind,
-			AccountPlan:               service.FinishedAccountPlan,
-			IPBillingPeriod:           req.IPBillingPeriod,
-			IPOptionID:                ipOption.ID,
-			IPOptionName:              ipOption.Name,
-			IPOptionDescription:       ipOption.Description,
-			IPOptionPriceCents:        ipPrice,
-			AfterSalesTerms:           currentTerms,
-			AfterSalesAcceptedAt:      now,
-			InvoiceInformation:        req.InvoiceInformation,
-			DiscoveryChannel:          req.DiscoveryChannel,
-			ReceiptNotification:       true,
-			RenewalPreviousResellerID: req.renewalPreviousResellerID,
-			CustomerServiceID:         req.CustomerServiceID,
-			ResellerCode:              req.ResellerCode,
-			TradeNo:                   fmt.Sprintf("SVCUSR%dNO%s%d", userID, common.GetRandomString(6), now),
-			UserID:                    userID,
-			ServiceID:                 service.ID,
-			ServiceTitle:              service.Title,
-			AmountCents:               amount,
-			BillingPeriod:             period,
-			PaymentMethod:             req.PaymentMethod,
-			Status:                    "pending_payment",
-			Route:                     req.Route,
-			OS:                        req.OS,
-			ContactType:               req.ContactType,
-			Contact:                   req.Contact,
-			Note:                      req.Note,
-			CreatedAt:                 now,
-			UpdatedAt:                 now,
+			OrderKind:            orderKind,
+			AccountPlan:          service.FinishedAccountPlan,
+			IPBillingPeriod:      req.IPBillingPeriod,
+			IPOptionID:           ipOption.ID,
+			IPOptionName:         ipOption.Name,
+			IPOptionDescription:  ipOption.Description,
+			IPOptionPriceCents:   ipPrice,
+			AfterSalesTerms:      currentTerms,
+			AfterSalesAcceptedAt: now,
+			InvoiceInformation:   req.InvoiceInformation,
+			DiscoveryChannel:     req.DiscoveryChannel,
+			ReceiptNotification:  true,
+			CustomerServiceID:    req.CustomerServiceID,
+			TradeNo:              fmt.Sprintf("SVCUSR%dNO%s%d", userID, common.GetRandomString(6), now),
+			UserID:               userID,
+			ServiceID:            service.ID,
+			ServiceTitle:         service.Title,
+			AmountCents:          amount,
+			BillingPeriod:        period,
+			PaymentMethod:        req.PaymentMethod,
+			Status:               "pending_payment",
+			Route:                req.Route,
+			OS:                   req.OS,
+			ContactType:          req.ContactType,
+			Contact:              req.Contact,
+			Note:                 req.Note,
+			CreatedAt:            now,
+			UpdatedAt:            now,
 		}
 		if req.AddClaudePro {
 			order.ClaudeProPriceCents = addonPrice
@@ -634,12 +614,6 @@ func CreateGuardianOrder(userID int, req GuardianOrderRequest) (*GuardianService
 		}
 		if err := tx.Create(order).Error; err != nil {
 			return err
-		}
-		if sale != nil {
-			sale.OrderID = order.ID
-			if err := tx.Create(sale).Error; err != nil {
-				return err
-			}
 		}
 		return recordGuardianOrderEvent(tx, GuardianServiceOrder{}, *order, userID, "user", "created")
 	})
@@ -729,11 +703,6 @@ func CompleteGuardianOrder(tradeNo, payload, paidMoney, paymentMethod string) er
 		order.Status, order.PaidAt, order.UpdatedAt, order.ProviderPayload, order.PaymentMethod, order.QueueSeq = "paid", now, now, payload, paymentMethod, nextSeq
 		if err := tx.Model(&order).Select("status", "paid_at", "updated_at", "provider_payload", "payment_method", "queue_seq").Updates(&order).Error; err != nil {
 			return err
-		}
-		if order.RenewalPreviousResellerID > 0 {
-			if err := tx.Model(&GuardianCustomerService{}).Where("id = ? AND reseller_id = ?", order.CustomerServiceID, order.RenewalPreviousResellerID).Updates(map[string]any{"reseller_id": 0, "updated_at": time.Now().Unix()}).Error; err != nil {
-				return err
-			}
 		}
 		return recordGuardianOrderEvent(tx, before, order, 0, "payment", "paid")
 	})
@@ -829,9 +798,6 @@ func UpdateGuardianOrderWithProvision(id, actorID int, status, note string, prov
 			return errors.New("请先填写交付信息")
 		}
 		if status == "refunded" && order.Status != status {
-			if order.ResellerCode != "" {
-				return errors.New("请在代理结算中标记退款并填写原因")
-			}
 			order.RefundedAt = now
 		}
 		if status == "delivered" && order.Status != status {
@@ -893,7 +859,7 @@ func ListUserGuardianOrders(userID, page, pageSize int, filter GuardianOrderFilt
 	return orders, total, nil
 }
 
-func ListAdminGuardianOrders(status, keyword string, page, pageSize int, anomaliesOnly bool, discovery, orderKind, paymentSource, salesChannel string) ([]AdminGuardianOrder, int64, error) {
+func ListAdminGuardianOrders(status, keyword string, page, pageSize int, anomaliesOnly bool, discovery, orderKind, paymentSource string) ([]AdminGuardianOrder, int64, error) {
 	if err := expireGuardianOrders(DB, 0); err != nil {
 		return nil, 0, err
 	}
@@ -905,12 +871,6 @@ func ListAdminGuardianOrders(status, keyword string, page, pageSize int, anomali
 		query = query.Where("payment_source IS NULL OR payment_source <> ?", "external")
 	case "wechat", "alipay", "other", "xianyu":
 		query = query.Where("payment_source = ? AND payment_method = ?", "external", "external_"+paymentSource)
-	}
-	switch salesChannel {
-	case "direct":
-		query = query.Where("reseller_code IS NULL OR reseller_code = ?", "")
-	case "reseller":
-		query = query.Where("reseller_code <> ?", "")
 	}
 	if orderKind == "renewal" {
 		query = query.Where("order_kind = ?", "renewal")
