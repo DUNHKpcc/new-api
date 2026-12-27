@@ -166,15 +166,16 @@ func GetResponseBody(method, url string, channel *model.Channel, headers http.He
 		return nil, err
 	}
 	if res.StatusCode != http.StatusOK {
+		_ = res.Body.Close()
 		return nil, fmt.Errorf("status code: %d", res.StatusCode)
 	}
 	body, err := io.ReadAll(res.Body)
+	closeErr := res.Body.Close()
 	if err != nil {
 		return nil, err
 	}
-	err = res.Body.Close()
-	if err != nil {
-		return nil, err
+	if closeErr != nil {
+		return nil, closeErr
 	}
 	return body, nil
 }
@@ -420,6 +421,111 @@ func updateChannelMoonshotBalance(channel *model.Channel) (float64, error) {
 	return availableBalanceUsd, nil
 }
 
+func getChannelBalanceJSON(channel *model.Channel, path string, headers http.Header, dest any) error {
+	name := constant.GetChannelTypeName(channel.Type)
+	baseURL := strings.TrimRight(strings.TrimSpace(channel.GetBaseURL()), "/")
+	if baseURL == "" {
+		return fmt.Errorf("%s 渠道未设置上游地址", name)
+	}
+	body, err := GetResponseBody(http.MethodGet, baseURL+path, channel, headers)
+	if err != nil {
+		return fmt.Errorf("%s 余额查询失败（%s）：%w", name, path, sanitizeFetchModelsError(err, channel.Key))
+	}
+	if err := common.Unmarshal(body, dest); err != nil {
+		return fmt.Errorf("%s %s 返回的余额数据格式无效", name, path)
+	}
+	return nil
+}
+
+func updateChannelSub2APIBalance(channel *model.Channel) (float64, error) {
+	var usage struct {
+		Balance      *float64 `json:"balance"`
+		Remaining    *float64 `json:"remaining"`
+		IsValid      *bool    `json:"isValid"`
+		Subscription *struct {
+			DailyLimitUSD   *float64 `json:"daily_limit_usd"`
+			WeeklyLimitUSD  *float64 `json:"weekly_limit_usd"`
+			MonthlyLimitUSD *float64 `json:"monthly_limit_usd"`
+		} `json:"subscription"`
+	}
+	if err := getChannelBalanceJSON(channel, "/v1/usage", GetAuthHeader(channel.Key), &usage); err != nil {
+		return 0, err
+	}
+	if usage.IsValid != nil && !*usage.IsValid {
+		return 0, errors.New("Sub2API 上游密钥无效")
+	}
+	// Uncapped subscriptions use -1 as a sentinel, but a wallet can actually be overdrawn.
+	subscription := usage.Subscription
+	if subscription != nil && subscription.DailyLimitUSD == nil && subscription.WeeklyLimitUSD == nil && subscription.MonthlyLimitUSD == nil {
+		return 0, errors.New("Sub2API 上游订阅不限额，无法查询可用余额")
+	}
+	balance := usage.Remaining
+	if balance == nil {
+		balance = usage.Balance
+	}
+	if balance == nil {
+		return 0, errors.New("Sub2API 未返回可用余额（remaining 或 balance）")
+	}
+	channel.UpdateBalance(*balance)
+	return *balance, nil
+}
+
+func updateChannelNewAPIBalance(channel *model.Channel) (float64, error) {
+	var usage struct {
+		Code bool `json:"code"`
+		Data struct {
+			TotalAvailable *float64 `json:"total_available"`
+			UnlimitedQuota bool     `json:"unlimited_quota"`
+			UserQuota      *struct {
+				TotalAvailable *float64 `json:"total_available"`
+			} `json:"user_quota"`
+		} `json:"data"`
+	}
+	if err := getChannelBalanceJSON(channel, "/api/usage/token/", GetAuthHeader(channel.Key), &usage); err != nil {
+		return 0, err
+	}
+	if !usage.Code {
+		return 0, errors.New("New API 上游额度查询失败，请检查上游密钥和查询权限")
+	}
+	// A missing quota must never be treated as zero and disable the channel.
+	remaining := usage.Data.TotalAvailable
+	if usage.Data.UnlimitedQuota {
+		remaining = nil
+	} else if remaining == nil {
+		return 0, errors.New("New API 未返回令牌可用额度")
+	}
+	if owner := usage.Data.UserQuota; owner != nil {
+		if owner.TotalAvailable == nil {
+			return 0, errors.New("New API 未返回有效的用户可用额度")
+		}
+		if remaining == nil || *owner.TotalAvailable < *remaining {
+			remaining = owner.TotalAvailable
+		}
+	}
+	if remaining == nil {
+		return 0, errors.New("New API 上游令牌不限额，请在上游为该令牌开启「允许查询用户额度」以获取实际余额")
+	}
+
+	var status struct {
+		Success *bool `json:"success"`
+		Data    struct {
+			QuotaPerUnit float64 `json:"quota_per_unit"`
+		} `json:"data"`
+	}
+	if err := getChannelBalanceJSON(channel, "/api/status", nil, &status); err != nil {
+		return 0, err
+	}
+	if (status.Success != nil && !*status.Success) || status.Data.QuotaPerUnit <= 0 {
+		return 0, errors.New("New API 未返回有效的额度换算比例（quota_per_unit）")
+	}
+	balance := *remaining / status.Data.QuotaPerUnit
+	if math.IsInf(balance, 0) || math.IsNaN(balance) || (balance == 0 && *remaining != 0) {
+		return 0, errors.New("New API 余额换算结果无效")
+	}
+	channel.UpdateBalance(balance)
+	return balance, nil
+}
+
 func fetchAdvancedCustomBalance(channel *model.Channel) (channelBalanceResult, error) {
 	key := strings.TrimSpace(channel.Key)
 	info := &relaycommon.RelayInfo{
@@ -543,6 +649,10 @@ func updateStandardChannelBalance(channel *model.Channel) (float64, error) {
 		return updateChannelOpenRouterBalance(channel)
 	case constant.ChannelTypeMoonshot:
 		return updateChannelMoonshotBalance(channel)
+	case constant.ChannelTypeSub2API:
+		return updateChannelSub2APIBalance(channel)
+	case constant.ChannelTypeNewAPI:
+		return updateChannelNewAPIBalance(channel)
 	default:
 		return 0, errors.New("尚未实现")
 	}

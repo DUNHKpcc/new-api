@@ -36,6 +36,7 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { createServerError } from '@/lib/server-error-message'
 
 import { getCodexUsage, updateChannelBalance } from '../../api'
+import { CHANNEL_TYPE_NEW_API, CHANNEL_TYPE_SUB2API } from '../../constants'
 import { channelsQueryKeys } from '../../lib'
 import { useChannels } from '../channels-provider'
 import {
@@ -219,6 +220,20 @@ export function BalanceQueryDialog(props: BalanceQueryDialogProps) {
                   ? formatBalance(balance)
                   : formatBalance(currentRow.balance)}
               </div>
+              {currentRow.type === CHANNEL_TYPE_NEW_API && (
+                <p className='text-muted-foreground mt-2 text-xs'>
+                  {t(
+                    'New API shows the lower of the key and account balances when both are available.'
+                  )}
+                </p>
+              )}
+              {currentRow.type === CHANNEL_TYPE_SUB2API && (
+                <p className='text-muted-foreground mt-2 text-xs'>
+                  {t(
+                    'Sub2API shows the remaining quota when available, otherwise the wallet balance.'
+                  )}
+                </p>
+              )}
               <div className='text-muted-foreground mt-2 text-xs'>
                 {t('Last updated:')}{' '}
                 {formatDate(
