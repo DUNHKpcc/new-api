@@ -440,7 +440,11 @@ func TestBillingSessionWalletGroupMatrix(t *testing.T) {
 				OriginModelName:    "test-tiered-model",
 				StartTime:          time.Now(),
 				ChannelMeta:        &relaycommon.ChannelMeta{ChannelId: channel.Id},
-				UserSetting:        dto.UserSetting{BillingPreference: tc.billingPref},
+				UserSetting: dto.UserSetting{
+					BillingPreference: tc.billingPref,
+					// Avoid asynchronous notifications racing Redis fixture teardown.
+					QuotaWarningThreshold: -1,
+				},
 				PriceData: hosttypes.PriceData{
 					GroupRatioInfo:    initRatioInfo,
 					QuotaToPreConsume: initPreConsume,

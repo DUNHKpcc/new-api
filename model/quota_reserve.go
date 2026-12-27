@@ -17,20 +17,40 @@ const (
 	cacheQuotaMiss
 )
 
-// These scripts only operate on a complete user cache hash. A cache miss must
-// not create a partial hash that can later be mistaken for a hydrated user.
+// A single Redis can serve both direct and batch writers. Only the batch
+// writer knows when its queue has drained, so keep this marker for the
+// lifetime of the counter. Neither marker creates a missing hash.
+const claimQuotaCounter = `
+redis.call('HSETNX', KEYS[1], 'QuotaGeneration', ARGV[4])
+if ARGV[5] == '1' then
+  redis.call('HSETNX', KEYS[1], 'BatchQuota', '1')
+end
+`
+
+func walletQuotaFenceKey(id int) string {
+	return getUserCacheKey(id) + ":quota-fence"
+}
+
 const userQuotaReserveScript = `
 if tonumber(redis.call('HGET', KEYS[1], 'Id') or '0') ~= tonumber(ARGV[2])
   or tonumber(redis.call('HGET', KEYS[1], 'CacheSchema') or '0') ~= tonumber(ARGV[3])
   or redis.call('HEXISTS', KEYS[1], 'Quota') == 0 then
-  return -1
+  return 'miss'
+end
+-- Do not admit a batch debit against an untouched snapshot that may
+-- predate a direct settlement. A live generation can include queued work.
+if redis.call('HEXISTS', KEYS[1], 'QuotaGeneration') == 0
+  and redis.call('EXISTS', KEYS[2]) == 1 then
+  redis.call('DEL', KEYS[1])
+  return 'miss'
 end
 local quota = tonumber(redis.call('HGET', KEYS[1], 'Quota'))
 if quota == nil or quota < tonumber(ARGV[1]) then
-  return 0
+  return 'insufficient'
 end
 redis.call('HINCRBY', KEYS[1], 'Quota', -tonumber(ARGV[1]))
-return 1`
+` + claimQuotaCounter + `
+return redis.call('HGET', KEYS[1], 'QuotaGeneration')`
 
 const userQuotaDeltaScript = `
 if tonumber(redis.call('HGET', KEYS[1], 'Id') or '0') ~= tonumber(ARGV[2])
@@ -38,23 +58,33 @@ if tonumber(redis.call('HGET', KEYS[1], 'Id') or '0') ~= tonumber(ARGV[2])
   or redis.call('HEXISTS', KEYS[1], 'Quota') == 0 then
   return -1
 end
-	redis.call('HINCRBY', KEYS[1], 'Quota', ARGV[1])
-	return 1`
+redis.call('HINCRBY', KEYS[1], 'Quota', ARGV[1])
+` + claimQuotaCounter + `
+return 1`
+
+// Reload a stale direct-only balance from SQL. If this counter also
+// includes queued changes, undo only the rejected reservation.
+const rejectedReservationScript = matchQuotaGeneration + `
+if redis.call('HEXISTS', KEYS[1], 'BatchQuota') == 0 then
+  return redis.call('DEL', KEYS[1])
+end
+`
 
 const tokenQuotaReserveScript = `
 if tonumber(redis.call('HGET', KEYS[1], 'Id') or '0') ~= tonumber(ARGV[2])
   or redis.call('HEXISTS', KEYS[1], 'RemainQuota') == 0
   or redis.call('HEXISTS', KEYS[1], 'UsedQuota') == 0 then
-  return -1
+  return 'miss'
 end
 local remain = tonumber(redis.call('HGET', KEYS[1], 'RemainQuota'))
 if remain == nil or remain < tonumber(ARGV[1]) then
-  return 0
+  return 'insufficient'
 end
 redis.call('HINCRBY', KEYS[1], 'RemainQuota', -tonumber(ARGV[1]))
 redis.call('HINCRBY', KEYS[1], 'UsedQuota', tonumber(ARGV[1]))
 redis.call('HSET', KEYS[1], 'AccessedTime', ARGV[3])
-return 1`
+` + claimQuotaCounter + `
+return redis.call('HGET', KEYS[1], 'QuotaGeneration')`
 
 const tokenQuotaDeltaScript = `
 if tonumber(redis.call('HGET', KEYS[1], 'Id') or '0') ~= tonumber(ARGV[2])
@@ -65,7 +95,8 @@ end
 redis.call('HINCRBY', KEYS[1], 'RemainQuota', tonumber(ARGV[1]))
 redis.call('HINCRBY', KEYS[1], 'UsedQuota', -tonumber(ARGV[1]))
 redis.call('HSET', KEYS[1], 'AccessedTime', ARGV[3])
-	return 1`
+` + claimQuotaCounter + `
+return 1`
 
 func quotaResultFromLua(result int, err error) (cacheQuotaResult, error) {
 	if err != nil {
@@ -81,37 +112,40 @@ func quotaResultFromLua(result int, err error) (cacheQuotaResult, error) {
 	}
 }
 
-func cacheTryReserveUserQuota(userID int, amount int64) (cacheQuotaResult, error) {
-	result, err := common.RDB.Eval(context.Background(), userQuotaReserveScript,
-		[]string{getUserCacheKey(userID)}, amount, userID, userCacheSchemaVersion).Int()
-	return quotaResultFromLua(result, err)
+func cacheTryReserveUserQuota(userID int, amount int64) (cacheQuotaResult, string, error) {
+	return reservationResult(common.RDB.Eval(context.Background(), userQuotaReserveScript,
+		[]string{getUserCacheKey(userID), walletQuotaFenceKey(userID)}, amount, userID, userCacheSchemaVersion, common.GetUUID(), common.BatchUpdateEnabled).Text())
+}
+
+func reservationResult(result string, err error) (cacheQuotaResult, string, error) {
+	if err != nil || result == "miss" {
+		return cacheQuotaMiss, "", err
+	}
+	if result == "insufficient" {
+		return cacheQuotaInsufficient, "", nil
+	}
+	return cacheQuotaOK, result, nil
 }
 
 func cacheApplyUserQuotaDelta(userID int, delta int64) (cacheQuotaResult, error) {
 	result, err := common.RDB.Eval(context.Background(), userQuotaDeltaScript,
-		[]string{getUserCacheKey(userID)}, delta, userID, userCacheSchemaVersion).Int()
+		[]string{getUserCacheKey(userID)}, delta, userID, userCacheSchemaVersion, common.GetUUID(), common.BatchUpdateEnabled).Int()
 	return quotaResultFromLua(result, err)
 }
-func cacheTryReserveTokenQuota(id int, key string, amount int64) (cacheQuotaResult, error) {
-	result, err := common.RDB.Eval(context.Background(), tokenQuotaReserveScript,
-		[]string{getTokenCacheKey(key)}, amount, id, common.GetTimestamp()).Int()
-	return quotaResultFromLua(result, err)
+
+func cacheTryReserveTokenQuota(id int, key string, amount int64) (cacheQuotaResult, string, error) {
+	return reservationResult(common.RDB.Eval(context.Background(), tokenQuotaReserveScript,
+		[]string{getTokenCacheKey(key)}, amount, id, common.GetTimestamp(), common.GetUUID(), common.BatchUpdateEnabled).Text())
 }
 
 func cacheApplyTokenQuotaDelta(id int, key string, delta int64) (cacheQuotaResult, error) {
 	result, err := common.RDB.Eval(context.Background(), tokenQuotaDeltaScript,
-		[]string{getTokenCacheKey(key)}, delta, id, common.GetTimestamp()).Int()
+		[]string{getTokenCacheKey(key)}, delta, id, common.GetTimestamp(), common.GetUUID(), common.BatchUpdateEnabled).Int()
 	return quotaResultFromLua(result, err)
 }
 
-// persistUserQuotaDelta 把已在缓存侧预扣成功的增量落库；批量模式下入队，
-// 直写模式下要求行存在（用户已删除时报错，交由调用方补偿缓存）。
-func persistUserQuotaDelta(id int, delta int) error {
-	if common.BatchUpdateEnabled {
-		addNewRecord(BatchUpdateTypeUserQuota, id, delta)
-		return nil
-	}
-	result := DB.Model(&User{}).Where("id = ?", id).Update("quota", gorm.Expr("quota + ?", delta))
+func applyUserQuotaDelta(tx *gorm.DB, id, delta int) error {
+	result := tx.Model(&User{}).Where("id = ?", id).Update("quota", gorm.Expr("quota + ?", delta))
 	if result.Error != nil {
 		return result.Error
 	}
@@ -121,12 +155,8 @@ func persistUserQuotaDelta(id int, delta int) error {
 	return nil
 }
 
-func persistTokenQuotaDelta(id int, delta int) error {
-	if common.BatchUpdateEnabled {
-		addNewRecord(BatchUpdateTypeTokenQuota, id, delta)
-		return nil
-	}
-	result := DB.Model(&Token{}).Where("id = ?", id).Updates(
+func applyTokenQuotaDelta(tx *gorm.DB, id, delta int) error {
+	result := tx.Model(&Token{}).Where("id = ?", id).Updates(
 		map[string]any{
 			"remain_quota":  gorm.Expr("remain_quota + ?", delta),
 			"used_quota":    gorm.Expr("used_quota - ?", delta),
@@ -161,8 +191,8 @@ func reserveTokenQuotaDB(id int, quota int) (bool, error) {
 }
 
 // TryReserveUserQuota atomically checks and deducts a user's wallet quota.
-// 缓存命中时以缓存余额为准（避免批量模式下过期的数据库余额放大并发超扣）；
-// Redis 异常或水合失败时降级为数据库条件更新，保证服务可用。
+// Batch mode trusts the live counter until flush. In direct mode another
+// instance may already have charged the same wallet through a different Redis.
 func TryReserveUserQuota(id int, quota int) (bool, error) {
 	if quota < 0 {
 		return false, errors.New("quota 不能为负数！")
@@ -174,29 +204,44 @@ func TryReserveUserQuota(id int, quota int) (bool, error) {
 		return reserveUserQuotaDB(id, quota)
 	}
 
-	result, err := cacheTryReserveUserQuota(id, int64(quota))
+	result, generation, err := cacheTryReserveUserQuota(id, int64(quota))
 	if err == nil && result == cacheQuotaMiss {
 		if _, hydrateErr := GetUserCache(id); hydrateErr == nil {
-			result, err = cacheTryReserveUserQuota(id, int64(quota))
+			result, generation, err = cacheTryReserveUserQuota(id, int64(quota))
 		}
 	}
 	if err != nil || result == cacheQuotaMiss {
 		if err != nil {
-			common.SysLog("user quota cache reserve unavailable, falling back to database: " + err.Error())
+			common.SysLog(fmt.Sprintf("user quota cache reserve unavailable, falling back to database: %s", err.Error()))
 		}
 		return reserveUserQuotaDB(id, quota)
 	}
 	if result == cacheQuotaInsufficient {
 		return false, nil
 	}
-	if err = persistUserQuotaDelta(id, -quota); err != nil {
-		compensated, compensateErr := cacheApplyUserQuotaDelta(id, int64(quota))
-		if compensateErr != nil || compensated != cacheQuotaOK {
-			common.SysError(fmt.Sprintf("failed to compensate reserved user quota: result=%d error=%v", compensated, compensateErr))
-		}
-		return false, err
+	if common.BatchUpdateEnabled {
+		addNewRecord(BatchUpdateTypeUserQuota, id, -quota)
+		return true, nil
 	}
-	return true, nil
+
+	reserved, err := reserveUserQuotaDB(id, quota)
+	if reserved && err == nil {
+		return true, nil
+	}
+	if err == nil {
+		// Only a rejected UPDATE needs to distinguish a deleted user from
+		// insufficient funds. Never refund the reservation into a newer hash.
+		err = DB.Select("id").Take(&User{}, "id = ?", id).Error
+	}
+	script := matchQuotaGeneration + userQuotaDeltaScript
+	if err == nil {
+		script = rejectedReservationScript + userQuotaDeltaScript
+	}
+	if cacheErr := common.RDB.Eval(context.Background(), script, []string{getUserCacheKey(id)},
+		quota, id, userCacheSchemaVersion, generation).Err(); cacheErr != nil {
+		common.SysError(fmt.Sprintf("failed to sync settlement for user %d: %s", id, cacheErr))
+	}
+	return false, err
 }
 
 // TryReserveTokenQuota atomically checks and deducts a token quota. Unlimited
@@ -215,27 +260,41 @@ func TryReserveTokenQuota(id int, key string, quota int, unlimited bool) (bool, 
 		return reserveTokenQuotaDB(id, quota)
 	}
 
-	result, err := cacheTryReserveTokenQuota(id, key, int64(quota))
+	result, generation, err := cacheTryReserveTokenQuota(id, key, int64(quota))
 	if err == nil && result == cacheQuotaMiss {
 		if _, hydrateErr := GetTokenByKey(key, true); hydrateErr == nil {
-			result, err = cacheTryReserveTokenQuota(id, key, int64(quota))
+			result, generation, err = cacheTryReserveTokenQuota(id, key, int64(quota))
 		}
 	}
 	if err != nil || result == cacheQuotaMiss {
 		if err != nil {
-			common.SysLog("token quota cache reserve unavailable, falling back to database: " + err.Error())
+			common.SysLog(fmt.Sprintf("token quota cache reserve unavailable, falling back to database: %s", err.Error()))
 		}
 		return reserveTokenQuotaDB(id, quota)
 	}
 	if result == cacheQuotaInsufficient {
 		return false, nil
 	}
-	if err = persistTokenQuotaDelta(id, -quota); err != nil {
-		compensated, compensateErr := cacheApplyTokenQuotaDelta(id, key, int64(quota))
-		if compensateErr != nil || compensated != cacheQuotaOK {
-			common.SysError(fmt.Sprintf("failed to compensate reserved token quota: result=%d error=%v", compensated, compensateErr))
-		}
-		return false, err
+	if common.BatchUpdateEnabled {
+		addNewRecord(BatchUpdateTypeTokenQuota, id, -quota)
+		return true, nil
 	}
-	return true, nil
+
+	// The token cache can also be stale after a concurrent settlement.
+	reserved, err := reserveTokenQuotaDB(id, quota)
+	if reserved && err == nil {
+		return true, nil
+	}
+	if err == nil {
+		err = DB.Select("id").Take(&Token{}, "id = ?", id).Error
+	}
+	script := matchQuotaGeneration + tokenQuotaDeltaScript
+	if err == nil {
+		script = rejectedReservationScript + tokenQuotaDeltaScript
+	}
+	if cacheErr := common.RDB.Eval(context.Background(), script, []string{getTokenCacheKey(key)},
+		quota, id, common.GetTimestamp(), generation).Err(); cacheErr != nil {
+		common.SysError(fmt.Sprintf("failed to compensate reserved token quota for token %d: %s", id, cacheErr))
+	}
+	return false, err
 }
