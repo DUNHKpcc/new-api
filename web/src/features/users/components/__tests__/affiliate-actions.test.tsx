@@ -30,8 +30,8 @@ import { UsersProvider } from '../users-provider'
 
 const user: User = {
   id: 2,
-  username: 'reseller-user',
-  display_name: 'Reseller',
+  username: 'affiliate-user',
+  display_name: 'Affiliate',
   role: 1,
   status: 1,
   quota: 0,
@@ -48,7 +48,7 @@ afterEach(() => {
 })
 
 it.each(['Affiliate access', 'Affiliate commissions'])(
-  'opens the existing %s dialog alongside Guardian access',
+  'opens the existing %s dialog from the user menu',
   async (label) => {
     const get = vi.spyOn(api, 'get').mockResolvedValue({
       data: { success: true, data: { items: [], total: 0 } },
@@ -63,8 +63,8 @@ it.each(['Affiliate access', 'Affiliate commissions'])(
     )
     await userEvent.click(screen.getByRole('button', { name: 'Open menu' }))
     expect(
-      await screen.findByRole('menuitem', { name: 'Guardian reseller access' })
-    ).toBeVisible()
+      screen.queryByRole('menuitem', { name: 'Guardian reseller access' })
+    ).not.toBeInTheDocument()
     expect(
       screen.getByRole('menuitem', { name: 'Affiliate access' })
     ).toBeVisible()

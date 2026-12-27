@@ -39,7 +39,11 @@ import { toIntlLocale } from '@/i18n/languages'
 import { handleServerError } from '@/lib/handle-server-error'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { createGuardianOrder, getGuardianCatalog } from '../api'
+import {
+  createGuardianOrder,
+  getGuardianCatalog,
+  getGuardianCheckoutContext,
+} from '../api'
 import { useGuardianLabels } from '../hooks/use-guardian-labels'
 import {
   formatCny,
@@ -47,7 +51,6 @@ import {
   resolveGuardianIPMode,
 } from '../lib/price'
 import { guardianOrderSchema, type GuardianOrderForm } from '../lib/schema'
-import { resellerRead } from '../reseller-api'
 import type {
   GuardianBillingPeriod,
   GuardianPayMethod,
@@ -61,9 +64,7 @@ import { GuardianPeriodSelector } from './period-selector'
 const FORM_ID = 'guardian-checkout'
 
 export function CheckoutDialog(props: {
-  resellerCode?: string
   customerServiceId?: number
-  directConfirmationRequired?: boolean
   billingPeriod?: GuardianBillingPeriod
   addClaudeMax?: boolean
   addClaudePro?: boolean
@@ -78,7 +79,6 @@ export function CheckoutDialog(props: {
   const email = useAuthStore((state) => state.auth.user?.email)
   const maskedEmail = email ? email.replace(/^(.).*(@.*)$/, '$1***$2') : ''
   const navigate = useNavigate()
-  const [accepted, setAccepted] = useState(false)
   const [ipOptionId, setIPOptionId] = useState('')
   const [ipPeriod, setIPPeriod] = useState<GuardianBillingPeriod>('monthly')
   const ipMode = resolveGuardianIPMode(props.service)
@@ -104,8 +104,6 @@ export function CheckoutDialog(props: {
   const [acceptedTerms, setAcceptedTerms] = useState('')
   const termsAccepted = !!terms && acceptedTerms === terms
 
-  const needsConsent =
-    !!props.resellerCode || !!props.directConfirmationRequired
   const [addClaudeMax, setAddClaudeMax] = useState(!!props.addClaudeMax)
   const [addClaudePro, setAddClaudePro] = useState(!!props.addClaudePro)
   const [addClaudeUltra, setAddClaudeUltra] = useState(!!props.addClaudeUltra)
@@ -140,10 +138,7 @@ export function CheckoutDialog(props: {
   })
   const previous = useQuery({
     queryKey: ['guardian', 'checkout-context'],
-    queryFn: () =>
-      resellerRead<{
-        discovery_channel: GuardianOrderForm['discovery_channel'] | ''
-      }>('/checkout-context'),
+    queryFn: getGuardianCheckoutContext,
     retry: false,
     meta: { errorToast: false },
   })
@@ -166,7 +161,7 @@ export function CheckoutDialog(props: {
     mutationFn: (values: GuardianOrderForm) =>
       createGuardianOrder({
         service_id: props.service.id,
-        ...(ipOption || props.resellerCode || props.customerServiceId
+        ...(ipOption || props.customerServiceId
           ? { expected_amount_cents: totalPrice }
           : {}),
         ...(ipOption
@@ -177,15 +172,7 @@ export function CheckoutDialog(props: {
           : {}),
         accept_after_sales_terms: termsAccepted,
         after_sales_terms: acceptedTerms,
-        ...(props.resellerCode || props.customerServiceId
-          ? {
-              reseller_code: props.resellerCode,
-              customer_service_id: props.customerServiceId,
-              accept_refund_fee: accepted,
-              accept_direct_renewal:
-                !!props.directConfirmationRequired && accepted,
-            }
-          : {}),
+        customer_service_id: props.customerServiceId,
         ...values,
         invoice_information: props.service.invoice_enabled
           ? values.invoice_information || undefined
@@ -233,11 +220,7 @@ export function CheckoutDialog(props: {
             type='submit'
             form={FORM_ID}
             disabled={
-              unavailable ||
-              ipMissing ||
-              checkout.isPending ||
-              !termsAccepted ||
-              (needsConsent && !accepted)
+              unavailable || ipMissing || checkout.isPending || !termsAccepted
             }
           >
             {checkout.isPending
@@ -252,12 +235,7 @@ export function CheckoutDialog(props: {
         className='grid gap-6 lg:h-full lg:min-h-0 lg:grid-cols-2 lg:gap-8'
         noValidate
         onSubmit={form.handleSubmit((values) => {
-          if (
-            !unavailable &&
-            !ipMissing &&
-            termsAccepted &&
-            (!needsConsent || accepted)
-          ) {
+          if (!unavailable && !ipMissing && termsAccepted) {
             checkout.mutate(values)
           }
         })}
@@ -443,23 +421,6 @@ export function CheckoutDialog(props: {
             </div>
           )}
 
-          {needsConsent && (
-            <label className='flex items-start gap-3 rounded-lg border p-3 text-sm'>
-              <Checkbox
-                checked={accepted}
-                onCheckedChange={(v) => setAccepted(!!v)}
-              />
-              <span>
-                {props.directConfirmationRequired
-                  ? t(
-                      'The original reseller is suspended. I agree to renew directly with the platform; future renewals will also be direct.'
-                    )
-                  : t(
-                      'I agree that all refunds deduct the actual payment fee not returned by the channel. The platform handles delivery and support.'
-                    )}
-              </span>
-            </label>
-          )}
           {props.service.invoice_enabled && (
             <Field data-invalid={!!errors.invoice_information}>
               <FieldLabel htmlFor='guardian-invoice-information'>

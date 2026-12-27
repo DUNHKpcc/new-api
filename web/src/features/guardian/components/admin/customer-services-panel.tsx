@@ -78,7 +78,6 @@ export function GuardianCustomerServicesPanel() {
   const [itemType, setItemType] = useState('')
   const [expiryBucket, setExpiryBucket] = useState('')
   const [status, setStatus] = useState('')
-  const [source, setSource] = useState('')
   const [managingId, setManagingId] = useState<number | null>(null)
   const [renewing, setRenewing] = useState<GuardianCustomerService>()
   const [backfillOpen, setBackfillOpen] = useState(false)
@@ -91,7 +90,6 @@ export function GuardianCustomerServicesPanel() {
       itemType,
       expiryBucket,
       status,
-      source,
     ],
     queryFn: () =>
       listAdminGuardianCustomerServices({
@@ -101,7 +99,6 @@ export function GuardianCustomerServicesPanel() {
         item_type: itemType,
         expiry_bucket: expiryBucket,
         status,
-        source,
       }),
   })
 
@@ -136,7 +133,7 @@ export function GuardianCustomerServicesPanel() {
 
   const resetPage = () => setPagination((v) => ({ ...v, pageIndex: 0 }))
   const hasActiveFilters = Boolean(
-    keyword || itemType || expiryBucket || status || source
+    keyword || itemType || expiryBucket || status
   )
   const handleResetFilters = () => {
     setKeywordInput('')
@@ -144,7 +141,6 @@ export function GuardianCustomerServicesPanel() {
     setItemType('')
     setExpiryBucket('')
     setStatus('')
-    setSource('')
     resetPage()
   }
 
@@ -184,21 +180,6 @@ export function GuardianCustomerServicesPanel() {
         },
       },
       {
-        id: 'source',
-        ariaLabel: t('Order source'),
-        value: source || ALL_VALUE,
-        triggerClassName: 'w-36',
-        options: [
-          { value: ALL_VALUE, label: t('All sources') },
-          { value: 'direct', label: t('Platform direct') },
-          { value: 'reseller', label: t('Reseller') },
-        ],
-        onChange: (value) => {
-          setSource(value === ALL_VALUE ? '' : value)
-          resetPage()
-        },
-      },
-      {
         id: 'status',
         ariaLabel: t('Status'),
         value: status || ALL_VALUE,
@@ -216,15 +197,7 @@ export function GuardianCustomerServicesPanel() {
         },
       },
     ],
-    [
-      expiryBucket,
-      itemType,
-      labels.itemType,
-      labels.serviceStatus,
-      source,
-      status,
-      t,
-    ]
+    [expiryBucket, itemType, labels.itemType, labels.serviceStatus, status, t]
   )
 
   const summary = servicesQuery.data?.summary
@@ -365,7 +338,6 @@ export function GuardianCustomerServicesPanel() {
               <TableRow>
                 <TableHead>{t('Service')}</TableHead>
                 <TableHead>{t('User')}</TableHead>
-                <TableHead>{t('Order source')}</TableHead>
                 <TableHead>{t('Renewable items')}</TableHead>
                 <TableHead>{t('Status')}</TableHead>
                 <TableHead>{t('Actions')}</TableHead>
@@ -389,14 +361,6 @@ export function GuardianCustomerServicesPanel() {
                     <div className='text-muted-foreground text-xs'>
                       #{cs.user_id}
                     </div>
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={cs.reseller_id ? 'secondary' : 'outline'}>
-                      {cs.reseller_id
-                        ? cs.reseller_username ||
-                          `${t('Reseller')} #${cs.reseller_id}`
-                        : t('Platform direct')}
-                    </Badge>
                   </TableCell>
                   <TableCell>
                     <div className='space-y-1.5'>
@@ -435,8 +399,7 @@ export function GuardianCustomerServicesPanel() {
                     >
                       {t('Manage')}
                     </Button>
-                    {!cs.reseller_id &&
-                      cs.status === 'active' &&
+                    {cs.status === 'active' &&
                       cs.items?.some((i) => i.item_type !== 'ip') && (
                         <Button
                           className='ms-1'

@@ -316,50 +316,7 @@ it.each([
   }
 )
 
-it('requires reseller refund consent and sends the displayed quote with attribution', async () => {
-  const post = vi
-    .spyOn(api, 'post')
-    .mockRejectedValue(new Error('Payment unavailable'))
-  renderDialog(
-    <CheckoutDialog
-      service={service}
-      resellerCode='seller-A'
-      payMethods={[payMethods[0]]}
-      onClose={vi.fn()}
-    />
-  )
-  const pay = screen.getByRole('button', { name: /^Pay / })
-  expect(pay).toBeDisabled()
-  await userEvent.selectOptions(
-    screen.getByLabelText('How did you hear about us?'),
-    'qq'
-  )
-  await userEvent.type(screen.getByLabelText('Contact'), '@customer')
-  await userEvent.click(
-    screen.getByRole('checkbox', { name: /I agree|original reseller/ })
-  )
-  expect(pay).toBeDisabled()
-  await userEvent.click(
-    await screen.findByRole('checkbox', {
-      name: 'I have read and agree to the after-sales terms',
-    })
-  )
-  expect(pay).toBeEnabled()
-  await userEvent.click(pay)
-  await waitFor(() =>
-    expect(post).toHaveBeenCalledWith(
-      '/api/guardian/orders',
-      expect.objectContaining({
-        reseller_code: 'seller-A',
-        expected_amount_cents: 59900,
-        accept_refund_fee: true,
-      })
-    )
-  )
-  expect(screen.getByRole('dialog')).toBeVisible()
-})
-
-it('requires explicit direct-renewal consent and sends the owned service ID', async () => {
+it('submits the owned service and platform price after accepting after-sales terms', async () => {
   const post = vi
     .spyOn(api, 'post')
     .mockRejectedValue(new Error('Payment unavailable'))
@@ -367,7 +324,6 @@ it('requires explicit direct-renewal consent and sends the owned service ID', as
     <CheckoutDialog
       service={{ ...service, route: 'mac_mini' }}
       customerServiceId={19}
-      directConfirmationRequired
       payMethods={[payMethods[0]]}
       onClose={vi.fn()}
     />
@@ -394,9 +350,6 @@ it('requires explicit direct-renewal consent and sends the owned service ID', as
   )
   await userEvent.type(screen.getByLabelText('Contact'), '@customer')
   await userEvent.click(
-    screen.getByRole('checkbox', { name: /I agree|original reseller/ })
-  )
-  await userEvent.click(
     await screen.findByRole('checkbox', {
       name: 'I have read and agree to the after-sales terms',
     })
@@ -407,7 +360,6 @@ it('requires explicit direct-renewal consent and sends the owned service ID', as
       '/api/guardian/orders',
       expect.objectContaining({
         customer_service_id: 19,
-        accept_direct_renewal: true,
         expected_amount_cents: 59900,
       })
     )

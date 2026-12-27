@@ -84,7 +84,6 @@ import {
 import { MacDeliveryFields } from './mac-delivery-fields'
 import { OffsiteRefund } from './offsite-refund'
 import { GuardianOrderHistory } from './order-history'
-import { GuardianOrderResellerFinance } from './order-reseller-finance'
 import { PrivateDeliveryFields } from './private-delivery-fields'
 
 const MAX_ADMIN_NOTE = MAX_GUARDIAN_ADMIN_NOTE
@@ -213,12 +212,7 @@ export function GuardianOrderDialog(props: {
     isRenewal && order.status === 'paid'
       ? (['in_progress', 'delivered', 'refunded'] as GuardianOrderStatus[])
       : GUARDIAN_ADMIN_TRANSITIONS[order.status]
-  const statusOptions = [
-    order.status,
-    ...allowedNext.filter(
-      (next) => !order.reseller_code || next !== 'refunded'
-    ),
-  ]
+  const statusOptions = [order.status, ...allowedNext]
   const inheritedTier = claudePlanName(orderAccountPlan(order))
   const onlyDefaultTier =
     macDelivery.accountTier === inheritedTier &&
@@ -300,10 +294,6 @@ export function GuardianOrderDialog(props: {
       value: <DiscoveryLabel value={order.discovery_channel} />,
     },
     { label: t('Order number'), value: order.trade_no },
-    {
-      label: t('Order source'),
-      value: order.reseller_code ? t('Reseller') : t('Platform direct'),
-    },
     { label: t('User'), value: `${order.username} (#${order.user_id})` },
     { label: t('Amount'), value: formatCny(order.amount_cents, locale) },
     {
@@ -390,15 +380,6 @@ export function GuardianOrderDialog(props: {
             </div>
           ))}
         </dl>
-        {order.reseller_code && (
-          <GuardianOrderResellerFinance
-            orderId={order.id}
-            onRefundCompleted={() => {
-              props.onSaved()
-              props.onClose()
-            }}
-          />
-        )}
         {order.invoice_information && (
           <section className='my-4 rounded-lg border p-4'>
             <h3 className='mb-2 font-medium'>{t('Invoice information')}</h3>

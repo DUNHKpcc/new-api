@@ -47,7 +47,6 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import type { AdminUserManageAction } from '@/features/auth/secure-verification'
-import { GuardianResellerAccessDialog } from '@/features/guardian/components/admin/reseller-access-dialog'
 import { UserSubscriptionsDialog } from '@/features/subscriptions/components/dialogs/user-subscriptions-dialog'
 import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
@@ -94,7 +93,6 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const [affiliateDialog, setAffiliateDialog] = useState<
     'access' | 'commissions' | null
   >(null)
-  const [guardianResellerOpen, setGuardianResellerOpen] = useState(false)
 
   const handleEdit = () => {
     setCurrentRow(user)
@@ -299,16 +297,6 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           {t('Affiliate commissions')}
         </DropdownMenuItem>
 
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault()
-            setGuardianResellerOpen(true)
-          }}
-          disabled={isUserDeleted(user)}
-        >
-          {t('Guardian reseller access')}
-        </DropdownMenuItem>
-
         <DropdownMenuSeparator />
 
         <DropdownMenuItem
@@ -393,13 +381,6 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
             if (!open) setAffiliateDialog(null)
           }}
           onSuccess={triggerRefresh}
-        />
-      )}
-
-      {guardianResellerOpen && (
-        <GuardianResellerAccessDialog
-          user={user}
-          onClose={() => setGuardianResellerOpen(false)}
         />
       )}
 

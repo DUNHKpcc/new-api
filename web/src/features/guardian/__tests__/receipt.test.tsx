@@ -115,8 +115,7 @@ it('shows original item amounts and submits email to the server-owned recipient'
   await waitFor(() =>
     expect(post).toHaveBeenCalledWith(
       '/api/guardian/orders/7/receipt/email',
-      {},
-      undefined
+      {}
     )
   )
 })

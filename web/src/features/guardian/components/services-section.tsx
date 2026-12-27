@@ -39,7 +39,6 @@ import {
   guardianPeriodPrice,
   resolveGuardianIPMode,
 } from '../lib/price'
-import { getResellerCatalog } from '../reseller-api'
 import type { GuardianService, GuardianBillingPeriod } from '../types'
 import { CheckoutDialog } from './checkout-dialog'
 import { ClaudeSubscriptionAddon } from './claude-subscription-addon'
@@ -158,7 +157,6 @@ function ScrollFadeBox(props: {
 }
 
 function ServiceCard(props: {
-  resellerSale?: boolean
   featured?: boolean
   service: GuardianService
   purchaseEnabled: boolean
@@ -636,7 +634,6 @@ function ServicesFallback(props: { title: string; body: string }) {
 }
 
 export function ServicesSection(props: {
-  resellerCode?: string
   category?: 'setup' | 'mac_mini'
   requestedServiceId?: number
   requestedBillingPeriod?: GuardianBillingPeriod
@@ -655,11 +652,8 @@ export function ServicesSection(props: {
     useState<GuardianBillingPeriod>('monthly')
   const [selected, setSelected] = useState<GuardianService | null>(null)
   const catalog = useQuery({
-    queryKey: [...GUARDIAN_QUERY_KEYS.catalog, props.resellerCode ?? 'direct'],
-    queryFn: () =>
-      props.resellerCode
-        ? getResellerCatalog(props.resellerCode)
-        : getGuardianCatalog(),
+    queryKey: GUARDIAN_QUERY_KEYS.catalog,
+    queryFn: getGuardianCatalog,
     meta: { errorToast: false },
     retry: 1,
   })
@@ -739,7 +733,7 @@ export function ServicesSection(props: {
       void navigate({
         to: '/sign-in',
         search: {
-          redirect: `/guardian/services?service=${service.id}${props.resellerCode ? `&reseller=${encodeURIComponent(props.resellerCode)}` : ''}${service.route === 'mac_mini' ? `&category=mac_mini&billing_period=${period}${addon ? '&claude_max=yes' : ''}${ultra ? '&claude_ultra=yes' : ''}${pro ? '&claude_pro=yes' : ''}` : ''}`,
+          redirect: `/guardian/services?service=${service.id}${service.route === 'mac_mini' ? `&category=mac_mini&billing_period=${period}${addon ? '&claude_max=yes' : ''}${ultra ? '&claude_ultra=yes' : ''}${pro ? '&claude_pro=yes' : ''}` : ''}`,
         },
       })
       return
@@ -827,7 +821,6 @@ export function ServicesSection(props: {
               <AnimateInView key={featuredService.id} delay={0}>
                 <ServiceCard
                   featured
-                  resellerSale={!!props.resellerCode}
                   service={featuredService}
                   purchaseEnabled={purchaseEnabled}
                   onBook={book}
@@ -848,7 +841,6 @@ export function ServicesSection(props: {
                   className={gridItemClass}
                 >
                   <ServiceCard
-                    resellerSale={!!props.resellerCode}
                     service={service}
                     purchaseEnabled={purchaseEnabled}
                     onBook={book}
@@ -867,7 +859,6 @@ export function ServicesSection(props: {
 
       {selected && catalog.data && (
         <CheckoutDialog
-          resellerCode={props.resellerCode}
           service={selected}
           billingPeriod={billingPeriod}
           addClaudeMax={addClaudeMax}

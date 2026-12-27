@@ -65,7 +65,6 @@ export function GuardianOrderHistory(props: { orderId: number }) {
     paid: t('Paid'),
     cancelled: t('Cancelled'),
     admin_updated: t('Order updated'),
-    reseller_refund: t('Refunded'),
     contact_updated: t('Edit contact and note'),
   }
   const fields = {
@@ -112,7 +111,10 @@ export function GuardianOrderHistory(props: { orderId: number }) {
                   {formatTimestampToDate(event.created_at)} ·{' '}
                   {actors[event.actor_type] ?? event.actor_type}
                   {event.actor_id > 0 && ` #${event.actor_id}`} ·{' '}
-                  {actions[event.action] ?? event.action}
+                  {actions[event.action] ??
+                    (event.after.status === 'refunded'
+                      ? t('Refunded')
+                      : event.action)}
                 </p>
                 {(Object.keys(fields) as (keyof typeof fields)[])
                   .filter((key) => event.before[key] !== event.after[key])

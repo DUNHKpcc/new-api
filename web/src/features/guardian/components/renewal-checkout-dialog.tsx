@@ -102,7 +102,6 @@ export function RenewalCheckoutDialog(props: {
     }
   )
 
-  const [acceptedResellerConsent, setAcceptedResellerConsent] = useState(false)
   const [acceptedTerms, setAcceptedTerms] = useState('')
   const terms = quote.after_sales_terms
   const termsAccepted = !!terms && acceptedTerms === terms
@@ -114,16 +113,7 @@ export function RenewalCheckoutDialog(props: {
   const selectedEntries = quotedItems.filter(
     (entry) => entry.renewable && selectedIds.includes(entry.item.id)
   )
-  const hasNonIP = selectedEntries.some(
-    (entry) => entry.item.item_type !== 'ip'
-  )
-  const isResellerSettlement = !!quote.reseller_code && hasNonIP
-  const needsDirectConfirmation = quote.direct_confirmation_required && hasNonIP
-  const needsConsent = isResellerSettlement || needsDirectConfirmation
-
-  const availablePayMethods = props.data.pay_methods.filter(
-    (method) => !isResellerSettlement || method.type === 'alipay'
-  )
+  const availablePayMethods = props.data.pay_methods
 
   const totalCents = selectedEntries.reduce((sum, entry) => {
     const chosenPeriod =
@@ -146,12 +136,6 @@ export function RenewalCheckoutDialog(props: {
   })
   const errors = form.formState.errors
 
-  let consentMode: 'direct' | 'reseller' | 'none' = 'none'
-  if (needsDirectConfirmation) {
-    consentMode = 'direct'
-  } else if (isResellerSettlement) {
-    consentMode = 'reseller'
-  }
   const payMethodsKey = availablePayMethods.map((m) => m.type).join(',')
 
   useEffect(() => {
@@ -163,10 +147,6 @@ export function RenewalCheckoutDialog(props: {
       })
     }
   }, [form, payMethodsKey])
-
-  useEffect(() => {
-    setAcceptedResellerConsent(false)
-  }, [consentMode])
 
   const submit = useMutation({
     mutationFn: (values: RenewalFormValues) => {
@@ -195,9 +175,6 @@ export function RenewalCheckoutDialog(props: {
           : undefined,
         accept_after_sales_terms: termsAccepted,
         after_sales_terms: acceptedTerms,
-        accept_refund_fee: isResellerSettlement && acceptedResellerConsent,
-        accept_direct_renewal:
-          needsDirectConfirmation && acceptedResellerConsent,
       })
     },
     onSuccess: (result) => {
@@ -228,7 +205,6 @@ export function RenewalCheckoutDialog(props: {
     totalCents > 0 &&
     availablePayMethods.length > 0 &&
     termsAccepted &&
-    (!needsConsent || acceptedResellerConsent) &&
     !submit.isPending
 
   return (
@@ -309,11 +285,6 @@ export function RenewalCheckoutDialog(props: {
                           <Badge variant='outline' className='text-[11px]'>
                             {labels.itemType[entry.item.item_type]}
                           </Badge>
-                          {entry.pass_through && (
-                            <Badge variant='secondary' className='text-[11px]'>
-                              {t('Platform price')}
-                            </Badge>
-                          )}
                         </span>
                         {entry.item.resource_ref && (
                           <span className='text-muted-foreground g-mono block text-xs'>
@@ -414,24 +385,6 @@ export function RenewalCheckoutDialog(props: {
         </div>
 
         <div className='space-y-4 lg:border-l lg:pl-6'>
-          {needsConsent && (
-            <label className='flex items-start gap-3 rounded-lg border p-3 text-sm'>
-              <Checkbox
-                checked={acceptedResellerConsent}
-                onCheckedChange={(v) => setAcceptedResellerConsent(!!v)}
-              />
-              <span>
-                {needsDirectConfirmation
-                  ? t(
-                      'The original reseller is suspended. I agree to renew directly with the platform; future renewals will also be direct.'
-                    )
-                  : t(
-                      'I agree that all refunds deduct the actual payment fee not returned by the channel. The platform handles delivery and support.'
-                    )}
-              </span>
-            </label>
-          )}
-
           {quote.invoice_enabled && (
             <Field data-invalid={!!errors.invoice_information}>
               <FieldLabel htmlFor='guardian-renewal-invoice'>
@@ -507,11 +460,7 @@ export function RenewalCheckoutDialog(props: {
             {availablePayMethods.length === 0 ? (
               <Alert variant='destructive'>
                 <AlertDescription>
-                  {isResellerSettlement
-                    ? t(
-                        'Alipay is required for reseller renewal orders, but no Alipay payment method is currently available.'
-                      )
-                    : t('No payment methods are currently available.')}
+                  {t('No payment methods are currently available.')}
                 </AlertDescription>
               </Alert>
             ) : (

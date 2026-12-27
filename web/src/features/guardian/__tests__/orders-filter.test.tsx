@@ -97,6 +97,9 @@ it('uses the shared OrderFilterBar in GuardianOrdersPanel to search, toggle anom
   const searchInput = await screen.findByRole('textbox', {
     name: 'Search orders',
   })
+  expect(
+    screen.queryByRole('combobox', { name: 'Order source' })
+  ).not.toBeInTheDocument()
   await userEvent.type(searchInput, '  alice  ')
   await userEvent.click(screen.getByRole('button', { name: 'Search' }))
 
@@ -108,7 +111,6 @@ it('uses the shared OrderFilterBar in GuardianOrdersPanel to search, toggle anom
         status: '',
         order_kind: '',
         payment_source: '',
-        sales_channel: '',
         keyword: 'alice',
         payment_anomaly: false,
         discovery_channel: '',
@@ -127,7 +129,6 @@ it('uses the shared OrderFilterBar in GuardianOrdersPanel to search, toggle anom
         status: '',
         order_kind: '',
         payment_source: '',
-        sales_channel: '',
         keyword: 'alice',
         payment_anomaly: true,
         discovery_channel: '',
@@ -146,7 +147,6 @@ it('uses the shared OrderFilterBar in GuardianOrdersPanel to search, toggle anom
         status: '',
         order_kind: '',
         payment_source: '',
-        sales_channel: '',
         keyword: '',
         payment_anomaly: false,
         discovery_channel: '',

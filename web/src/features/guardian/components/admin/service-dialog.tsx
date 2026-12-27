@@ -487,7 +487,7 @@ export function GuardianServiceDialog(props: {
                   </NativeSelect>
                   <FieldDescription>
                     {t(
-                      'For existing accounts without a saved tier, this is the original tier. Tier changes are available on direct monthly renewals.'
+                      'For existing accounts without a saved tier, this is the original tier. Tier changes are available on monthly renewals.'
                     )}
                   </FieldDescription>
                 </Field>
@@ -587,7 +587,7 @@ export function GuardianServiceDialog(props: {
             </legend>
             <FieldDescription>
               {t(
-                'Choose whether customers cannot add an IP, may optionally add an IP, or must select an IP. Resellers use platform IP prices without a markup.'
+                'Choose whether customers cannot add an IP, may optionally add an IP, or must select an IP.'
               )}
             </FieldDescription>
             <Field>

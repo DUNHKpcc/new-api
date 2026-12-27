@@ -28,11 +28,10 @@ import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
 import { toIntlLocale } from '@/i18n/languages'
 
+import { getGuardianReceipt, sendGuardianReceipt } from './api'
 import { GuardianShell } from './components/guardian-shell'
 import { useGuardianLabels } from './hooks/use-guardian-labels'
 import { buildReceiptDocument } from './lib/receipt-document'
-import { resellerRead, resellerWrite } from './reseller-api'
-import type { GuardianReceipt } from './types'
 
 export function GuardianReceiptPage(props: {
   orderId: number
@@ -44,14 +43,14 @@ export function GuardianReceiptPage(props: {
   const path = `${props.admin ? '/admin' : ''}/orders/${props.orderId}/receipt`
   const receipt = useQuery({
     queryKey: ['guardian', 'receipt', path],
-    queryFn: () => resellerRead<GuardianReceipt>(path),
+    queryFn: () => getGuardianReceipt(props.orderId, props.admin),
     refetchInterval: (q) =>
       ['pending', 'sending'].includes(q.state.data?.email_status ?? '')
         ? 15000
         : false,
   })
   const send = useMutation({
-    mutationFn: () => resellerWrite(`${path}/email`, {}, 'post'),
+    mutationFn: () => sendGuardianReceipt(props.orderId, props.admin),
     onSuccess: () => {
       toast.success(t('Receipt email queued'))
       void receipt.refetch()

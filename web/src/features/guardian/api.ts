@@ -19,7 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
+import type { GuardianOrderForm } from './lib/schema'
 import type {
+  GuardianReceipt,
   AdminCustomerServiceEventsView,
   AdminGuardianCustomerServiceList,
   GuardianAfterSalesTerms,
@@ -58,6 +60,27 @@ interface Response<T> {
 }
 
 const base = '/api/guardian'
+
+export async function getGuardianCheckoutContext() {
+  type Context = {
+    discovery_channel: GuardianOrderForm['discovery_channel'] | ''
+  }
+  return requireServerSuccess(
+    (await api.get<Response<Context>>(`${base}/checkout-context`)).data
+  ).data
+}
+
+export async function getGuardianReceipt(orderId: number, admin = false) {
+  const path = `${base}${admin ? '/admin' : ''}/orders/${orderId}/receipt`
+  return requireServerSuccess(
+    (await api.get<Response<GuardianReceipt>>(path)).data
+  ).data
+}
+
+export async function sendGuardianReceipt(orderId: number, admin = false) {
+  const path = `${base}${admin ? '/admin' : ''}/orders/${orderId}/receipt/email`
+  requireServerSuccess((await api.post<Response<unknown>>(path, {})).data)
+}
 
 export async function getGuardianCatalog() {
   return requireServerSuccess(
@@ -138,7 +161,6 @@ export async function listAdminGuardianOrders(params: {
   discovery_channel?: string
   payment_anomaly?: boolean
   payment_source?: string
-  sales_channel?: string
   order_kind?: string
 }) {
   return requireServerSuccess(
@@ -344,7 +366,6 @@ export async function listAdminGuardianCustomerServices(params: {
   user_id?: number
   expiry_bucket?: string
   status?: string
-  source?: string
 }) {
   return requireServerSuccess(
     (
@@ -362,7 +383,6 @@ export async function createAdminGuardianCustomerService(payload: {
   initial_order_id?: number | null
   title?: string
   asset_label?: string
-  reseller_id?: number
   admin_note?: string
   items: GuardianProvisionItemInput[]
 }) {

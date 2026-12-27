@@ -153,13 +153,9 @@ export function GuardianCustomerServices() {
                   </div>
                   <div className='text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs'>
                     <span>
-                      {t('Customer service ID')}: #{service.id} ·{' '}
-                      {service.reseller_id
-                        ? t('Reseller renewal')
-                        : t('Direct renewal')}
+                      {t('Customer service ID')}: #{service.id}
                     </span>
-                    {!service.reseller_id &&
-                      nonIpItems.length > 0 &&
+                    {nonIpItems.length > 0 &&
                       service.status !== 'terminated' && (
                         <>
                           <span aria-hidden='true'>·</span>

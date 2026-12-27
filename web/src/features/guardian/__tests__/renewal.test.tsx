@@ -173,7 +173,6 @@ it('supports bundled renewal for overseas Mac machine and account items', async 
     asset_label: 'kr-mac-064',
     status: 'active',
     source: 'order',
-    reseller_id: 0,
     created_at: 1,
     updated_at: 1,
     items: [macItem, accountItem],
@@ -186,8 +185,6 @@ it('supports bundled renewal for overseas Mac machine and account items', async 
       service_title: 'Seoul Mac mini M4',
       service_route: 'mac_mini',
       invoice_enabled: false,
-      reseller_code: '',
-      direct_confirmation_required: false,
       after_sales_terms: 'Mac renewal terms',
       default_contact_type: 'telegram',
       default_contact: '@macuser',
@@ -195,7 +192,6 @@ it('supports bundled renewal for overseas Mac machine and account items', async 
         {
           item: macItem,
           renewable: true,
-          pass_through: false,
           periods: [
             {
               billing_period: 'monthly',
@@ -213,7 +209,6 @@ it('supports bundled renewal for overseas Mac machine and account items', async 
             { plan_code: 'claude_ultra', amount_cents: 43000 },
           ],
           renewable: true,
-          pass_through: false,
           periods: [
             {
               billing_period: 'monthly',
@@ -326,7 +321,6 @@ it('shows one card-level contact action and hides renew for pending items', asyn
     asset_label: 'kr-mac-064',
     status: 'active',
     source: 'order',
-    reseller_id: 0,
     created_at: 1,
     updated_at: 1,
     items: [

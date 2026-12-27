@@ -234,7 +234,7 @@ export function CustomerServiceDetailDialog(props: {
         if (!open) props.onClose()
       }}
       title={`${props.service.title} (#${props.service.id})`}
-      description={`${props.service.username || '-'} (#${props.service.user_id}) · ${props.service.reseller_id ? `${t('Reseller')} #${props.service.reseller_id}` : t('Platform direct')}`}
+      description={`${props.service.username || '-'} (#${props.service.user_id})`}
       contentClassName='sm:max-w-3xl'
       footer={
         <Button variant='outline' onClick={props.onClose}>
@@ -283,8 +283,7 @@ export function CustomerServiceDetailDialog(props: {
                   </p>
                 </div>
                 <div className='flex flex-wrap gap-2'>
-                  {!props.service.reseller_id &&
-                    props.service.status === 'active' &&
+                  {props.service.status === 'active' &&
                     item.status === 'active' &&
                     !item.pending_order_id &&
                     item.item_type !== 'ip' && (

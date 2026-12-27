@@ -22,7 +22,6 @@ import { z } from 'zod'
 import { GuardianServices } from '@/features/guardian/services'
 
 const searchSchema = z.object({
-  reseller: z.string().max(32).optional(),
   category: z
     .enum(['setup', 'mac_mini', 'account_status'])
     .optional()
@@ -46,7 +45,6 @@ function GuardianServicesRoute() {
   const search = Route.useSearch()
   return (
     <GuardianServices
-      resellerCode={search.reseller}
       requestedBillingPeriod={search.billing_period}
       requestedClaudeMax={search.claude_max === 'yes'}
       requestedClaudePro={search.claude_pro === 'yes'}

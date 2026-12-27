@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ArrowUpRight, Menu } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
@@ -38,21 +37,19 @@ import { GUARDIAN_LINKS } from '../constants'
 
 import '@/styles/guardian.css'
 
-import { getGuardianReseller } from '../reseller-api'
 import { GuardianConnectDialog } from './connect-dialog'
 import { PixelField } from './pixel-field'
 
-function useSectionLinks(resellerCode?: string) {
+function useSectionLinks() {
   const { t } = useTranslation()
   return [
     {
       to: '/guardian/services',
-      search: { reseller: resellerCode },
       label: t('Claude Suite'),
     },
     {
       to: '/guardian/services',
-      search: { category: 'mac_mini', reseller: resellerCode },
+      search: { category: 'mac_mini' },
       label: t('Overseas Mac mini'),
     },
     { to: '/guardian/tutorial', label: t('Claude tutorial') },
@@ -60,16 +57,11 @@ function useSectionLinks(resellerCode?: string) {
   ] as const
 }
 
-function GuardianHeader(props: { resellerCode?: string }) {
+function GuardianHeader() {
   const { t } = useTranslation()
   const [connectOpen, setConnectOpen] = useState(false)
   const user = useAuthStore((state) => state.auth.user)
-  const reseller = useQuery({
-    queryKey: ['guardian', 'reseller', 'self'],
-    queryFn: () => getGuardianReseller(),
-    enabled: !!user,
-  })
-  const sections = useSectionLinks(props.resellerCode)
+  const sections = useSectionLinks()
 
   return (
     <header className='g-rule fixed inset-x-0 top-0 z-40 border-b bg-[color-mix(in_srgb,var(--g-paper)_88%,transparent)] backdrop-blur-md'>
@@ -117,15 +109,6 @@ function GuardianHeader(props: { resellerCode?: string }) {
             {t('Back to main site')}
           </Link>
           <ThemeSwitch />
-          {reseller.data && (
-            <Button
-              variant='outline'
-              className='hidden lg:inline-flex'
-              render={<Link to='/guardian/reseller' />}
-            >
-              {t('Reseller center')}
-            </Button>
-          )}
           {user ? (
             <Button
               variant='outline'
@@ -175,11 +158,6 @@ function GuardianHeader(props: { resellerCode?: string }) {
               <DropdownMenuItem onClick={() => setConnectOpen(true)}>
                 {t('Connect to us')}
               </DropdownMenuItem>
-              {reseller.data && (
-                <DropdownMenuItem render={<Link to='/guardian/reseller' />}>
-                  {t('Reseller center')}
-                </DropdownMenuItem>
-              )}
               <DropdownMenuItem render={<Link to='/' />}>
                 {t('Back to main site')}
               </DropdownMenuItem>
@@ -256,14 +234,11 @@ function GuardianFooter() {
   )
 }
 
-export function GuardianShell(props: {
-  children: ReactNode
-  resellerCode?: string
-}) {
+export function GuardianShell(props: { children: ReactNode }) {
   return (
     <div className='guardian-root relative isolate flex min-h-svh flex-col pt-16'>
       <PixelField />
-      <GuardianHeader resellerCode={props.resellerCode} />
+      <GuardianHeader />
       <main id='main-content' className='relative z-10 flex-1'>
         {props.children}
       </main>

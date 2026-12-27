@@ -24,12 +24,7 @@ import { toast } from 'sonner'
 
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from '@/components/ui/field'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
@@ -110,7 +105,6 @@ export function BackfillCustomerServiceDialog(props: {
   const [serviceId, setServiceId] = useState(
     props.initialServiceId ? String(props.initialServiceId) : ''
   )
-  const [resellerId, setResellerId] = useState('')
   const [title, setTitle] = useState(props.initialTitle ?? '')
   const [assetLabel, setAssetLabel] = useState(props.initialAssetLabel ?? '')
   const [adminNote, setAdminNote] = useState('')
@@ -181,7 +175,6 @@ export function BackfillCustomerServiceDialog(props: {
         initial_order_id: props.initialOrderId ?? null,
         title: title.trim() || undefined,
         asset_label: assetLabel.trim() || undefined,
-        reseller_id: Number(resellerId) || 0,
         admin_note: adminNote.trim() || undefined,
         items: parsedItems,
       })
@@ -237,7 +230,7 @@ export function BackfillCustomerServiceDialog(props: {
     >
       <div className='space-y-4'>
         {!props.initialOrderId && (
-          <div className='grid gap-3 sm:grid-cols-3'>
+          <div className='grid gap-3 sm:grid-cols-2'>
             <Field>
               <FieldLabel htmlFor='backfill-user-id'>{t('User ID')}</FieldLabel>
               <Input
@@ -266,22 +259,6 @@ export function BackfillCustomerServiceDialog(props: {
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor='backfill-reseller-id'>
-                {t('Reseller user ID')}
-              </FieldLabel>
-              <Input
-                id='backfill-reseller-id'
-                type='number'
-                min={0}
-                placeholder='0'
-                value={resellerId}
-                onChange={(e) => setResellerId(e.target.value)}
-              />
-              <FieldDescription>
-                {t('Leave empty or 0 for platform direct.')}
-              </FieldDescription>
             </Field>
           </div>
         )}

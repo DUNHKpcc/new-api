@@ -37,6 +37,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 
+import { BackfillCustomerServiceDialog } from '../components/admin/backfill-customer-service-dialog'
 import { OffsiteBatchDialog } from '../components/admin/offsite-batch-dialog'
 import { OffsiteOrderDialog } from '../components/admin/offsite-order-dialog'
 import { GuardianOrderDialog } from '../components/admin/order-dialog'
@@ -244,158 +245,6 @@ it('shows payment anomaly amounts and repeated callback count', async () => {
   expect(screen.getByText(/Occurrences.*3/)).toBeInTheDocument()
 })
 
-it('manages direct and reseller orders together and reconciles the selected reseller order', async () => {
-  const { GuardianOrdersPanel } =
-    await import('../components/admin/orders-panel')
-  const sale = {
-    order_id: 10,
-    reseller_id: 7,
-    trade_no: 'RESELLER-10',
-    amount_cents: 26000,
-    supply_cents: 20000,
-    estimated_fee_cents: 156,
-    actual_fee_cents: 0,
-    fee_confirmed_at: 0,
-    paid_at: 1761500100,
-    refund_state: '',
-  }
-  const get = vi.spyOn(api, 'get').mockImplementation(async (url) => ({
-    data: {
-      success: true,
-      data:
-        url === '/api/guardian/admin/orders/10/reseller'
-          ? sale
-          : {
-              items: [
-                order,
-                {
-                  ...order,
-                  id: 10,
-                  trade_no: sale.trade_no,
-                  reseller_code: 'agent-seven',
-                  amount_cents: sale.amount_cents,
-                },
-              ],
-              total: 2,
-            },
-    },
-  }))
-  const put = vi
-    .spyOn(api, 'put')
-    .mockResolvedValue({ data: { success: true } })
-  await renderDialog(<GuardianOrdersPanel />)
-  const resellerRow = await screen.findByRole('row', { name: /RESELLER-10/ })
-  expect(within(resellerRow).getByText('Reseller')).toBeVisible()
-  const directRow = screen.getByRole('row', {
-    name: new RegExp(order.trade_no),
-  })
-  expect(within(directRow).getByText('Platform direct')).toBeVisible()
-  await userEvent.click(
-    within(resellerRow).getByRole('button', { name: 'Manage' })
-  )
-  expect(await screen.findByText('¥200')).toBeVisible()
-  expect(screen.getByText('¥58.44')).toBeVisible()
-  expect(statusOptions()).not.toContain('refunded')
-  expect(get).toHaveBeenCalledWith('/api/guardian/admin/orders/10/reseller')
-  await userEvent.click(screen.getByRole('button', { name: 'Reconcile' }))
-  await userEvent.type(
-    screen.getByLabelText('Channel statement reference'),
-    'statement-10'
-  )
-  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-  await waitFor(() =>
-    expect(put).toHaveBeenCalledWith(
-      '/api/guardian/admin/reseller-orders/10/fee',
-      { fee_cents: 156, reference: 'statement-10' },
-      undefined
-    )
-  )
-  expect(
-    await screen.findByRole('dialog', { name: order.service_title })
-  ).toBeVisible()
-})
-
-it('marks a paid reseller order refunded without fee reconciliation or a reference', async () => {
-  vi.spyOn(api, 'get').mockResolvedValue({
-    data: {
-      success: true,
-      data: {
-        order_id: order.id,
-        reseller_id: 7,
-        trade_no: order.trade_no,
-        amount_cents: 26000,
-        supply_cents: 20000,
-        estimated_fee_cents: 156,
-        actual_fee_cents: 0,
-        fee_confirmed_at: 0,
-        paid_at: order.paid_at,
-        refund_state: '',
-      },
-    },
-  })
-  const post = vi
-    .spyOn(api, 'post')
-    .mockResolvedValue({ data: { success: true } })
-  const onClose = vi.fn()
-  const onSaved = vi.fn()
-  await renderDialog(
-    <GuardianOrderDialog
-      order={{ ...order, reseller_code: 'agent-seven' }}
-      onClose={onClose}
-      onSaved={onSaved}
-    />
-  )
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Mark as refunded' })
-  )
-  expect(screen.queryByLabelText('Refund transaction reference')).toBeNull()
-  await userEvent.type(
-    screen.getByLabelText('Refund reason'),
-    'Customer request'
-  )
-  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-  await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
-  expect(onSaved).toHaveBeenCalledOnce()
-  expect(post).toHaveBeenCalledWith(
-    '/api/guardian/admin/reseller-orders/9/refund',
-    {
-      action: 'mark',
-      reason: 'Customer request',
-    },
-    undefined
-  )
-})
-
-it('excludes the platform IP fee share from reseller earnings while retaining the channel statement', async () => {
-  vi.spyOn(api, 'get').mockResolvedValue({
-    data: {
-      success: true,
-      data: {
-        order_id: order.id,
-        reseller_id: 7,
-        trade_no: order.trade_no,
-        amount_cents: 76000,
-        supply_cents: 70000,
-        estimated_fee_cents: 156,
-        actual_fee_cents: 760,
-        settlement_fee_cents: 260,
-        fee_confirmed_at: 1761500200,
-        paid_at: order.paid_at,
-        refund_state: '',
-      },
-    },
-  })
-  await renderDialog(
-    <GuardianOrderDialog
-      order={{ ...order, reseller_code: 'agent-seven' }}
-      onClose={() => undefined}
-      onSaved={() => undefined}
-    />
-  )
-  expect(await screen.findByText('¥57.40')).toBeVisible()
-  expect(screen.getByText(/¥7.60/)).toBeVisible()
-})
-
 it('reviews a linked offsite renewal without adding revenue or extending an unselected item', async () => {
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
     if (url.includes('external-revenue')) {
@@ -475,7 +324,6 @@ it('reviews a linked offsite renewal without adding revenue or extending an unse
         status: 'active',
         initial_order_id: null,
         source: 'backfill',
-        reseller_id: 0,
         created_at: 1,
         updated_at: 1,
       }}
@@ -668,7 +516,6 @@ it('quotes the original account by default, clearing the old amount when switchi
         status: 'active',
         initial_order_id: 10,
         source: 'order',
-        reseller_id: 0,
         created_at: 1,
         updated_at: 1,
       }}
@@ -708,6 +555,28 @@ it('quotes the original account by default, clearing the old amount when switchi
       ],
     })
   )
+})
+
+it('lets admins backfill a customer and catalog item without a reseller assignment', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      data: [{ id: 4, title: 'Seoul Mac', route: 'mac_mini' }],
+    },
+  })
+  await renderDialog(
+    <BackfillCustomerServiceDialog onClose={vi.fn()} onSaved={vi.fn()} />
+  )
+  const customer = screen.getByRole('spinbutton', { name: 'User ID' })
+  const service = screen.getByRole('combobox', { name: 'Service catalog item' })
+  await userEvent.type(customer, '19')
+  await userEvent.selectOptions(
+    service,
+    await screen.findByRole('option', { name: /Seoul Mac/ })
+  )
+  expect(customer).toHaveValue(19)
+  expect(service).toHaveValue('4')
+  expect(screen.queryByLabelText('Reseller user ID')).not.toBeInTheDocument()
 })
 
 it('inherits the original Mac account and labels when creating an order profile', async () => {

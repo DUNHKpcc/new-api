@@ -117,11 +117,8 @@ export interface GuardianOrderRequest {
   after_sales_terms?: string
   invoice_information?: string
   discovery_channel: string
-  reseller_code?: string
   customer_service_id?: number
   expected_amount_cents?: number
-  accept_refund_fee?: boolean
-  accept_direct_renewal?: boolean
   add_claude_max?: boolean
   add_claude_pro?: boolean
   add_claude_ultra?: boolean
@@ -156,7 +153,6 @@ export interface GuardianOrder {
   ip_option_price_cents?: number
   invoice_information?: string
   discovery_channel?: string
-  reseller_code?: string
   customer_service_id?: number
   claude_max_price_cents?: number
   claude_pro_price_cents?: number
@@ -366,14 +362,12 @@ export interface GuardianCustomerService {
   status: GuardianCustomerServiceStatus
   source: 'order' | 'backfill' | ''
   admin_note?: string
-  reseller_id: number
   created_at: number
   updated_at: number
   items?: GuardianCustomerServiceItem[]
   username?: string
   initial_trade_no?: string
   initial_account_plan?: string
-  reseller_username?: string
 }
 
 export interface GuardianOrderRenewalItem {
@@ -389,7 +383,6 @@ export interface GuardianOrderRenewalItem {
   billing_period: GuardianBillingPeriod
   period_months: number
   amount_cents: number
-  supply_cents: number
   before_expires_at: number
   applied_expires_at: number
   created_at: number
@@ -415,7 +408,6 @@ export interface GuardianRenewalItemQuote {
   item: GuardianCustomerServiceItem
   renewable: boolean
   unavailable_reason?: string
-  pass_through: boolean
   periods: GuardianRenewalPeriodQuote[]
 }
 
@@ -424,8 +416,6 @@ export interface GuardianCustomerServiceRenewalQuote {
   service_title: string
   service_route: GuardianServiceRoute
   invoice_enabled: boolean
-  reseller_code: string
-  direct_confirmation_required: boolean
   after_sales_terms: string
   default_contact_type?: GuardianContactType
   default_contact?: string
@@ -454,8 +444,6 @@ export interface GuardianRenewalOrderRequest {
   invoice_information?: string
   accept_after_sales_terms: boolean
   after_sales_terms: string
-  accept_refund_fee: boolean
-  accept_direct_renewal: boolean
 }
 
 export interface GuardianConfirmRenewalRequest {

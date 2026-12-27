@@ -314,9 +314,7 @@ export function OffsiteOrderDialog(props: {
       description={
         cs
           ? `${buyer?.username} #${cs.user_id} · ${cs.title} #${cs.id}`
-          : t(
-              'Register a direct sale after receiving payment outside the platform.'
-            )
+          : t('Register a sale after receiving payment outside the platform.')
       }
       footer={
         <>

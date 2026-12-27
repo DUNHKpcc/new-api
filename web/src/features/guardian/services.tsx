@@ -40,11 +40,7 @@ import { ServiceProcessSection } from './components/service-process-section'
 import { ServicesSection } from './components/services-section'
 import type { GuardianBillingPeriod } from './types'
 
-function ServicesIntro(props: {
-  macMini: boolean
-  accountStatus: boolean
-  resellerCode?: string
-}) {
+function ServicesIntro(props: { macMini: boolean; accountStatus: boolean }) {
   const { t } = useTranslation()
   const macMiniRef = useRef<HTMLDivElement>(null)
 
@@ -164,7 +160,6 @@ function ServicesIntro(props: {
               to='/guardian/services'
               search={{
                 category: 'account_status',
-                reseller: props.resellerCode,
               }}
             />
           }
@@ -178,7 +173,6 @@ function ServicesIntro(props: {
 }
 
 export function GuardianServices(props: {
-  resellerCode?: string
   requestedBillingPeriod?: GuardianBillingPeriod
   requestedClaudeMax?: boolean
   requestedClaudePro?: boolean
@@ -191,14 +185,14 @@ export function GuardianServices(props: {
   const clearRequest = useCallback(() => {
     void navigate({
       to: '/guardian/services',
-      search: { category: props.category, reseller: props.resellerCode },
+      search: { category: props.category },
       hash: 'catalog',
       replace: true,
     })
-  }, [navigate, props.category, props.resellerCode])
+  }, [navigate, props.category])
 
   return (
-    <GuardianShell resellerCode={props.resellerCode}>
+    <GuardianShell>
       <section
         aria-labelledby='services-title'
         className='mx-auto flex max-w-7xl flex-col gap-10 px-4 py-14 sm:px-6 lg:min-h-[calc(100svh-4rem)] lg:py-10 2xl:max-w-[88rem]'
@@ -210,7 +204,6 @@ export function GuardianServices(props: {
             void navigate({
               to: '/guardian/services',
               search: {
-                reseller: props.resellerCode,
                 category: value as 'setup' | 'mac_mini' | 'account_status',
               },
               replace: true,
@@ -244,7 +237,6 @@ export function GuardianServices(props: {
                 <ServicesIntro
                   macMini={category === 'mac_mini'}
                   accountStatus={false}
-                  resellerCode={props.resellerCode}
                 />
               </div>
               {category === 'mac_mini' && (
@@ -255,7 +247,6 @@ export function GuardianServices(props: {
                 </p>
               )}
               <ServicesSection
-                resellerCode={props.resellerCode}
                 category={category}
                 requestedBillingPeriod={props.requestedBillingPeriod}
                 requestedClaudeMax={props.requestedClaudeMax}
@@ -268,13 +259,11 @@ export function GuardianServices(props: {
           ))}
         </Tabs>
       </section>
-      {props.category === 'mac_mini' && (
-        <MacMiniDelivery resellerSale={!!props.resellerCode} />
-      )}
+      {props.category === 'mac_mini' && <MacMiniDelivery />}
       {(!props.category || props.category === 'setup') && (
         <>
           <ServiceProcessSection />
-          <ServicesFaqSection resellerSale={!!props.resellerCode} />
+          <ServicesFaqSection />
         </>
       )}
     </GuardianShell>

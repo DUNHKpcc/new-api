@@ -35,7 +35,6 @@ import { Route as GuardianIndexRouteImport } from './routes/guardian/index'
 import { Route as GuardianAccountStatisticsRouteImport } from './routes/guardian/account-statistics'
 import { Route as GuardianOrdersRouteImport } from './routes/guardian/orders'
 import { Route as GuardianReceiptRouteImport } from './routes/guardian/receipt'
-import { Route as GuardianResellerRouteImport } from './routes/guardian/reseller'
 import { Route as GuardianServicesRouteImport } from './routes/guardian/services'
 import { Route as GuardianTutorialRouteImport } from './routes/guardian/tutorial'
 import { Route as OauthProviderRouteImport } from './routes/oauth/$provider'
@@ -218,11 +217,6 @@ const GuardianOrdersRoute = GuardianOrdersRouteImport.update({
 const GuardianReceiptRoute = GuardianReceiptRouteImport.update({
   id: '/guardian/receipt',
   path: '/guardian/receipt',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const GuardianResellerRoute = GuardianResellerRouteImport.update({
-  id: '/guardian/reseller',
-  path: '/guardian/reseller',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GuardianServicesRoute = GuardianServicesRouteImport.update({
@@ -554,7 +548,6 @@ export interface FileRoutesByFullPath {
   '/guardian/account-statistics': typeof GuardianAccountStatisticsRoute
   '/guardian/orders': typeof GuardianOrdersRoute
   '/guardian/receipt': typeof GuardianReceiptRoute
-  '/guardian/reseller': typeof GuardianResellerRoute
   '/guardian/services': typeof GuardianServicesRoute
   '/guardian/tutorial': typeof GuardianTutorialRoute
   '/oauth/$provider': typeof OauthProviderRoute
@@ -633,7 +626,6 @@ export interface FileRoutesByTo {
   '/guardian/account-statistics': typeof GuardianAccountStatisticsRoute
   '/guardian/orders': typeof GuardianOrdersRoute
   '/guardian/receipt': typeof GuardianReceiptRoute
-  '/guardian/reseller': typeof GuardianResellerRoute
   '/guardian/services': typeof GuardianServicesRoute
   '/guardian/tutorial': typeof GuardianTutorialRoute
   '/oauth/$provider': typeof OauthProviderRoute
@@ -716,7 +708,6 @@ export interface FileRoutesById {
   '/guardian/account-statistics': typeof GuardianAccountStatisticsRoute
   '/guardian/orders': typeof GuardianOrdersRoute
   '/guardian/receipt': typeof GuardianReceiptRoute
-  '/guardian/reseller': typeof GuardianResellerRoute
   '/guardian/services': typeof GuardianServicesRoute
   '/guardian/tutorial': typeof GuardianTutorialRoute
   '/oauth/$provider': typeof OauthProviderRoute
@@ -798,7 +789,6 @@ export interface FileRouteTypes {
     | '/guardian/account-statistics'
     | '/guardian/orders'
     | '/guardian/receipt'
-    | '/guardian/reseller'
     | '/guardian/services'
     | '/guardian/tutorial'
     | '/oauth/$provider'
@@ -877,7 +867,6 @@ export interface FileRouteTypes {
     | '/guardian/account-statistics'
     | '/guardian/orders'
     | '/guardian/receipt'
-    | '/guardian/reseller'
     | '/guardian/services'
     | '/guardian/tutorial'
     | '/oauth/$provider'
@@ -959,7 +948,6 @@ export interface FileRouteTypes {
     | '/guardian/account-statistics'
     | '/guardian/orders'
     | '/guardian/receipt'
-    | '/guardian/reseller'
     | '/guardian/services'
     | '/guardian/tutorial'
     | '/oauth/$provider'
@@ -1033,7 +1021,6 @@ export interface RootRouteChildren {
   GuardianAccountStatisticsRoute: typeof GuardianAccountStatisticsRoute
   GuardianOrdersRoute: typeof GuardianOrdersRoute
   GuardianReceiptRoute: typeof GuardianReceiptRoute
-  GuardianResellerRoute: typeof GuardianResellerRoute
   GuardianServicesRoute: typeof GuardianServicesRoute
   GuardianTutorialRoute: typeof GuardianTutorialRoute
   OauthProviderRoute: typeof OauthProviderRoute
@@ -1229,13 +1216,6 @@ declare module '@tanstack/react-router' {
       path: '/guardian/receipt'
       fullPath: '/guardian/receipt'
       preLoaderRoute: typeof GuardianReceiptRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/guardian/reseller': {
-      id: '/guardian/reseller'
-      path: '/guardian/reseller'
-      fullPath: '/guardian/reseller'
-      preLoaderRoute: typeof GuardianResellerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/guardian/services': {
@@ -1786,7 +1766,6 @@ const rootRouteChildren: RootRouteChildren = {
   GuardianAccountStatisticsRoute: GuardianAccountStatisticsRoute,
   GuardianOrdersRoute: GuardianOrdersRoute,
   GuardianReceiptRoute: GuardianReceiptRoute,
-  GuardianResellerRoute: GuardianResellerRoute,
   GuardianServicesRoute: GuardianServicesRoute,
   GuardianTutorialRoute: GuardianTutorialRoute,
   OauthProviderRoute: OauthProviderRoute,

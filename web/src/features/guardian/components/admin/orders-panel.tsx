@@ -74,7 +74,6 @@ export function GuardianOrdersPanel() {
   const [batch, setBatch] = useState(false)
   const [open, setOpen] = useState(false)
   const [channel, setChannel] = useState('')
-  const [sales, setSales] = useState('')
   const [orderKind, setOrderKind] = useState('')
   const [discovery, setDiscovery] = useState('')
   const [anomaliesOnly, setAnomaliesOnly] = useState(false)
@@ -88,7 +87,6 @@ export function GuardianOrdersPanel() {
       status,
       orderKind,
       channel,
-      sales,
       keyword,
       anomaliesOnly,
       discovery,
@@ -100,7 +98,6 @@ export function GuardianOrdersPanel() {
         status,
         order_kind: orderKind,
         payment_source: channel,
-        sales_channel: sales,
         keyword,
         payment_anomaly: anomaliesOnly,
         discovery_channel: discovery,
@@ -120,20 +117,13 @@ export function GuardianOrdersPanel() {
   const resetPage = () => setPagination((value) => ({ ...value, pageIndex: 0 }))
 
   const hasActiveFilters = Boolean(
-    status ||
-    channel ||
-    sales ||
-    orderKind ||
-    discovery ||
-    anomaliesOnly ||
-    keyword
+    status || channel || orderKind || discovery || anomaliesOnly || keyword
   )
 
   const handleResetFilters = () => {
     setStatus('')
     setOrderKind('')
     setChannel('')
-    setSales('')
     setDiscovery('')
     setAnomaliesOnly(false)
     setKeywordInput('')
@@ -195,21 +185,6 @@ export function GuardianOrdersPanel() {
         },
       },
       {
-        id: 'sales_channel',
-        ariaLabel: t('Order source'),
-        value: sales || ALL_VALUE,
-        triggerClassName: 'w-40',
-        options: [
-          { value: ALL_VALUE, label: t('All sales channels') },
-          { value: 'direct', label: t('Platform direct') },
-          { value: 'reseller', label: t('Reseller') },
-        ],
-        onChange: (value) => {
-          setSales(value === ALL_VALUE ? '' : value)
-          resetPage()
-        },
-      },
-      {
         id: 'discovery',
         ariaLabel: t('How did you hear about us?'),
         value: discovery || ALL_VALUE,
@@ -226,7 +201,6 @@ export function GuardianOrdersPanel() {
       },
     ],
     [
-      sales,
       channel,
       discovery,
       labels.discoveryOptions,
@@ -332,7 +306,6 @@ export function GuardianOrdersPanel() {
             <TableHeader>
               <TableRow>
                 <TableHead>{t('Order number')}</TableHead>
-                <TableHead>{t('Order source')}</TableHead>
                 <TableHead>{t('Payment channel')}</TableHead>
                 <TableHead>{t('Discovery channel')}</TableHead>
                 <TableHead>{t('User')}</TableHead>
@@ -362,15 +335,6 @@ export function GuardianOrdersPanel() {
                         aria-label={t('Copy order number')}
                       />
                     </div>
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      variant={order.reseller_code ? 'secondary' : 'outline'}
-                    >
-                      {order.reseller_code
-                        ? t('Reseller')
-                        : t('Platform direct')}
-                    </Badge>
                   </TableCell>
                   <TableCell>
                     <Badge

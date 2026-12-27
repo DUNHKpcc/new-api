@@ -30,7 +30,6 @@ import { GuardianAfterSalesTermsPanel } from './components/admin/after-sales-ter
 import { GuardianCustomerServicesPanel } from './components/admin/customer-services-panel'
 import { GuardianOrdersPanel } from './components/admin/orders-panel'
 import { GuardianQueuePanel } from './components/admin/queue-panel'
-import { GuardianResellerAdminPanel } from './components/admin/reseller-panel'
 import { GuardianServicesPanel } from './components/admin/services-panel'
 
 export function GuardianAdmin() {
@@ -58,7 +57,6 @@ export function GuardianAdmin() {
             <TabsTrigger value='customer-services'>
               {t('Customer services')}
             </TabsTrigger>
-            <TabsTrigger value='resellers'>{t('Resellers')}</TabsTrigger>
             <TabsTrigger value='queue'>{t('Queue')}</TabsTrigger>
             <TabsTrigger value='after-sales-terms'>
               {t('After-sales terms')}
@@ -68,9 +66,6 @@ export function GuardianAdmin() {
               {t('Account status')}
             </TabsTrigger>
           </TabsList>
-          <TabsContent value='resellers' className='mt-4'>
-            <GuardianResellerAdminPanel />
-          </TabsContent>
           <TabsContent value='orders' className='mt-4'>
             <GuardianOrdersPanel />
           </TabsContent>
