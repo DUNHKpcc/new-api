@@ -16,14 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { gsap } from 'gsap'
-import { ArrowRight } from 'lucide-react'
+import { Activity } from 'lucide-react'
 import { useCallback, useLayoutEffect, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { SiApple } from 'react-icons/si'
 
-import { Button } from '@/components/ui/button'
 import {
   Tabs,
   TabsList,
@@ -152,22 +151,6 @@ function ServicesIntro(props: { macMini: boolean; accountStatus: boolean }) {
           ))}
         </ul>
       )}
-      {!props.accountStatus && (
-        <Button
-          className='mt-6 h-10 gap-2 px-4'
-          render={
-            <Link
-              to='/guardian/services'
-              search={{
-                category: 'account_status',
-              }}
-            />
-          }
-        >
-          {t('View real user account status')}
-          <ArrowRight aria-hidden='true' />
-        </Button>
-      )}
     </div>
   )
 }
@@ -211,12 +194,19 @@ export function GuardianServices(props: {
           }}
         >
           <TabsList
-            className='g-service-tabs relative mx-auto grid w-full max-w-[25rem] grid-cols-3 gap-0.5 p-[3px] group-data-horizontal/tabs:h-auto [&_[data-slot=tabs-trigger]]:h-full [&_[data-slot=tabs-trigger]]:min-h-8 [&_[data-slot=tabs-trigger]]:min-w-0 [&_[data-slot=tabs-trigger]]:px-2 [&_[data-slot=tabs-trigger]]:py-1 [&_[data-slot=tabs-trigger]]:whitespace-normal'
+            className='g-service-tabs relative mx-auto grid w-full max-w-[27rem] grid-cols-3 gap-0.5 p-[3px] group-data-horizontal/tabs:h-auto [&_[data-slot=tabs-trigger]]:h-full [&_[data-slot=tabs-trigger]]:min-h-8 [&_[data-slot=tabs-trigger]]:min-w-0 [&_[data-slot=tabs-trigger]]:px-1 [&_[data-slot=tabs-trigger]]:py-1 [&_[data-slot=tabs-trigger]]:whitespace-normal max-sm:[&_[data-slot=tabs-trigger]]:text-xs sm:[&_[data-slot=tabs-trigger]]:px-2'
             aria-label={t('Service category')}
           >
             <TabsIndicator className='g-service-tab-indicator' />
-            <TabsTrigger value='account_status'>
-              {t('Account status')}
+            <TabsTrigger
+              value='account_status'
+              title={t('View real user account status')}
+            >
+              <Activity
+                aria-hidden='true'
+                className='hidden size-4 text-[var(--g-accent)] sm:block'
+              />
+              {t('Real account status')}
             </TabsTrigger>
             <TabsTrigger value='setup'>{t('Claude Suite')}</TabsTrigger>
             <TabsTrigger value='mac_mini'>{t('Overseas Mac mini')}</TabsTrigger>

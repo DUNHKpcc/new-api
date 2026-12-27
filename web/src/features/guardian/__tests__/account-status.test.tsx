@@ -131,7 +131,7 @@ it('distinguishes unrecorded purchasers from confirmed zero issues', async () =>
 it('redirects the old URL into the pricing tabs and switches statistics in place', async () => {
   renderStatistics(empty)
   const statusTab = await screen.findByRole('tab', {
-    name: 'Account status',
+    name: 'Real account status',
   })
   expect(statusTab).toHaveAttribute('aria-selected', 'true')
   expect(
@@ -161,17 +161,15 @@ it.each(['Claude Suite', 'Overseas Mac mini'])(
     renderStatistics(empty)
     await userEvent.click(await screen.findByRole('tab', { name: service }))
 
-    const link = await screen.findByRole('button', {
-      name: 'View real user account status',
-    })
-    expect(link).toHaveAttribute(
-      'href',
-      '/guardian/services?category=account_status'
-    )
-    await userEvent.click(link)
+    const statusTab = screen.getByRole('tab', { name: 'Real account status' })
+    expect(statusTab).toHaveAttribute('title', 'View real user account status')
     expect(
-      await screen.findByRole('tab', { name: 'Account status' })
-    ).toHaveAttribute('aria-selected', 'true')
+      screen.queryByRole('button', { name: 'View real user account status' })
+    ).not.toBeInTheDocument()
+    await userEvent.click(statusTab)
+    await waitFor(() =>
+      expect(statusTab).toHaveAttribute('aria-selected', 'true')
+    )
     expect(
       await screen.findByRole('region', { name: 'Account status matrix' })
     ).toBeVisible()
