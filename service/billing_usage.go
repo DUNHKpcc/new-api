@@ -23,6 +23,25 @@ func effectiveBillingUsage(usage *dto.Usage) *dto.Usage {
 	return usage
 }
 
+// UsageHasOutputTokens checks both the forwarded usage and its native billing
+// snapshot. Reasoning, audio and image details can arrive without a total.
+func UsageHasOutputTokens(usage *dto.Usage) bool {
+	if usage == nil {
+		return false
+	}
+	if hasOutputTokens(usage) {
+		return true
+	}
+	native, ok := usageFromBillingUsage(usage)
+	return ok && hasOutputTokens(native)
+}
+
+func hasOutputTokens(usage *dto.Usage) bool {
+	return usage.CompletionTokens > 0 || usage.OutputTokens > 0 ||
+		usage.CompletionTokenDetails != (dto.OutputTokenDetails{}) ||
+		usage.OutputTokensDetails != nil && *usage.OutputTokensDetails != (dto.OutputTokenDetails{})
+}
+
 func usageBillingPathForLog(isLocalCountTokens bool, usage *dto.Usage) string {
 	effectiveUsage, ok := usageFromBillingUsage(usage)
 	if !ok {

@@ -88,6 +88,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 
 	// 无条件新建 StreamStatus
 	info.StreamStatus = relaycommon.NewStreamStatus()
+	receivedBefore := info.ReceivedResponseCount
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -257,14 +258,11 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			data := scanner.Text()
 			logger.LogDebug(c, "stream scanner data: %s", data)
 
-			if len(data) < 6 {
-				continue
-			}
-			if data[:5] != "data:" && data[:6] != "[DONE]" {
-				continue
-			}
-			data = data[5:]
+			data, hasDataPrefix := strings.CutPrefix(data, "data:")
 			data = strings.TrimSpace(data)
+			if !hasDataPrefix && data != "[DONE]" {
+				continue
+			}
 			if data == "" {
 				continue
 			}
@@ -308,9 +306,31 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 	}
 
 	cleanup()
+	if info.ReceivedResponseCount == receivedBefore {
+		info.StreamStatus.MarkNoEvent(c.Writer.Size())
+	}
 	if info.StreamStatus.IsNormalEnd() && !info.StreamStatus.HasErrors() {
 		logger.LogInfo(c, fmt.Sprintf("stream ended: %s", info.StreamStatus.Summary()))
 	} else {
 		logger.LogError(c, fmt.Sprintf("stream ended: %s, received=%d", info.StreamStatus.Summary(), info.ReceivedResponseCount))
+	}
+}
+
+// TrackGenerationStream supplies terminal tracking for adaptors that own
+// their scanner (e.g. NDJSON). They mark protocol success/failure themselves.
+// Do not synthesize SSE no-event errors here: these transports keep their
+// original response and retry behavior even when the upstream ends early.
+func TrackGenerationStream(c *gin.Context, info *relaycommon.RelayInfo, scanner *bufio.Scanner) func() {
+	status := relaycommon.NewStreamStatus()
+	status.RequireTerminal()
+	info.StreamStatus = status
+	return func() {
+		if info.Generation.DownstreamStopped || c.Request != nil && c.Request.Context().Err() != nil {
+			status.SetEndReason(relaycommon.StreamEndReasonClientGone, nil)
+		} else if err := scanner.Err(); err != nil {
+			status.SetEndReason(relaycommon.StreamEndReasonScannerErr, err)
+		} else {
+			status.SetEndReason(relaycommon.StreamEndReasonEOF, nil)
+		}
 	}
 }

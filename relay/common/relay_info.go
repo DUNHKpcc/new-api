@@ -81,6 +81,13 @@ type TokenCountMeta struct {
 	estimatePromptTokens int
 }
 
+// GenerationFacts records output before protocol conversion for a single attempt.
+type GenerationFacts struct {
+	HasOutput         bool
+	JSONUnfinished    bool
+	DownstreamStopped bool
+}
+
 type RelayInfo struct {
 	TokenId                int
 	TokenKey               string
@@ -203,6 +210,8 @@ type RelayInfo struct {
 	FinalRequestRelayFormat types.RelayFormat
 
 	StreamStatus *StreamStatus
+	Generation   GenerationFacts
+	EmptyFailure bool
 	// PerformanceOutputTokens is captured by settlement and sampled once at
 	// the request boundary, independently of billing success or failure.
 	PerformanceOutputTokens      int64
@@ -257,6 +266,8 @@ func (info *RelayInfo) RequestedImageCount() int {
 
 func (info *RelayInfo) InitChannelMeta(c *gin.Context) {
 	info.ResponseModel = nil
+	info.Generation = GenerationFacts{}
+	info.EmptyFailure = false
 	info.FinalRequestRelayFormat = ""
 	info.RequestConversionChain = nil
 	info.InitRequestConversionChain()

@@ -6,6 +6,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -338,4 +339,35 @@ func TestResponsesUsageAccumulatorMissingUsageEstimation(t *testing.T) {
 			assert.Equal(t, tc.wantPrompt+tc.wantCompletion, usage.TotalTokens)
 		})
 	}
+}
+
+func TestResponsesEmptyFailureEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+		empty     bool
+	}{
+		{"failed placeholder", `{"status":"failed","output":[{"type":"message","content":[]}]}`, true},
+		{"not finished in background", `{"status":"queued"}`, false},
+		{"refused", `{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}`, false},
+		{"opaque reasoning", `{"status":"failed","output":[{"type":"reasoning","encrypted_content":"opaque"}]}`, false},
+		{"partial tool call", `{"status":"incomplete","output":[{"type":"function_call","name":"lookup"}]}`, false},
+		{"unused search", `{"status":"failed","output":[{"type":"web_search_call","status":"in_progress"}]}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var response dto.OpenAIResponsesResponse
+			require.NoError(t, common.UnmarshalJsonStr(tc.raw, &response))
+			info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatOpenAIResponses}
+			ObserveResponsesJSON(info, &response, []byte(tc.raw))
+			assert.Equal(t, tc.empty, IsEmptyGenerationFailure(info, response.Usage))
+		})
+	}
+	info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatOpenAIResponses, StreamStatus: relaycommon.NewStreamStatus()}
+	info.StreamStatus.RequireTerminal()
+	accumulator := NewResponsesUsageAccumulator(info)
+	raw := []byte(`{"type":"response.output_item.added","item":{"type":"reasoning","encrypted_content":"opaque"}}`)
+	var event dto.ResponsesStreamResponse
+	require.NoError(t, common.Unmarshal(raw, &event))
+	accumulator.Observe(&event, raw)
+	accumulator.Observe(&dto.ResponsesStreamResponse{Type: "response.failed"})
+	assert.False(t, IsEmptyGenerationFailure(info, accumulator.Finish()), "terminal failure cannot erase earlier output")
 }

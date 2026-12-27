@@ -246,7 +246,7 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 		logger.LogError(ctx, fmt.Sprintf("total tokens is 0, cannot consume quota, userId %d, channelId %d, "+
 			"tokenId %d, model %s， pre-consumed quota %d", relayInfo.UserId, relayInfo.ChannelId, relayInfo.TokenId, modelName, relayInfo.FinalPreConsumedQuota))
 	}
-	quota, settlementAdmin := settleUsageQuota(ctx, relayInfo, quota, totalTokens != 0)
+	quota, settlementAdmin := settleUsageQuota(ctx, relayInfo, nil, quota, totalTokens != 0)
 
 	logModel := modelName
 	if extraContent != "" {
@@ -374,7 +374,7 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 		logger.LogError(ctx, fmt.Sprintf("total tokens is 0, cannot consume quota, userId %d, channelId %d, "+
 			"tokenId %d, model %s， pre-consumed quota %d", relayInfo.UserId, relayInfo.ChannelId, relayInfo.TokenId, billingModelName, relayInfo.FinalPreConsumedQuota))
 	}
-	quota, settlementAdmin := settleUsageQuota(ctx, relayInfo, quota, totalTokens != 0 || fixedPriceBilling)
+	quota, settlementAdmin := settleUsageQuota(ctx, relayInfo, usage, quota, totalTokens != 0 || fixedPriceBilling)
 
 	logModel := billingModelName
 	if extraContent != "" {

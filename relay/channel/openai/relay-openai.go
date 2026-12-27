@@ -202,6 +202,29 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	return usage, nil
 }
 
+func observeChatFinishReason(info *relaycommon.RelayInfo, reason *string) {
+	if reason == nil || *reason == "" {
+		return
+	}
+	if *reason == "error" {
+		info.StreamStatus.MarkFailed("", "", 0)
+		return
+	}
+	if *reason == constant.FinishReasonContentFilter {
+		info.PerformanceBusinessRejection = true
+	}
+	info.StreamStatus.MarkCompleted()
+}
+
+func ObserveChatStreamOutcome(info *relaycommon.RelayInfo, data string, chunk *dto.ChatCompletionsStreamResponse) {
+	for _, choice := range chunk.Choices {
+		observeChatFinishReason(info, choice.FinishReason)
+	}
+	if !info.Generation.HasOutput {
+		info.Generation.HasOutput = service.UsageHasOutputTokens(chunk.Usage) || len(chunk.Choices) > 0 && chatHasOutput([]byte(data))
+	}
+}
+
 // observeStreamChoices collects billable function call names and records the
 // finish reason facts used by health sampling from one parsed chunk.
 func observeStreamChoices(info *relaycommon.RelayInfo, data string, seen map[string]struct{}, names *[]string) {
@@ -209,13 +232,8 @@ func observeStreamChoices(info *relaycommon.RelayInfo, data string, seen map[str
 	if err := common.UnmarshalJsonStr(data, &streamResponse); err != nil {
 		return
 	}
+	ObserveChatStreamOutcome(info, data, &streamResponse)
 	for _, choice := range streamResponse.Choices {
-		if choice.FinishReason != nil && *choice.FinishReason != "" {
-			if *choice.FinishReason == constant.FinishReasonContentFilter {
-				info.PerformanceBusinessRejection = true
-			}
-			info.StreamStatus.MarkCompleted()
-		}
 		for i, tc := range choice.Delta.ToolCalls {
 			name := strings.TrimSpace(tc.Function.Name)
 			if name == "" {
@@ -254,6 +272,26 @@ func observeStreamChoices(info *relaycommon.RelayInfo, data string, seen map[str
 	}
 }
 
+func ObserveChatOutcome(c *gin.Context, info *relaycommon.RelayInfo, responseBody []byte, choices []dto.OpenAITextResponseChoice, usage *dto.Usage) {
+	info.Generation.JSONUnfinished = true
+	info.Generation.HasOutput = service.UsageHasOutputTokens(usage)
+	for _, choice := range choices {
+		if text, _ := choice.Message.Content.(string); text != "" || choice.Message.GetReasoningContent() != "" {
+			info.Generation.HasOutput = true
+		}
+		if choice.FinishReason != "" && choice.FinishReason != "error" {
+			info.Generation.JSONUnfinished = false
+		}
+		if choice.FinishReason == constant.FinishReasonContentFilter {
+			info.PerformanceBusinessRejection = true
+			common.SetContextKey(c, constant.ContextKeyAdminRejectReason, "openai_finish_reason=content_filter")
+		}
+	}
+	if !info.Generation.HasOutput && len(choices) > 0 {
+		info.Generation.HasOutput = chatHasOutput(responseBody)
+	}
+}
+
 func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
 	defer service.CloseResponseBodyGracefully(resp)
 
@@ -289,14 +327,7 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 	}
 
 	info.ObserveResponseModel(simpleResponse.Model)
-	for _, choice := range simpleResponse.Choices {
-		if choice.FinishReason == constant.FinishReasonContentFilter {
-			info.PerformanceBusinessRejection = true
-			common.SetContextKey(c, constant.ContextKeyAdminRejectReason, "openai_finish_reason=content_filter")
-			break
-		}
-	}
-
+	ObserveChatOutcome(c, info, responseBody, simpleResponse.Choices, &simpleResponse.Usage)
 	for _, choice := range simpleResponse.Choices {
 		for _, tc := range choice.Message.ParseToolCalls() {
 			info.CountBillableToolCall(dto.BuildInCallFunctionCall, tc.Function.Name)

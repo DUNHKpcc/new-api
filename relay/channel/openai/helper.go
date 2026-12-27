@@ -1,6 +1,8 @@
 package openai
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -20,6 +22,81 @@ import (
 )
 
 // 辅助函数
+type openAIMessageOutput struct {
+	Content          json.RawMessage `json:"content"`
+	ReasoningContent json.RawMessage `json:"reasoning_content"`
+	Reasoning        json.RawMessage `json:"reasoning"`
+	ReasoningDetails json.RawMessage `json:"reasoning_details"`
+	Refusal          json.RawMessage `json:"refusal"`
+	ToolCalls        json.RawMessage `json:"tool_calls"`
+	FunctionCall     json.RawMessage `json:"function_call"`
+	Audio            json.RawMessage `json:"audio"`
+	Annotations      json.RawMessage `json:"annotations"`
+	Images           json.RawMessage `json:"images"`
+}
+
+// Keep raw content because compatible Chat providers may use an array of parts.
+func (m *openAIMessageOutput) hasOutput() bool {
+	return hasChatContent(m.Content) || hasNonEmptyJSONValue(m.ReasoningContent) ||
+		hasNonEmptyJSONValue(m.Reasoning) || hasNonEmptyJSONValue(m.ReasoningDetails) ||
+		hasNonEmptyJSONValue(m.Refusal) || hasNonEmptyJSONValue(m.ToolCalls) ||
+		hasNonEmptyJSONValue(m.FunctionCall) || hasNonEmptyJSONValue(m.Audio) ||
+		hasNonEmptyJSONValue(m.Annotations) || hasNonEmptyJSONValue(m.Images)
+}
+
+// A content array may contain only empty text placeholders. Preserve actual
+// whitespace tokens and non-text parts even when the upstream reports zero.
+func hasChatContent(raw json.RawMessage) bool {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || raw[0] != '[' {
+		return hasNonEmptyJSONValue(raw)
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := common.Unmarshal(raw, &parts); err != nil {
+		return true
+	}
+	for _, part := range parts {
+		if part.Text != "" || (part.Type != "" && part.Type != "text" && part.Type != "output_text") {
+			return true
+		}
+	}
+	return false
+}
+
+func hasNonEmptyJSONValue(raw json.RawMessage) bool {
+	b := bytes.TrimSpace(raw)
+	if len(b) == 0 || bytes.Equal(b, []byte("null")) || bytes.Equal(b, []byte(`""`)) {
+		return false
+	}
+	if len(b) >= 2 && ((b[0] == '[' && b[len(b)-1] == ']') || (b[0] == '{' && b[len(b)-1] == '}')) {
+		return len(bytes.TrimSpace(b[1:len(b)-1])) > 0
+	}
+	return true
+}
+
+// The Chat DTO does not retain every output field, such as audio or legacy completions text.
+func chatHasOutput(body []byte) bool {
+	var reply struct {
+		Choices []struct {
+			Text    json.RawMessage     `json:"text"`
+			Message openAIMessageOutput `json:"message"`
+			Delta   openAIMessageOutput `json:"delta"`
+		} `json:"choices"`
+	}
+	if err := common.Unmarshal(body, &reply); err != nil {
+		return true
+	}
+	for _, choice := range reply.Choices {
+		if hasNonEmptyJSONValue(choice.Text) || choice.Message.hasOutput() || choice.Delta.hasOutput() {
+			return true
+		}
+	}
+	return false
+}
+
 func HandleStreamFormat(c *gin.Context, info *relaycommon.RelayInfo, data string, forceFormat bool, thinkToContent bool) error {
 	switch info.RelayFormat {
 	case types.RelayFormatOpenAI:

@@ -85,6 +85,30 @@ func FormatClaudeResponseInfo(claudeResponse *dto.ClaudeResponse, oaiResponse *d
 	return relayconvert.FormatClaudeResponseInfo(claudeResponse, oaiResponse, claudeInfo)
 }
 
+func claudeBlockHasOutput(block *dto.ClaudeMediaMessage) bool {
+	switch block.Type {
+	case "text", "thinking", "":
+		return block.GetText() != "" || block.Thinking != nil && *block.Thinking != ""
+	case "redacted_thinking":
+		return block.Data != ""
+	default:
+		return true
+	}
+}
+
+func observeClaudeStreamOutput(info *relaycommon.RelayInfo, event *dto.ClaudeResponse) {
+	if info.Generation.HasOutput {
+		return
+	}
+	if block := event.ContentBlock; block != nil && claudeBlockHasOutput(block) {
+		info.Generation.HasOutput = true
+	}
+	if delta := event.Delta; delta != nil {
+		info.Generation.HasOutput = info.Generation.HasOutput || delta.GetText() != "" ||
+			delta.Thinking != nil && *delta.Thinking != "" || delta.PartialJson != nil && *delta.PartialJson != ""
+	}
+}
+
 func HandleStreamResponseData(c *gin.Context, info *relaycommon.RelayInfo, claudeInfo *ClaudeResponseInfo, data string) *types.NewAPIError {
 	var claudeResponse dto.ClaudeResponse
 	err := common.UnmarshalJsonStr(data, &claudeResponse)
@@ -95,6 +119,7 @@ func HandleStreamResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 	if claudeError := claudeResponse.GetClaudeError(); claudeError != nil && claudeError.Type != "" {
 		return types.WithClaudeError(*claudeError, http.StatusInternalServerError)
 	}
+	observeClaudeStreamOutput(info, &claudeResponse)
 	if claudeResponse.Type == "message_start" && claudeResponse.Message != nil {
 		info.ObserveResponseModel(claudeResponse.Message.Model)
 	}
@@ -333,6 +358,11 @@ func HandleClaudeResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 	}
 	if claudeError := claudeResponse.GetClaudeError(); claudeError != nil && claudeError.Type != "" {
 		return types.WithClaudeError(*claudeError, http.StatusInternalServerError)
+	}
+	info.Generation.HasOutput = claudeResponse.Completion != ""
+	info.Generation.JSONUnfinished = claudeResponse.Type == "error" || claudeResponse.StopReason == "" || claudeResponse.StopReason == "error"
+	for i := range claudeResponse.Content {
+		info.Generation.HasOutput = info.Generation.HasOutput || claudeBlockHasOutput(&claudeResponse.Content[i])
 	}
 	info.ObserveResponseModel(claudeResponse.Model)
 	maybeMarkClaudeRefusal(c, info, claudeResponse.StopReason)

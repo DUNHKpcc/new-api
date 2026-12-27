@@ -8,6 +8,8 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
 )
@@ -56,10 +58,54 @@ func settlementToken(info *relaycommon.RelayInfo) *model.SettlementToken {
 	return &model.SettlementToken{ID: info.TokenId, Key: info.TokenKey}
 }
 
-// settleUsageQuota keeps consumption logs and usage counters on the same
-// amount. After a rollback only the reservation was charged. A lost commit
-// acknowledgement needs reconciliation, so retain both amounts for admins.
-func settleUsageQuota(ctx *gin.Context, info *relaycommon.RelayInfo, quota int, billable bool) (int, map[string]any) {
+// IsEmptyGenerationFailure 只识别生成失败且没有实际产出的请求。
+// 禁止仅凭输出 Token 为 0 免扣费。Embedding、重排、审核等接口本来就可能只计输入，
+// Gemini 的生成和向量接口还共用同一个 RelayMode，必须按原始请求类型区分。
+func IsEmptyGenerationFailure(info *relaycommon.RelayInfo, usage *dto.Usage) bool {
+	if info == nil || info.Generation.HasOutput || info.Generation.DownstreamStopped || info.PerformanceBusinessRejection {
+		return false
+	}
+	switch info.RelayFormat {
+	case types.RelayFormatOpenAI:
+		if info.RelayMode != relayconstant.RelayModeChatCompletions && info.RelayMode != relayconstant.RelayModeCompletions {
+			return false
+		}
+	case types.RelayFormatClaude, types.RelayFormatOpenAIResponses:
+		// Messages and Responses are generation protocols.
+	case types.RelayFormatGemini:
+		if _, ok := info.Request.(*dto.GeminiChatRequest); !ok || info.RelayMode != relayconstant.RelayModeGemini {
+			return false
+		}
+	default:
+		return false
+	}
+	failed := info.Generation.JSONUnfinished
+	if info.StreamStatus != nil {
+		failed = info.StreamStatus.FailedOrInterrupted()
+	}
+	if !failed || UsageHasOutputTokens(usage) {
+		return false
+	}
+	if info.ResponsesUsageInfo != nil {
+		for _, tool := range info.ResponsesUsageInfo.BuiltInTools {
+			if tool != nil && tool.CallCount > 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// settleUsageQuota 在定价后、扣款和更新用量前统一判断「无输出失败不扣费」。
+// 协议层只记录响应事实，不能为免扣费改写响应或触发重试。命中后仍须以 0 结算，
+// 提前返回会留下预扣额度。消费日志必须使用本函数返回的实际扣费金额。
+//
+// 结算回滚时只扣了预扣额。提交结果未知时保留预扣额和预期扣费金额，供管理员核对。
+func settleUsageQuota(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage, quota int, billable bool) (int, map[string]any) {
+	info.EmptyFailure = IsEmptyGenerationFailure(info, usage)
+	if info.EmptyFailure && info.HasChannelMeta() && info.ChannelSetting.NoChargeEmptyFailure {
+		quota, billable = 0, false
+	}
 	var admin map[string]any
 	if err := SettleBilling(ctx, info, quota); err != nil {
 		logger.LogError(ctx, fmt.Sprintf("error settling billing: %s", err.Error()))

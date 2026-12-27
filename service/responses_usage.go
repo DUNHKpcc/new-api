@@ -2,12 +2,14 @@ package service
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/relayconvert"
+	"github.com/tidwall/gjson"
 )
 
 // ResponsesUsageAccumulator owns the accounting facts for one Responses stream.
@@ -28,15 +30,119 @@ func NewResponsesUsageAccumulator(info *relaycommon.RelayInfo) *ResponsesUsageAc
 	return &ResponsesUsageAccumulator{info: info, usage: &dto.Usage{}}
 }
 
-func (a *ResponsesUsageAccumulator) Observe(event *dto.ResponsesStreamResponse) {
+// ObserveResponsesJSON records only waiver evidence. Existing adapters own
+// usage normalization, model observation and tool accounting.
+func ObserveResponsesJSON(info *relaycommon.RelayInfo, response *dto.OpenAIResponsesResponse, raw []byte) {
+	if info == nil || response == nil {
+		return
+	}
+	var status string
+	_ = common.Unmarshal(response.Status, &status)
+	info.Generation.JSONUnfinished = status == "" || status == "failed" || status == "incomplete"
+	info.Generation.HasOutput = info.Generation.HasOutput || responsesHaveOutput(response, raw, "output.")
+	if responsesRejected(response) {
+		info.PerformanceBusinessRejection = true
+	}
+}
+
+// ObserveResponsesEvent runs before protocol conversion, so a synthetic
+// terminal event cannot erase earlier output or a content rejection.
+func ObserveResponsesEvent(info *relaycommon.RelayInfo, event *dto.ResponsesStreamResponse, raw []byte) {
+	if info == nil || event == nil {
+		return
+	}
+	info.Generation.HasOutput = info.Generation.HasOutput || responsesEventHasOutput(event, raw)
+	if responsesRejected(event.Response) {
+		info.PerformanceBusinessRejection = true
+	}
+	ObserveResponsesOutcome(info, event)
+}
+
+func responsesRejected(response *dto.OpenAIResponsesResponse) bool {
+	if response == nil || response.IncompleteDetails == nil {
+		return false
+	}
+	switch response.IncompleteDetails.Reason {
+	case "content_filter", "safety", "content_policy_violation":
+		return true
+	}
+	return false
+}
+
+func responsesEventHasOutput(event *dto.ResponsesStreamResponse, raw []byte) bool {
+	if event.Delta != "" || event.Text != nil && *event.Text != "" || event.Arguments != nil && *event.Arguments != "" || event.Input != nil && *event.Input != "" {
+		return true
+	}
+	if event.Type == "response.image_generation_call.partial_image" || event.Type == "response.refusal.done" ||
+		event.Part != nil && event.Part.Text != "" {
+		return true
+	}
+	if item := event.Item; item != nil && (responsesItemHasOutput(item) ||
+		item.Type == "reasoning" && gjson.GetBytes(raw, "item.encrypted_content").Str != "") {
+		return true
+	}
+	return responsesHaveOutput(event.Response, raw, "response.output.")
+}
+
+func responsesHaveOutput(response *dto.OpenAIResponsesResponse, raw []byte, path string) bool {
+	if response == nil {
+		return false
+	}
+	if UsageHasOutputTokens(response.Usage) {
+		return true
+	}
+	for i := range response.Output {
+		item := &response.Output[i]
+		// The converter DTO omits opaque reasoning. Inspect its presence
+		// on the wire without storing it or copying it into another format.
+		if responsesItemHasOutput(item) || item.Type == "reasoning" &&
+			gjson.GetBytes(raw, path+strconv.Itoa(i)+".encrypted_content").Str != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// Message and reasoning items may start as empty placeholders. A tool call
+// already carries output before the first argument delta arrives.
+func responsesItemHasOutput(item *dto.ResponsesOutput) bool {
+	switch item.Type {
+	case "message", "reasoning":
+		for _, part := range item.Content {
+			if part.Text != "" || part.Type == "refusal" || len(part.Annotations) > 0 {
+				return true
+			}
+		}
+		for _, part := range item.Summary {
+			if part.Text != "" {
+				return true
+			}
+		}
+		return false
+	case dto.ResponsesOutputTypeImageGenerationCall:
+		return item.Result != ""
+	case dto.BuildInCallWebSearchCall, dto.BuildInCallFileSearchCall:
+		// 仅声明搜索正在准备，尚未执行且没有实际输出。
+		return item.Status == "completed" || gjson.GetBytes(item.Action, "type").Str != "" ||
+			gjson.GetBytes(item.Queries, "0").Exists() || gjson.GetBytes(item.Results, "0").Exists()
+	default:
+		return item.Type != ""
+	}
+}
+
+func (a *ResponsesUsageAccumulator) Observe(event *dto.ResponsesStreamResponse, raw ...[]byte) {
 	if a == nil || event == nil || a.finished {
 		return
 	}
 	if event.Response != nil {
 		a.info.ObserveResponseModel(event.Response.Model)
 	}
+	var wire []byte
+	if len(raw) > 0 {
+		wire = raw[0]
+	}
+	ObserveResponsesEvent(a.info, event, wire)
 	a.started = true
-	ObserveResponsesOutcome(a.info, event)
 	switch event.Type {
 	case "response.completed", "response.done", "response.failed", "response.incomplete", "response.cancelled", "response.canceled":
 		if event.Response != nil {

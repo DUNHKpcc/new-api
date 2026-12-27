@@ -55,6 +55,10 @@ type StreamStatus struct {
 	errorStatus      int
 	incompleteReason string
 	expectsTerminal  bool
+
+	// Response size at the end of a stream without data events.
+	noEvent        bool
+	noEventWritten int
 }
 
 // StreamOutcome holds classification facts only; upstream messages never
@@ -155,6 +159,73 @@ func (s *StreamStatus) MarkFailed(code, errorType string, status int) {
 	if status != 0 {
 		s.errorStatus = status
 	}
+}
+
+// MarkNoEvent records the client response size before a converter writes its own final chunk.
+func (s *StreamStatus) MarkNoEvent(written int) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noEvent = true
+	s.noEventWritten = written
+}
+
+// WroteAfterNoEvent reports whether the client response grew after a stream
+// without events ended, as when a converting handler closes the client's
+// stream with its own final chunk.
+func (s *StreamStatus) WroteAfterNoEvent(written int) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.noEvent && written > s.noEventWritten
+}
+
+// EndedWithoutEvent reports whether the upstream ended the stream before
+// sending a single data event. A client that left first does not count,
+// because the upstream may still have been working on the request.
+func (s *StreamStatus) EndedWithoutEvent() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.noEvent && s.EndReason != StreamEndReasonClientGone && s.EndReason != StreamEndReasonPingFail
+}
+
+// FailedOrInterrupted distinguishes an upstream failure or missing terminal
+// event from a completed reply and a client disconnect. It says nothing
+// about whether the stream delivered any output before it ended.
+func (s *StreamStatus) FailedOrInterrupted() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Only upstream decoders that track output and require a terminal event
+	// can distinguish an interrupted generation from a valid empty result.
+	if s.EndReason == StreamEndReasonClientGone || s.EndReason == StreamEndReasonPingFail {
+		return false
+	}
+	if s.noEvent {
+		return true
+	}
+	if !s.expectsTerminal {
+		return false
+	}
+	switch s.response {
+	case ResponseOutcomeFailed, ResponseOutcomeIncomplete:
+		return true
+	case ResponseOutcomeUnknown:
+		// A downstream write failure can stop the handler before the
+		// upstream finishes. Only an upstream interruption qualifies.
+		return s.EndReason == StreamEndReasonTimeout || s.EndReason == StreamEndReasonScannerErr ||
+			s.EndReason == StreamEndReasonEOF || s.EndReason == StreamEndReasonDone
+	}
+	return false
 }
 
 func (s *StreamStatus) ResponseOutcome() string {

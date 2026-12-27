@@ -73,7 +73,9 @@ func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *t
 		})
 	}
 
-	if constant.ErrorLogEnabled && types.IsRecordErrorLog(err) {
+	// A failed attempt can end before settlement and leave no consume log.
+	emptyFailure := relayInfo != nil && relayInfo.StreamStatus.EndedWithoutEvent() && IsEmptyGenerationFailure(relayInfo, nil)
+	if (constant.ErrorLogEnabled || emptyFailure) && types.IsRecordErrorLog(err) {
 		userId := c.GetInt("id")
 		tokenName := c.GetString("token_name")
 		modelName := c.GetString("original_model")
@@ -86,6 +88,9 @@ func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *t
 		other.SetPublic("error_type", err.GetErrorType())
 		other.SetPublic("error_code", err.GetErrorCode())
 		other.SetPublic("status_code", err.StatusCode)
+		if emptyFailure {
+			other.SetPublic("empty_failure", true)
+		}
 		AppendRelayLogAdminInfo(c, relayInfo, other)
 		AppendResponseModelLogInfo(relayInfo, other)
 		AppendTaskPluginContextAuditInfo(c, other)

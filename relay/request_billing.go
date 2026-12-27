@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -78,4 +79,20 @@ func RefundFailedRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, api
 	}
 	service.ChargeViolationFeeIfNeeded(c, info, apiErr)
 	return apiErr
+}
+
+// WaiveEmptyStreamFailure 只保留上游一条 SSE 事件都未发送时原有的报错和重试逻辑。
+// 收到过事件但无输出的请求仍须正常响应，由 service.settleUsageQuota 判断是否免扣费。
+func WaiveEmptyStreamFailure(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
+	if !info.HasChannelMeta() || !info.ChannelSetting.NoChargeEmptyFailure ||
+		!info.StreamStatus.EndedWithoutEvent() || !service.IsEmptyGenerationFailure(info, nil) {
+		return nil
+	}
+	// Never forward an unexpected upstream body to the client.
+	message := i18n.T(c, i18n.MsgRelayUpstreamNoOutput)
+	var options []types.NewAPIErrorOptions
+	if info.StreamStatus.WroteAfterNoEvent(c.Writer.Size()) {
+		options = append(options, types.ErrOptionWithSkipRetry())
+	}
+	return types.NewErrorWithStatusCode(errors.New(message), types.ErrorCodeEmptyResponse, http.StatusBadGateway, options...)
 }

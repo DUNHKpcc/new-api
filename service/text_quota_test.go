@@ -99,6 +99,7 @@ func TestFixedPriceBillingDatabaseMatrix(t *testing.T) {
 			t.Logf("database: %s", version)
 			runFixedPriceAccountingCases(t, db, logDB)
 			t.Run("settlement", runSettlementFailureCases)
+			t.Run("empty failure", runEmptyFailureSettlement)
 			t.Run("wallet cache refill during commit", testWalletCacheRefillDuringCommit)
 		})
 	}
@@ -2115,4 +2116,113 @@ func TestCalculateTextQuotaSummaryNilUsageAbnormalStreamChargesZero(t *testing.T
 			}
 		})
 	}
+}
+
+func runEmptyFailureSettlement(t *testing.T) {
+	const initial, reserved = 20_000, 5_000
+	for _, tc := range []struct {
+		name                            string
+		enabled, audio, stream, partial bool
+		want                            int
+	}{
+		{"default charges empty failure", false, false, true, false, reserved},
+		{"waive interrupted stream", true, false, true, false, 0},
+		{"waive failed audio chat", true, true, false, false, 0},
+		{"partial output still charges", true, false, true, true, reserved},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := model.DB
+			user := model.User{Username: "empty_failure", Quota: initial, Status: common.UserStatusEnabled}
+			require.NoError(t, db.Create(&user).Error)
+			t.Cleanup(func() {
+				require.NoError(t, model.LOG_DB.Where("user_id = ?", user.Id).Delete(&model.Log{}).Error)
+				require.NoError(t, db.Unscoped().Delete(&user).Error)
+			})
+			token := model.Token{UserId: user.Id, Name: "empty-failure", Key: "empty-failure", RemainQuota: initial, Status: common.TokenStatusEnabled}
+			require.NoError(t, db.Create(&token).Error)
+			t.Cleanup(func() { require.NoError(t, db.Unscoped().Delete(&token).Error) })
+			channel := model.Channel{Name: "empty-failure", Key: "unused", Status: common.ChannelStatusEnabled}
+			require.NoError(t, db.Create(&channel).Error)
+			t.Cleanup(func() { require.NoError(t, db.Unscoped().Delete(&channel).Error) })
+			ctx := newTestBillingGinContext()
+			info := &relaycommon.RelayInfo{
+				UserId: user.Id, TokenId: token.Id, TokenKey: token.Key, ChannelMeta: &relaycommon.ChannelMeta{ChannelId: channel.Id},
+				OriginModelName: "empty-failure", StartTime: time.Now(), ForcePreConsume: true, IsStream: tc.stream,
+				RelayFormat: types.RelayFormatOpenAI, RelayMode: relayconstant.RelayModeChatCompletions,
+				PriceData: hosttypes.PriceData{UsePrice: true, ModelPrice: 0.01, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}},
+			}
+			info.ChannelSetting.NoChargeEmptyFailure = tc.enabled
+			info.UserSetting.BillingPreference = "wallet_only"
+			require.Nil(t, PreConsumeBilling(ctx, reserved, info))
+			require.Equal(t, initial-reserved, getUserQuota(t, user.Id))
+			if tc.stream {
+				info.StreamStatus = relaycommon.NewStreamStatus()
+				info.StreamStatus.RequireTerminal()
+				info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonEOF, nil)
+				info.Generation.HasOutput = tc.partial
+			} else {
+				info.Generation.JSONUnfinished = true
+			}
+			usage := &dto.Usage{PromptTokens: 20, TotalTokens: 20, PromptTokensDetails: dto.InputTokenDetails{TextTokens: 20}}
+			if tc.audio {
+				PostAudioConsumeQuota(ctx, info, usage, "")
+			} else {
+				PostTextConsumeQuota(ctx, info, usage, nil)
+			}
+			assert.Equal(t, initial-tc.want, getUserQuota(t, user.Id))
+			assert.Equal(t, initial-tc.want, getTokenRemainQuota(t, token.Id))
+			assert.Equal(t, tc.want, getTokenUsedQuota(t, token.Id))
+			assert.EqualValues(t, tc.want, getChannelUsedQuota(t, channel.Id))
+			require.NoError(t, db.First(&user, user.Id).Error)
+			assert.Equal(t, tc.want, user.UsedQuota)
+			assert.Equal(t, tc.want > 0, user.RequestCount > 0)
+			var log model.Log
+			require.NoError(t, model.LOG_DB.Where("user_id = ?", user.Id).First(&log).Error)
+			assert.Equal(t, tc.want, log.Quota)
+			assert.Equal(t, 20, log.PromptTokens)
+			var other map[string]any
+			require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+			if tc.partial {
+				assert.NotContains(t, other, "empty_failure")
+			} else {
+				assert.Equal(t, true, other["empty_failure"])
+				if tc.stream {
+					stream, ok := other["stream_status"].(map[string]any)
+					require.True(t, ok)
+					assert.Equal(t, "error", stream["status"])
+				}
+			}
+		})
+	}
+}
+
+func TestEmptyFailureEligibility(t *testing.T) {
+	info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatOpenAI, RelayMode: relayconstant.RelayModeChatCompletions}
+	assert.False(t, IsEmptyGenerationFailure(info, nil), "a valid empty response is billable")
+	info.Generation.JSONUnfinished = true
+	require.True(t, IsEmptyGenerationFailure(info, nil))
+	assert.False(t, IsEmptyGenerationFailure(info, &dto.Usage{OutputTokensDetails: &dto.OutputTokenDetails{ReasoningTokens: 5}}))
+	assert.False(t, IsEmptyGenerationFailure(info, &dto.Usage{BillingUsage: dto.NewClaudeMessagesBillingUsage(&dto.ClaudeUsage{OutputTokens: 3})}))
+	info.Generation.DownstreamStopped = true
+	assert.False(t, IsEmptyGenerationFailure(info, nil))
+	info.Generation.DownstreamStopped = false
+	info.PerformanceBusinessRejection = true
+	assert.False(t, IsEmptyGenerationFailure(info, nil))
+	info.PerformanceBusinessRejection = false
+	info.ResponsesUsageInfo = &relaycommon.ResponsesUsageInfo{BuiltInTools: map[string]*relaycommon.BuildInToolInfo{"search": {CallCount: 1}}}
+	assert.False(t, IsEmptyGenerationFailure(info, nil))
+	info.ResponsesUsageInfo = nil
+	for _, mode := range []int{relayconstant.RelayModeEmbeddings, relayconstant.RelayModeRerank, relayconstant.RelayModeModerations, relayconstant.RelayModeRealtime} {
+		info.RelayMode = mode
+		assert.False(t, IsEmptyGenerationFailure(info, nil))
+	}
+	info.RelayFormat, info.RelayMode = types.RelayFormatGemini, relayconstant.RelayModeGemini
+	assert.False(t, IsEmptyGenerationFailure(info, nil), "Gemini embeddings share this mode")
+	info.Request = &dto.GeminiChatRequest{}
+	assert.True(t, IsEmptyGenerationFailure(info, nil))
+	info.StreamStatus = relaycommon.NewStreamStatus()
+	info.StreamStatus.RequireTerminal()
+	info.StreamStatus.MarkFailed("", "", 0)
+	info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, nil)
+	assert.False(t, IsEmptyGenerationFailure(info, nil))
 }

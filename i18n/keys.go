@@ -1,5 +1,6 @@
 package i18n
 
+const MsgRelayUpstreamNoOutput = "relay.upstream_no_output"
 const MsgTaskPluginUnknownMetaField = "task_plugin.unknown_meta_field"
 
 // Message keys for i18n translations

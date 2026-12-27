@@ -4,6 +4,7 @@
 task_plugin.unknown_meta_field: 'Plugin metadata contains an unknown field "{{.Field}}". If this plugin was downloaded from the official marketplace, it may require a newer version of new-api. Try updating new-api and installing the plugin again.'
 
 # Common messages
+relay.upstream_no_output: "The upstream ended the response without returning anything"
 common.invalid_params: "Invalid parameters"
 common.database_error: "Database error, please contact the administrator"
 common.retry_later: "Please try again later"

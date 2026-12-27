@@ -32,6 +32,10 @@ type ChannelSettings struct {
 	// HTTP2ConnectionShards spreads HTTP/2 traffic across N independent transports
 	// (1-8). Zero/unset means 1. Ignored when HTTPProtocol is "http1".
 	HTTP2ConnectionShards int `json:"http2_connection_shards,omitempty"`
+	// NoChargeEmptyFailure waives failed generations with no output at
+	// settlement. Input-only operations such as embeddings remain billable.
+	// Streams with no events retain their original error and retry handling.
+	NoChargeEmptyFailure bool `json:"no_charge_empty_failure,omitempty"`
 }
 
 // BindsTaskPlugin reports whether the channel is bound to the task plugin,

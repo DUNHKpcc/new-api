@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/system_setting"
@@ -210,4 +211,28 @@ func TestRequestPolicyEventsReachLogAdminInfo(t *testing.T) {
 	other := model.NewLogOther()
 	AppendRelayLogAdminInfo(untouched, nil, other)
 	assert.NotContains(t, other.Snapshot()["admin_info"], "request_policy", "requests without decisions do not carry an empty record")
+}
+
+func TestEmptyFailureErrorLog(t *testing.T) {
+	truncate(t)
+	seedUser(t, 1, 100)
+	original := constant.ErrorLogEnabled
+	constant.ErrorLogEnabled = false
+	t.Cleanup(func() { constant.ErrorLogEnabled = original })
+	ctx := newTestBillingGinContext()
+	ctx.Set("id", 1)
+	info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatClaude, IsStream: true, StreamStatus: relaycommon.NewStreamStatus()}
+	channel := types.ChannelError{ChannelId: 2}
+	err := types.NewErrorWithStatusCode(errors.New("empty upstream"), types.ErrorCodeEmptyResponse, http.StatusBadGateway)
+	ProcessChannelError(ctx, channel, err, info)
+	require.Zero(t, countLogs(t))
+	info.StreamStatus.MarkNoEvent(0)
+	info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonEOF, nil)
+	ProcessChannelError(ctx, channel, err, info)
+	require.EqualValues(t, 1, countLogs(t))
+	entry := getLastLog(t)
+	require.NotNil(t, entry)
+	assert.Equal(t, model.LogTypeError, entry.Type)
+	assert.Zero(t, entry.Quota)
+	assert.Contains(t, entry.Other, `"empty_failure":true`)
 }
