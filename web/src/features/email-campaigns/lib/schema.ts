@@ -32,6 +32,7 @@ export const emailDraftSchema = z.object({
       (value) => new TextEncoder().encode(value).length <= 20000,
       'Email message must be at most 20000 UTF-8 bytes'
     ),
+  body_format: z.enum(['text', 'html']).optional(),
   category: z.enum(['promotion', 'platform']),
   group: z.string().trim().max(64),
 })

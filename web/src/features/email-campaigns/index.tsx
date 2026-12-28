@@ -31,6 +31,7 @@ import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   TableBody,
   TableCell,
@@ -43,7 +44,12 @@ import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber, formatTimestampToDate } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 
-import { cancelEmailCampaign, getEmailConfig, listEmailCampaigns } from './api'
+import {
+  cancelEmailCampaign,
+  deleteEmailCampaign,
+  getEmailConfig,
+  listEmailCampaigns,
+} from './api'
 import { EmailConfigCard } from './components/config-card'
 import { EmailDeliveryDialog } from './components/delivery-dialog'
 import { EmailDraftDialog } from './components/draft-dialog'
@@ -57,6 +63,8 @@ export function EmailCampaigns() {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const queryClient = useQueryClient()
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 })
+  const [draftsOnly, setDraftsOnly] = useState(false)
+  const [deleting, setDeleting] = useState<EmailCampaign | null>(null)
   const [editor, setEditor] = useState<EmailCampaign | 'new' | null>(null)
   const [queueCampaign, setQueueCampaign] = useState<EmailCampaign | null>(null)
   const [cancelCampaign, setCancelCampaign] = useState<EmailCampaign | null>(
@@ -68,9 +76,13 @@ export function EmailCampaigns() {
     queryFn: getEmailConfig,
   })
   const campaigns = useQuery({
-    queryKey: ['email-campaigns', 'list', pagination],
+    queryKey: ['email-campaigns', 'list', pagination, draftsOnly],
     queryFn: () =>
-      listEmailCampaigns(pagination.pageIndex + 1, pagination.pageSize),
+      listEmailCampaigns(
+        pagination.pageIndex + 1,
+        pagination.pageSize,
+        draftsOnly
+      ),
     refetchInterval: 10000,
   })
   const { table } = useDataTable({
@@ -87,6 +99,20 @@ export function EmailCampaigns() {
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['email-campaigns'] })
   }
+  const remove = useMutation({
+    mutationFn: deleteEmailCampaign,
+    onSuccess: (_, id) => {
+      toast.success(t('Email campaign deleted'))
+      setDeleting(null)
+      queryClient.removeQueries({ queryKey: ['email-campaigns', id] })
+      if (campaigns.data?.items.length === 1 && pagination.pageIndex > 0) {
+        setPagination({ ...pagination, pageIndex: pagination.pageIndex - 1 })
+      }
+      refresh()
+    },
+    onError: (error) =>
+      handleServerError(error, t('Failed to delete email campaign')),
+  })
   const cancel = useMutation({
     mutationFn: (id: number) => cancelEmailCampaign(id),
     onSuccess: () => {
@@ -107,12 +133,32 @@ export function EmailCampaigns() {
         )}
         disableHoverEffect
         action={
-          <Button onClick={() => setEditor('new')}>
-            {t('Create email campaign')}
-          </Button>
+          <div className='flex flex-wrap gap-2'>
+            <NativeSelect
+              aria-label={t('Campaign status')}
+              value={draftsOnly ? 'draft' : 'all'}
+              onChange={(event) => {
+                setDraftsOnly(event.target.value === 'draft')
+                setPagination({ ...pagination, pageIndex: 0 })
+              }}
+            >
+              <NativeSelectOption value='all'>
+                {t('All campaigns')}
+              </NativeSelectOption>
+              <NativeSelectOption value='draft'>
+                {t('Drafts')}
+              </NativeSelectOption>
+            </NativeSelect>
+            <Button onClick={() => setEditor('new')}>
+              {t('Create email campaign')}
+            </Button>
+          </div>
         }
       >
-        <div className='space-y-3' aria-busy={campaigns.isFetching}>
+        <div
+          className='@container/campaigns space-y-3'
+          aria-busy={campaigns.isFetching}
+        >
           {campaigns.isPending && <LoadingState />}
           {campaigns.isError && (
             <ErrorState
@@ -123,8 +169,8 @@ export function EmailCampaigns() {
           {campaigns.isSuccess && (
             <>
               {campaigns.data.items.length ? (
-                <StaticDataTable tableClassName='min-w-[780px]'>
-                  <TableHeader>
+                <StaticDataTable tableClassName='@max-3xl/campaigns:block'>
+                  <TableHeader className='@max-3xl/campaigns:sr-only'>
                     <TableRow>
                       <TableHead>{t('Email subject')}</TableHead>
                       <TableHead>{t('Category')}</TableHead>
@@ -134,14 +180,17 @@ export function EmailCampaigns() {
                       <TableHead>{t('Actions')}</TableHead>
                     </TableRow>
                   </TableHeader>
-                  <TableBody>
+                  <TableBody className='@max-3xl/campaigns:block @max-3xl/campaigns:[&>tr]:h-auto'>
                     {campaigns.data.items.map((campaign) => (
-                      <TableRow key={campaign.id}>
-                        <TableCell className='max-w-64 whitespace-normal'>
-                          <div className='font-medium break-words'>
+                      <TableRow
+                        key={campaign.id}
+                        className='@max-3xl/campaigns:grid @max-3xl/campaigns:grid-cols-[minmax(0,1fr)_auto] @max-3xl/campaigns:items-center @max-3xl/campaigns:gap-2 @max-3xl/campaigns:p-3 @max-3xl/campaigns:[&>td]:p-0'
+                      >
+                        <TableCell className='max-w-64 whitespace-normal @max-3xl/campaigns:col-span-full @max-3xl/campaigns:max-w-none'>
+                          <div className='font-medium wrap-anywhere'>
                             {campaign.subject}
                           </div>
-                          <div className='text-muted-foreground mt-1 text-xs'>
+                          <div className='text-muted-foreground mt-1 text-xs wrap-anywhere'>
                             {campaign.group || t('All groups')}
                           </div>
                         </TableCell>
@@ -151,39 +200,48 @@ export function EmailCampaigns() {
                         <TableCell>
                           <EmailStatus status={campaign.status} />
                         </TableCell>
-                        <TableCell className='text-xs whitespace-normal'>
-                          <p>
-                            {t('Accepted: {{sent}} / {{total}}', {
-                              sent: formatNumber(
-                                campaign.delivery_counts.sent,
-                                locale
-                              ),
-                              total: formatNumber(
-                                campaign.delivery_counts.total,
-                                locale
-                              ),
-                            })}
-                          </p>
-                          <p className='text-muted-foreground'>
-                            {t(
-                              'Failed: {{failed}} · Uncertain: {{uncertain}}',
-                              {
-                                failed: formatNumber(
-                                  campaign.delivery_counts.failed,
-                                  locale
-                                ),
-                                uncertain: formatNumber(
-                                  campaign.delivery_counts.uncertain,
-                                  locale
-                                ),
-                              }
-                            )}
-                          </p>
+                        <TableCell
+                          data-draft={campaign.status === 'draft'}
+                          className='text-xs whitespace-normal @max-3xl/campaigns:col-span-full @max-3xl/campaigns:data-[draft=true]:hidden'
+                        >
+                          {campaign.status === 'draft' ? (
+                            '—'
+                          ) : (
+                            <>
+                              <p>
+                                {t('Accepted: {{sent}} / {{total}}', {
+                                  sent: formatNumber(
+                                    campaign.delivery_counts.sent,
+                                    locale
+                                  ),
+                                  total: formatNumber(
+                                    campaign.delivery_counts.total,
+                                    locale
+                                  ),
+                                })}
+                              </p>
+                              <p className='text-muted-foreground'>
+                                {t(
+                                  'Failed: {{failed}} · Uncertain: {{uncertain}}',
+                                  {
+                                    failed: formatNumber(
+                                      campaign.delivery_counts.failed,
+                                      locale
+                                    ),
+                                    uncertain: formatNumber(
+                                      campaign.delivery_counts.uncertain,
+                                      locale
+                                    ),
+                                  }
+                                )}
+                              </p>
+                            </>
+                          )}
                         </TableCell>
-                        <TableCell className='text-xs'>
+                        <TableCell className='@max-3xl/campaigns:text-muted-foreground text-xs @max-3xl/campaigns:col-span-full'>
                           {formatTimestampToDate(campaign.created_at)}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className='min-w-44 @max-3xl/campaigns:col-span-full @max-3xl/campaigns:min-w-0'>
                           <div className='flex flex-wrap gap-2'>
                             {campaign.status === 'draft' && (
                               <>
@@ -221,6 +279,19 @@ export function EmailCampaigns() {
                                 {t('Delivery records')}
                               </Button>
                             )}
+                            {['draft', 'completed', 'cancelled'].includes(
+                              campaign.status
+                            ) &&
+                              !campaign.delivery_counts.sending && (
+                                <Button
+                                  variant='ghost'
+                                  size='sm'
+                                  className='text-destructive'
+                                  onClick={() => setDeleting(campaign)}
+                                >
+                                  {t('Delete')}
+                                </Button>
+                              )}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -229,7 +300,11 @@ export function EmailCampaigns() {
                 </StaticDataTable>
               ) : (
                 <EmptyState
-                  title={t('No email campaigns yet')}
+                  title={
+                    draftsOnly
+                      ? t('No drafts yet')
+                      : t('No email campaigns yet')
+                  }
                   description={t(
                     'Create a draft to start preparing your first email campaign.'
                   )}
@@ -245,7 +320,10 @@ export function EmailCampaigns() {
         <EmailDraftDialog
           campaign={editor === 'new' ? undefined : editor}
           onClose={() => setEditor(null)}
-          onSaved={refresh}
+          onSaved={() => {
+            if (editor === 'new') setPagination({ ...pagination, pageIndex: 0 })
+            refresh()
+          }}
         />
       )}
       {queueCampaign && (
@@ -269,6 +347,24 @@ export function EmailCampaigns() {
           onClose={() => setDeliveries(null)}
         />
       )}
+      <ConfirmDialog
+        open={!!deleting}
+        onOpenChange={(open) => {
+          if (!open && !remove.isPending) setDeleting(null)
+        }}
+        className='wrap-anywhere'
+        title={t('Delete email campaign')}
+        desc={t(
+          'Delete “{{subject}}” and all its delivery records? This cannot be undone. Sent emails and subscriptions are unaffected.',
+          { subject: deleting?.subject }
+        )}
+        destructive
+        confirmText={t('Delete')}
+        isLoading={remove.isPending}
+        handleConfirm={() => {
+          if (deleting) remove.mutate(deleting.id)
+        }}
+      />
       <ConfirmDialog
         open={!!cancelCampaign}
         onOpenChange={(open) => {

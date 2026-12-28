@@ -49,11 +49,15 @@ export async function updateEmailConfig(rate_per_minute: number) {
     ).data
   ).data
 }
-export async function listEmailCampaigns(p: number, page_size: number) {
+export async function listEmailCampaigns(
+  p: number,
+  page_size: number,
+  draftsOnly: boolean
+) {
   return requireServerSuccess(
     (
       await api.get<Response<EmailPage<EmailCampaign>>>(`${base}/`, {
-        params: { p, page_size },
+        params: { p, page_size, status: draftsOnly ? 'draft' : undefined },
       })
     ).data
   ).data
@@ -64,10 +68,21 @@ export async function saveEmailDraft(draft: EmailDraft, id?: number) {
     : await api.post<Response<EmailCampaign>>(`${base}/`, draft)
   return requireServerSuccess(response.data).data
 }
+export async function previewEmailDraft(draft: EmailDraft) {
+  return requireServerSuccess(
+    (await api.post<Response<{ html: string }>>(`${base}/preview`, draft)).data
+  ).data
+}
+export async function deleteEmailCampaign(id: number) {
+  requireServerSuccess((await api.delete<Response<null>>(`${base}/${id}`)).data)
+}
 export async function previewEmailCampaign(id: number) {
   return requireServerSuccess(
-    (await api.get<Response<{ eligible: number }>>(`${base}/${id}/preview`))
-      .data
+    (
+      await api.get<Response<{ eligible: number; html?: string }>>(
+        `${base}/${id}/preview`
+      )
+    ).data
   ).data
 }
 export async function queueEmailCampaign(id: number) {

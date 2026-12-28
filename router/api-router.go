@@ -475,6 +475,8 @@ func SetApiRouter(router *gin.Engine) {
 			emailCampaignRoute.PUT("/config", middleware.CriticalRateLimit(), controller.UpdateEmailCampaignConfig)
 			emailCampaignRoute.GET("/", controller.ListEmailCampaigns)
 			emailCampaignRoute.POST("/", middleware.CriticalRateLimit(), controller.CreateEmailCampaign)
+			emailCampaignRoute.POST("/preview", middleware.CriticalRateLimit(), controller.PreviewEmailDraft)
+			emailCampaignRoute.DELETE("/:id", middleware.CriticalRateLimit(), controller.DeleteEmailCampaign)
 			emailCampaignRoute.PUT("/:id", middleware.CriticalRateLimit(), controller.UpdateEmailCampaign)
 			emailCampaignRoute.GET("/:id/preview", controller.PreviewEmailCampaign)
 			emailCampaignRoute.POST("/:id/queue", middleware.CriticalRateLimit(), controller.QueueEmailCampaign)

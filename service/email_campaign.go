@@ -13,22 +13,28 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/microcosm-cc/bluemonday"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 const EmailDispatchTaskType = "email_dispatch"
 
 var campaignEmailTemplate = template.Must(template.New("campaign-email").Parse(`<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;background:#f5f5f5;font-family:Arial,sans-serif;color:#202020">
+{{if .HTML}}<body style="margin:0;background:white;font-family:Arial,sans-serif;color:#202020">
+{{.HTML}}
+<div style="max-width:560px;margin:0 auto;padding:0 12px 24px">
+{{else}}<body style="margin:0;background:#f5f5f5;font-family:Arial,sans-serif;color:#202020">
 <table role="presentation" width="100%"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" style="width:100%;max-width:560px;table-layout:fixed;background:white;border:1px solid #ddd"><tr><td style="padding:28px">
 <img src="{{.LogoURL}}" width="48" height="48" alt="{{.SystemName}}" style="display:block;width:48px;height:48px;border:0">
 <p style="color:#666;font-size:14px">{{.SystemName}} · {{.Category}}</p>
 <h1 style="font-size:24px;line-height:1.4">{{.Subject}}</h1>
 {{range .Paragraphs}}<p style="line-height:1.8;overflow-wrap:anywhere">{{.}}</p>{{end}}
-<hr style="border:0;border-top:1px solid #eee;margin:28px 0">
+{{end}}<hr style="border:0;border-top:1px solid #eee;margin:28px 0">
 <p style="font-size:12px;color:#666">此邮件由 {{.SystemName}} 发送。<a href="{{.UnsubscribeURL}}">退订此类邮件 / Unsubscribe</a></p>
-</td></tr></table></td></tr></table></body></html>`))
+{{if .HTML}}</div>{{else}}</td></tr></table></td></tr></table>{{end}}</body></html>`))
 
 // EmailCampaignReadiness reports only whether the existing configuration is usable;
 // credentials and sender addresses never appear in the management response.
@@ -65,27 +71,119 @@ func BuildEmailCampaignMessage(job *model.EmailSendJob) (common.CampaignEmailMes
 	pageURL.Fragment = url.Values{"token": {job.UnsubscribeToken}}.Encode()
 	logoURL := *base
 	logoURL.Path = strings.TrimRight(base.Path, "/") + "/pcc-agent-logo.png"
-	category := "平台信息 / Platform updates"
-	if job.Campaign.Category == model.EmailCategoryPromotion {
-		category = "促销信息 / Promotions"
-	}
-	var htmlBody bytes.Buffer
-	err = campaignEmailTemplate.Execute(&htmlBody, struct {
-		SystemName     string
-		Category       string
-		Subject        string
-		Paragraphs     []string
-		UnsubscribeURL string
-		LogoURL        string
-	}{systemName, category, job.Campaign.Subject, strings.Split(strings.ReplaceAll(job.Campaign.Body, "\r\n", "\n"), "\n"), pageURL.String(), logoURL.String()})
+	htmlBody, textBody, err := renderCampaignEmail(&job.Campaign, systemName, logoURL.String(), pageURL.String())
 	if err != nil {
-		return common.CampaignEmailMessage{}, errors.New("could not render campaign email")
+		return common.CampaignEmailMessage{}, err
 	}
 	return common.CampaignEmailMessage{
-		Subject: job.Campaign.Subject, Receiver: job.Delivery.Email,
-		HTMLBody: htmlBody.String(), TextBody: job.Campaign.Body + "\n\n" + systemName + " · " + category + "\n退订 / Unsubscribe: " + pageURL.String(),
-		MessageID: job.Delivery.MessageID, UnsubscribeURL: apiURL.String(),
+		Subject:        job.Campaign.Subject,
+		Receiver:       job.Delivery.Email,
+		HTMLBody:       htmlBody,
+		TextBody:       textBody,
+		MessageID:      job.Delivery.MessageID,
+		UnsubscribeURL: apiURL.String(),
 	}, nil
+}
+
+// Preview uses the same rendering path without creating a recipient or a usable unsubscribe token.
+func PreviewCampaignEmail(campaign *model.EmailCampaign) (string, error) {
+	common.OptionMapRWMutex.RLock()
+	systemName := common.SystemName
+	common.OptionMapRWMutex.RUnlock()
+	body, _, err := renderCampaignEmail(campaign, systemName, "/pcc-agent-logo.png", "#unsubscribe")
+	return body, err
+}
+
+func renderCampaignEmail(campaign *model.EmailCampaign, systemName, logoURL, unsubscribeURL string) (string, string, error) {
+	category := "平台信息 / Platform updates"
+	if campaign.Category == model.EmailCategoryPromotion {
+		category = "促销信息 / Promotions"
+	}
+	data := struct {
+		SystemName, Category, Subject, UnsubscribeURL, LogoURL string
+		Paragraphs                                             []string
+		HTML                                                   template.HTML
+	}{SystemName: systemName, Category: category, Subject: campaign.Subject, UnsubscribeURL: unsubscribeURL, LogoURL: logoURL}
+	plain := campaign.Body
+	if campaign.BodyFormat == model.EmailFormatHTML {
+		var err error
+		data.HTML, plain, err = campaignHTMLContent(campaign.Body)
+		if err != nil {
+			return "", "", err
+		}
+	} else {
+		data.Paragraphs = strings.Split(strings.ReplaceAll(plain, "\r\n", "\n"), "\n")
+	}
+	var body bytes.Buffer
+	if err := campaignEmailTemplate.Execute(&body, data); err != nil {
+		return "", "", errors.New("could not render campaign email")
+	}
+	return body.String(), plain + "\n\n" + systemName + " · " + category + "\n退订 / Unsubscribe: " + unsubscribeURL, nil
+}
+
+var campaignHTMLPolicy = func() *bluemonday.Policy {
+	p := bluemonday.NewPolicy()
+	p.AllowElements("div", "span", "p", "br", "hr", "b", "strong", "em", "i", "u", "s", "small", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "code", "center", "sub", "sup")
+	p.AllowLists()
+	p.AllowTables()
+	p.AllowAttrs("cellpadding", "cellspacing", "border").Matching(bluemonday.Integer).OnElements("table")
+	p.AllowAttrs("align").Matching(bluemonday.CellAlign).OnElements("table", "div", "p")
+	p.RequireParseableURLs(true)
+	p.AllowURLSchemes("https", "http", "mailto")
+	p.AllowAttrs("href").OnElements("a")
+	p.AllowAttrs("src", "alt").OnElements("img")
+	p.AllowAttrs("width", "height").Matching(bluemonday.NumberOrPercent).OnElements("img")
+	p.AllowStyles("color", "background-color", "font-family", "font-size", "font-style", "font-weight", "line-height", "text-align", "text-decoration", "letter-spacing", "vertical-align", "white-space",
+		"padding", "padding-left", "padding-right", "padding-top", "padding-bottom", "margin", "margin-left", "margin-right", "margin-top", "margin-bottom",
+		"border", "border-radius", "border-color", "border-collapse", "border-bottom", "border-top", "width", "height", "max-width", "min-width").Globally()
+	p.AllowStyles("display").MatchingEnum("block", "inline", "inline-block", "table", "table-cell").Globally()
+	return p
+}()
+
+// Normalize even unclosed tags before appending the mandatory unsubscribe footer.
+// Derive the MIME text alternative from the same sanitized content.
+func campaignHTMLContent(source string) (template.HTML, string, error) {
+	clean := campaignHTMLPolicy.Sanitize(source)
+	nodes, err := html.ParseFragment(strings.NewReader(clean), &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body})
+	if err != nil {
+		return "", "", model.ErrInvalidEmailCampaign
+	}
+	var markup, plain strings.Builder
+	for _, node := range nodes {
+		if err := html.Render(&markup, node); err != nil {
+			return "", "", model.ErrInvalidEmailCampaign
+		}
+		writeCampaignText(&plain, node)
+	}
+	text := strings.TrimSpace(plain.String())
+	if text == "" {
+		return "", "", model.ErrInvalidEmailCampaign
+	}
+	return template.HTML(markup.String()), text, nil
+}
+
+func writeCampaignText(out *strings.Builder, node *html.Node) {
+	if node.Type == html.TextNode {
+		out.WriteString(node.Data)
+		return
+	}
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		writeCampaignText(out, child)
+	}
+	for _, attr := range node.Attr {
+		if node.DataAtom == atom.A && attr.Key == "href" {
+			out.WriteString(" (" + attr.Val + ")")
+		}
+		if node.DataAtom == atom.Img && (attr.Key == "alt" || attr.Key == "src") {
+			out.WriteString(" " + attr.Val + " ")
+		}
+	}
+	switch node.DataAtom {
+	case atom.Br, atom.P, atom.Div, atom.Li, atom.Tr, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6, atom.Blockquote, atom.Pre:
+		out.WriteByte('\n')
+	case atom.Td, atom.Th:
+		out.WriteByte(' ')
+	}
 }
 
 type emailDispatchHandler struct{}

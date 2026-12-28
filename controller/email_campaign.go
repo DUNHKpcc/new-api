@@ -14,10 +14,11 @@ import (
 )
 
 type emailCampaignInput struct {
-	Subject  string `json:"subject"`
-	Body     string `json:"body"`
-	Category string `json:"category"`
-	Group    string `json:"group"`
+	Subject    string `json:"subject"`
+	Body       string `json:"body"`
+	BodyFormat string `json:"body_format"`
+	Category   string `json:"category"`
+	Group      string `json:"group"`
 }
 
 func emailCampaignError(c *gin.Context, err error) {
@@ -26,7 +27,9 @@ func emailCampaignError(c *gin.Context, err error) {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		status, message = http.StatusNotFound, "email campaign or subscription was not found"
 	case errors.Is(err, model.ErrInvalidEmailCampaign):
-		status, message = http.StatusBadRequest, "use a subject of at most 200 characters, a plain-text body of at most 20000 UTF-8 bytes, and a valid category"
+		status, message = http.StatusBadRequest, "use a subject of at most 200 characters, a nonempty text or HTML body of at most 20000 UTF-8 bytes, and a valid category"
+	case errors.Is(err, model.ErrEmailCampaignActive):
+		status, message = http.StatusConflict, "cancel pending deliveries and wait for any active sends before deleting"
 	case errors.Is(err, model.ErrEmailCampaignNotDraft):
 		status, message = http.StatusConflict, "only drafts can be edited or queued"
 	case errors.Is(err, model.ErrEmailAudienceEmpty):
@@ -78,7 +81,7 @@ func UpdateEmailCampaignConfig(c *gin.Context) {
 
 func ListEmailCampaigns(c *gin.Context) {
 	page, size := emailCampaignPage(c)
-	items, total, err := model.ListEmailCampaigns((page-1)*size, size)
+	items, total, err := model.ListEmailCampaigns((page-1)*size, size, c.Query("status") == model.EmailCampaignDraft)
 	if err != nil {
 		emailCampaignError(c, err)
 		return
@@ -86,14 +89,43 @@ func ListEmailCampaigns(c *gin.Context) {
 	common.ApiSuccess(c, gin.H{"items": items, "total": total, "p": page, "page_size": size})
 }
 
-func CreateEmailCampaign(c *gin.Context) {
+func bindEmailDraft(c *gin.Context) (*model.EmailCampaign, string, error) {
 	var input emailCampaignInput
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128*1024)
 	if c.ShouldBindJSON(&input) != nil {
-		emailCampaignError(c, model.ErrInvalidEmailCampaign)
+		return nil, "", model.ErrInvalidEmailCampaign
+	}
+	draft := &model.EmailCampaign{
+		Subject:     strings.TrimSpace(input.Subject),
+		Body:        input.Body,
+		BodyFormat:  input.BodyFormat,
+		Category:    input.Category,
+		TargetGroup: strings.TrimSpace(input.Group),
+		CreatedBy:   c.GetInt("id"),
+	}
+	if err := draft.Validate(); err != nil {
+		return nil, "", err
+	}
+	// Reject empty or unrenderable HTML at save time, before it can enter the queue.
+	preview, err := service.PreviewCampaignEmail(draft)
+	return draft, preview, err
+}
+
+func PreviewEmailDraft(c *gin.Context) {
+	_, preview, err := bindEmailDraft(c)
+	if err != nil {
+		emailCampaignError(c, err)
 		return
 	}
-	campaign := &model.EmailCampaign{Subject: strings.TrimSpace(input.Subject), Body: input.Body, Category: input.Category, TargetGroup: strings.TrimSpace(input.Group), CreatedBy: c.GetInt("id")}
+	common.ApiSuccess(c, gin.H{"html": preview})
+}
+
+func CreateEmailCampaign(c *gin.Context) {
+	campaign, _, err := bindEmailDraft(c)
+	if err != nil {
+		emailCampaignError(c, err)
+		return
+	}
 	if err := model.CreateEmailCampaign(campaign); err != nil {
 		emailCampaignError(c, err)
 		return
@@ -106,13 +138,12 @@ func UpdateEmailCampaign(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var input emailCampaignInput
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128*1024)
-	if c.ShouldBindJSON(&input) != nil {
-		emailCampaignError(c, model.ErrInvalidEmailCampaign)
+	draft, _, err := bindEmailDraft(c)
+	if err != nil {
+		emailCampaignError(c, err)
 		return
 	}
-	if err := model.UpdateEmailCampaign(id, strings.TrimSpace(input.Subject), input.Body, input.Category, strings.TrimSpace(input.Group)); err != nil {
+	if err := model.UpdateEmailCampaign(id, draft); err != nil {
 		emailCampaignError(c, err)
 		return
 	}
@@ -139,7 +170,12 @@ func PreviewEmailCampaign(c *gin.Context) {
 		emailCampaignError(c, err)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"eligible": count})
+	preview, err := service.PreviewCampaignEmail(campaign)
+	if err != nil {
+		emailCampaignError(c, err)
+		return
+	}
+	common.ApiSuccess(c, gin.H{"eligible": count, "html": preview})
 }
 
 func QueueEmailCampaign(c *gin.Context) {
@@ -162,6 +198,18 @@ func QueueEmailCampaign(c *gin.Context) {
 		common.SysError("email campaign queued; immediate dispatcher wakeup failed")
 	}
 	common.ApiSuccess(c, campaign)
+}
+
+func DeleteEmailCampaign(c *gin.Context) {
+	id, ok := emailCampaignID(c)
+	if !ok {
+		return
+	}
+	if err := model.DeleteEmailCampaign(id); err != nil {
+		emailCampaignError(c, err)
+		return
+	}
+	common.ApiSuccess(c, nil)
 }
 
 func CancelEmailCampaign(c *gin.Context) {

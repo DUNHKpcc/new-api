@@ -29,6 +29,7 @@ import { handleServerError } from '@/lib/handle-server-error'
 
 import { previewEmailCampaign, queueEmailCampaign } from '../api'
 import type { EmailCampaign } from '../types'
+import { EmailPreview } from './email-preview'
 import { EmailCategoryLabel } from './email-status'
 
 export function EmailQueueDialog(props: {
@@ -61,6 +62,7 @@ export function EmailQueueDialog(props: {
       onOpenChange={(open) => {
         if (!open && !queue.isPending) props.onClose()
       }}
+      className='data-[size=default]:max-w-[calc(100%-2rem)] data-[size=default]:sm:max-w-3xl'
       title={t('Preview and queue email campaign')}
       desc={t(
         'Queueing starts delivery to subscribed recipients. The subject, message and audience cannot be edited afterwards.'
@@ -79,10 +81,6 @@ export function EmailQueueDialog(props: {
         <p className='text-sm'>
           <EmailCategoryLabel category={props.campaign.category} />
         </p>
-        <h3 className='font-medium break-words'>{props.campaign.subject}</h3>
-        <div className='bg-muted/40 rounded-md border p-3 text-sm break-words whitespace-pre-wrap'>
-          {props.campaign.body}
-        </div>
         {preview.isPending && <LoadingState size='sm' />}
         {preview.isError && (
           <ErrorState
@@ -113,6 +111,18 @@ export function EmailQueueDialog(props: {
             {t('Failed to queue email campaign')}
           </p>
         )}
+        {preview.data &&
+          (preview.data.html ? (
+            <EmailPreview
+              html={preview.data.html}
+              subject={props.campaign.subject}
+            />
+          ) : (
+            <div className='bg-muted/40 rounded-md border p-3 text-sm wrap-anywhere whitespace-pre-wrap'>
+              <h3 className='font-medium'>{props.campaign.subject}</h3>
+              {props.campaign.body}
+            </div>
+          ))}
       </div>
     </ConfirmDialog>
   )

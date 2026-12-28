@@ -18,6 +18,8 @@ import (
 )
 
 const (
+	EmailFormatHTML        = "html"
+	EmailFormatText        = "text"
 	EmailCategoryPromotion = "promotion"
 	EmailCategoryPlatform  = "platform"
 	EmailCampaignDraft     = "draft"
@@ -37,6 +39,7 @@ const (
 
 var (
 	ErrInvalidEmailCampaign   = errors.New("invalid email campaign")
+	ErrEmailCampaignActive    = errors.New("email campaign still has active deliveries")
 	ErrEmailCampaignNotDraft  = errors.New("email campaign is no longer a draft")
 	ErrEmailAudienceEmpty     = errors.New("no subscribed users with valid email addresses match this audience")
 	ErrEmailDeliveryLeaseLost = errors.New("email delivery lease lost")
@@ -55,9 +58,11 @@ type EmailDeliveryCounts struct {
 }
 
 type EmailCampaign struct {
-	ID             int64               `json:"id" gorm:"primaryKey"`
-	Subject        string              `json:"subject" gorm:"type:varchar(200);not null"`
-	Body           string              `json:"body" gorm:"type:text;not null"`
+	ID      int64  `json:"id" gorm:"primaryKey"`
+	Subject string `json:"subject" gorm:"type:varchar(200);not null"`
+	Body    string `json:"body" gorm:"type:text;not null"`
+	// NULL on pre-HTML campaigns means plain text, even if Body contains markup.
+	BodyFormat     string              `json:"body_format,omitempty" gorm:"type:varchar(8)"`
 	Category       string              `json:"category" gorm:"type:varchar(20);not null"`
 	TargetGroup    string              `json:"group" gorm:"type:varchar(64);not null"`
 	Status         string              `json:"status" gorm:"type:varchar(20);not null;index"`
@@ -117,7 +122,11 @@ type EmailSendJob struct {
 	UnsubscribeToken string `json:"-"`
 }
 
-func ValidateEmailCampaign(subject, body, category, group string) error {
+func (campaign *EmailCampaign) Validate() error {
+	subject, body, category, group := campaign.Subject, campaign.Body, campaign.Category, campaign.TargetGroup
+	if campaign.BodyFormat != "" && campaign.BodyFormat != EmailFormatText && campaign.BodyFormat != EmailFormatHTML {
+		return ErrInvalidEmailCampaign
+	}
 	if strings.TrimSpace(subject) == "" || utf8.RuneCountInString(subject) > 200 || strings.ContainsAny(subject, "\r\n\x00") ||
 		strings.TrimSpace(body) == "" || len(body) > 20000 || strings.ContainsRune(body, '\x00') ||
 		(category != EmailCategoryPromotion && category != EmailCategoryPlatform) || utf8.RuneCountInString(group) > 64 {
@@ -140,7 +149,7 @@ func NormalizeCampaignEmail(value string) (string, error) {
 }
 
 func CreateEmailCampaign(campaign *EmailCampaign) error {
-	if err := ValidateEmailCampaign(campaign.Subject, campaign.Body, campaign.Category, campaign.TargetGroup); err != nil {
+	if err := campaign.Validate(); err != nil {
 		return err
 	}
 	campaign.ID = 0
@@ -148,12 +157,12 @@ func CreateEmailCampaign(campaign *EmailCampaign) error {
 	return DB.Create(campaign).Error
 }
 
-func UpdateEmailCampaign(id int64, subject, body, category, group string) error {
-	if err := ValidateEmailCampaign(subject, body, category, group); err != nil {
+func UpdateEmailCampaign(id int64, draft *EmailCampaign) error {
+	if err := draft.Validate(); err != nil {
 		return err
 	}
 	result := DB.Model(&EmailCampaign{}).Where("id = ? AND status = ?", id, EmailCampaignDraft).Updates(map[string]any{
-		"subject": subject, "body": body, "category": category, "target_group": group, "updated_at": time.Now().Unix(),
+		"subject": draft.Subject, "body": draft.Body, "body_format": draft.BodyFormat, "category": draft.Category, "target_group": draft.TargetGroup, "updated_at": time.Now().Unix(),
 	})
 	if result.Error != nil {
 		return result.Error
@@ -227,13 +236,17 @@ func GetEmailCampaign(id int64) (*EmailCampaign, error) {
 	return &campaigns[0], nil
 }
 
-func ListEmailCampaigns(offset, limit int) ([]EmailCampaign, int64, error) {
+func ListEmailCampaigns(offset, limit int, draftsOnly bool) ([]EmailCampaign, int64, error) {
 	var total int64
-	if err := DB.Model(&EmailCampaign{}).Count(&total).Error; err != nil {
+	query := DB.Model(&EmailCampaign{})
+	if draftsOnly {
+		query = query.Where("status = ?", EmailCampaignDraft)
+	}
+	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	campaigns := make([]EmailCampaign, 0)
-	if err := DB.Order("id DESC").Offset(max(0, offset)).Limit(max(1, min(limit, 100))).Find(&campaigns).Error; err != nil {
+	if err := query.Order("id DESC").Offset(max(0, offset)).Limit(max(1, min(limit, 100))).Find(&campaigns).Error; err != nil {
 		return nil, 0, err
 	}
 	return campaigns, total, emailCampaignCounts(DB, campaigns)
@@ -345,6 +358,32 @@ func QueueEmailCampaign(id int64) (*EmailCampaign, error) {
 		return nil, err
 	}
 	return GetEmailCampaign(id)
+}
+
+func DeleteEmailCampaign(id int64) error {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		campaign, err := lockEmailCampaign(tx, id)
+		if err != nil {
+			return err
+		}
+		switch campaign.Status {
+		case EmailCampaignDraft, EmailCampaignCompleted, EmailCampaignCancelled:
+		default:
+			return ErrEmailCampaignActive
+		}
+		// Cancellation can leave a worker waiting for an SMTP acknowledgement.
+		active, err := hasActiveEmailDelivery(tx, id)
+		if err != nil {
+			return err
+		}
+		if active {
+			return ErrEmailCampaignActive
+		}
+		if err := tx.Where("campaign_id = ?", id).Delete(&EmailDelivery{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(campaign).Error
+	})
 }
 
 func CancelEmailCampaign(id int64) error {
@@ -481,13 +520,18 @@ func lockEmailCampaign(tx *gorm.DB, id int64) (*EmailCampaign, error) {
 	return &campaign, nil
 }
 
-func completeEmailCampaign(tx *gorm.DB, id int64) error {
+func hasActiveEmailDelivery(tx *gorm.DB, id int64) (bool, error) {
 	var active EmailDelivery
 	err := lockForUpdate(tx).Select("id").Where("campaign_id = ? AND status IN ?", id, []string{EmailDeliveryPending, EmailDeliverySending, EmailDeliveryRetry}).Take(&active).Error
-	if err == nil {
-		return nil
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
 	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
+	return err == nil, err
+}
+
+func completeEmailCampaign(tx *gorm.DB, id int64) error {
+	active, err := hasActiveEmailDelivery(tx, id)
+	if err != nil || active {
 		return err
 	}
 	return tx.Model(&EmailCampaign{}).Where("id = ? AND status IN ?", id, []string{EmailCampaignQueued, EmailCampaignSending}).

@@ -18,11 +18,18 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
+import {
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
@@ -32,6 +39,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 
+import { EmailCampaigns } from '..'
 import { EmailDeliveryDialog } from '../components/delivery-dialog'
 import { EmailDraftDialog } from '../components/draft-dialog'
 import { EmailQueueDialog } from '../components/queue-dialog'
@@ -128,6 +136,7 @@ it('saves a valid draft without sending and keeps a rejected draft open', async 
   expect(post).toHaveBeenLastCalledWith('/api/email-campaign/', {
     subject: 'Maintenance notice',
     body: 'Planned maintenance.',
+    body_format: 'text',
     category: 'platform',
     group: '',
   })
@@ -290,4 +299,138 @@ it('labels pending delivery as awaiting send in Chinese without reusing approval
   ).toHaveTextContent('待发送')
   expect(screen.getByRole('option', { name: '待发送' })).toHaveValue('pending')
   expect(i18n.t('Pending')).toBe('待确认')
+})
+
+it('previews unsaved HTML in a sandbox and saves the source only on request', async () => {
+  const source = '<h2>News</h2><script>ignored()</script>'
+  const html = '<h2>News</h2><footer>Unsubscribe</footer>'
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true, data: { html } } })
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true, data: campaign } })
+  const saved = vi.fn()
+  renderWorkflow(
+    <EmailDraftDialog
+      campaign={campaign}
+      onSaved={saved}
+      onClose={() => undefined}
+    />
+  )
+  await userEvent.selectOptions(screen.getByLabelText('Message format'), 'html')
+  fireEvent.change(screen.getByLabelText('Email message'), {
+    target: { value: source },
+  })
+  await userEvent.click(screen.getByRole('button', { name: 'Preview email' }))
+  const frame = await screen.findByTitle('Email preview')
+  expect(frame).toHaveAttribute('sandbox', '')
+  expect(frame).toHaveAttribute('srcdoc', html)
+  expect(post).toHaveBeenCalledWith(
+    '/api/email-campaign/preview',
+    expect.objectContaining({ body_format: 'html', body: source })
+  )
+  expect(put).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Back to editor' }))
+  expect(screen.getByLabelText('Email message')).toHaveValue(source)
+  expect(screen.getByLabelText('Message format')).toHaveValue('html')
+  await userEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce())
+  expect(put).toHaveBeenCalledWith(
+    '/api/email-campaign/7',
+    expect.objectContaining({ body_format: 'html', body: source })
+  )
+  expect(post).toHaveBeenCalledTimes(1)
+})
+
+it('keeps the draft editable when rendering fails', async () => {
+  vi.spyOn(api, 'post').mockResolvedValue({
+    data: { success: false, message: 'Invalid content' },
+  })
+  renderWorkflow(
+    <EmailDraftDialog
+      campaign={{ ...campaign, body_format: 'html' }}
+      onSaved={() => undefined}
+      onClose={() => undefined}
+    />
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Preview email' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Failed to preview email'
+  )
+  expect(screen.getByLabelText('Email message')).toBeEnabled()
+  expect(screen.getByLabelText('Email message')).toHaveValue(campaign.body)
+  expect(screen.queryByTitle('Email preview')).toBeNull()
+})
+
+it('shows only drafts on request and confirms deletion without exposing active sends', async () => {
+  const get = vi.spyOn(api, 'get').mockImplementation(async (url, options) => {
+    if (url.endsWith('/config')) {
+      return { data: { success: true, data: { rate_per_minute: 20 } } }
+    }
+    const items =
+      options?.params?.status === 'draft'
+        ? [campaign]
+        : [
+            campaign,
+            { ...campaign, id: 8, status: 'sending', subject: 'Sending now' },
+          ]
+    return { data: { success: true, data: { items, total: items.length } } }
+  })
+  const remove = vi
+    .spyOn(api, 'delete')
+    .mockResolvedValueOnce({
+      data: { success: false, message: 'A delivery is still active' },
+    })
+    .mockResolvedValue({ data: { success: true } })
+  const router = createRouter({
+    routeTree: createRootRoute({ component: EmailCampaigns }),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  renderWorkflow(<RouterProvider router={router} />)
+  expect(await screen.findByText('Sending now')).toBeVisible()
+  expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
+  expect(screen.getByText(campaign.subject).closest('tr')).toHaveClass(
+    '@max-3xl/campaigns:grid'
+  )
+  await userEvent.selectOptions(
+    screen.getByLabelText('Campaign status'),
+    'draft'
+  )
+  await waitFor(() => expect(screen.queryByText('Sending now')).toBeNull())
+  expect(get).toHaveBeenCalledWith('/api/email-campaign/', {
+    params: { p: 1, page_size: 20, status: 'draft' },
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  const dialog = await screen.findByRole('alertdialog')
+  expect(dialog).toHaveTextContent(campaign.subject)
+  expect(remove).not.toHaveBeenCalled()
+  const confirm = within(dialog).getByRole('button', { name: 'Delete' })
+  await userEvent.click(confirm)
+  await waitFor(() => expect(confirm).toBeEnabled())
+  expect(dialog).toBeVisible()
+  expect(remove).toHaveBeenCalledWith('/api/email-campaign/7')
+  await userEvent.click(confirm)
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+})
+
+it('uses the rendered email for queue confirmation without inserting the draft HTML in the console', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: { success: true, data: { eligible: 1, html: '<h2>Sanitized</h2>' } },
+  })
+  renderWorkflow(
+    <EmailQueueDialog
+      campaign={{ ...campaign, body_format: 'html' }}
+      onClose={() => undefined}
+      onQueued={() => undefined}
+      sendingReady
+    />
+  )
+  const frame = await screen.findByTitle('Email preview')
+  expect(frame).toHaveAttribute('srcdoc', '<h2>Sanitized</h2>')
+  expect(frame).toHaveAttribute('sandbox', '')
+  expect(screen.queryByText(/literal/)).toBeNull()
+  expect(
+    screen.getByRole('button', { name: 'Confirm and queue' })
+  ).toBeEnabled()
 })

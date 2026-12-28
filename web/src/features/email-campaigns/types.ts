@@ -35,6 +35,7 @@ export type CampaignStatus =
 export interface EmailDraft {
   subject: string
   body: string
+  body_format?: 'text' | 'html'
   category: EmailCategory
   group: string
 }

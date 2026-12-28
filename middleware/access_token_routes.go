@@ -238,6 +238,8 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"PUT /api/email-campaign/config":         accessTokenSessionRule,
 	"GET /api/email-campaign/":               accessTokenSessionRule,
 	"POST /api/email-campaign/":              accessTokenSessionRule,
+	"POST /api/email-campaign/preview":       accessTokenSessionRule,
+	"DELETE /api/email-campaign/:id":         accessTokenSessionRule,
 	"PUT /api/email-campaign/:id":            accessTokenSessionRule,
 	"GET /api/email-campaign/:id/preview":    accessTokenSessionRule,
 	"POST /api/email-campaign/:id/queue":     accessTokenSessionRule,

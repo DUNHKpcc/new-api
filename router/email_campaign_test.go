@@ -83,6 +83,35 @@ func campaignSMTPFixture(t *testing.T, rcptReply string, dropAck bool) <-chan st
 	return messages
 }
 
+func readCampaignMIME(t *testing.T, message string) (*url.URL, string, string) {
+	t.Helper()
+	parsed, err := mail.ReadMessage(strings.NewReader(message))
+	require.NoError(t, err)
+	assert.Equal(t, "List-Unsubscribe=One-Click", parsed.Header.Get("List-Unsubscribe-Post"))
+	unsubscribeURL, err := url.Parse(strings.Trim(parsed.Header.Get("List-Unsubscribe"), "<>"))
+	require.NoError(t, err)
+	_, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
+	require.NoError(t, err)
+	parts := multipart.NewReader(parsed.Body, params["boundary"])
+	var htmlBody, textBody string
+	for {
+		part, err := parts.NextPart()
+		if err == io.EOF {
+			break
+		}
+		require.NoError(t, err)
+		content, err := io.ReadAll(part)
+		require.NoError(t, err)
+		if strings.HasPrefix(part.Header.Get("Content-Type"), "text/html") {
+			htmlBody = strings.TrimSpace(strings.ReplaceAll(string(content), "\r\n", "\n"))
+		} else if strings.HasPrefix(part.Header.Get("Content-Type"), "text/plain") {
+			textBody = string(content)
+		}
+	}
+
+	return unsubscribeURL, htmlBody, textBody
+}
+
 func TestEmailCampaignAPIAndDispatch(t *testing.T) {
 	previousDB, previousLogDB, previousType := model.DB, model.LOG_DB, common.MainDatabaseType()
 	previousRedis, previousSecret := common.RedisEnabled, common.SessionSecret
@@ -148,7 +177,7 @@ func TestEmailCampaignAPIAndDispatch(t *testing.T) {
 		engine.ServeHTTP(result, req)
 		return result
 	}
-	for _, endpoint := range []struct{ method, path string }{{"GET", "/api/email-campaign/"}, {"POST", "/api/email-campaign/"}, {"POST", "/api/email-campaign/1/queue"}, {"PUT", "/api/email-campaign/config"}, {"GET", "/api/email-campaign/1/deliveries"}} {
+	for _, endpoint := range []struct{ method, path string }{{"GET", "/api/email-campaign/"}, {"POST", "/api/email-campaign/"}, {"POST", "/api/email-campaign/1/queue"}, {"PUT", "/api/email-campaign/config"}, {"GET", "/api/email-campaign/1/deliveries"}, {"POST", "/api/email-campaign/preview"}, {"DELETE", "/api/email-campaign/1"}} {
 		for _, credential := range []struct {
 			token  string
 			status int
@@ -178,37 +207,20 @@ func TestEmailCampaignAPIAndDispatch(t *testing.T) {
 		response = request("POST", path+"/queue", tokens[0], "application/json", `{}`)
 		require.Equal(t, 200, response.Code, response.Body.String())
 	}
+	require.Equal(t, 409, request("DELETE", path, tokens[0], "", "").Code)
 	processed, err := service.DispatchEmailCampaigns(context.Background(), "integration-worker")
 	require.NoError(t, err)
 	assert.Equal(t, 1, processed, "repeat queue request must not duplicate email")
-	message := <-messages
-	parsed, err := mail.ReadMessage(strings.NewReader(message))
-	require.NoError(t, err)
-	assert.Equal(t, "List-Unsubscribe=One-Click", parsed.Header.Get("List-Unsubscribe-Post"))
-	unsubscribeURL, err := url.Parse(strings.Trim(parsed.Header.Get("List-Unsubscribe"), "<>"))
-	require.NoError(t, err)
-	_, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
-	require.NoError(t, err)
-	parts := multipart.NewReader(parsed.Body, params["boundary"])
-	var htmlBody string
-	for {
-		part, err := parts.NextPart()
-		if err == io.EOF {
-			break
-		}
-		require.NoError(t, err)
-		content, err := io.ReadAll(part)
-		require.NoError(t, err)
-		if strings.HasPrefix(part.Header.Get("Content-Type"), "text/html") {
-			htmlBody = string(content)
-		}
-	}
+	unsubscribeURL, htmlBody, _ := readCampaignMIME(t, <-messages)
 	assert.Contains(t, htmlBody, "&lt;script&gt;alert(1)&lt;/script&gt;")
 	assert.Contains(t, htmlBody, "/email/unsubscribe#token=")
 	response = request("GET", path+"/deliveries", tokens[0], "", "")
 	require.Equal(t, 200, response.Code)
 	assert.Contains(t, response.Body.String(), `"status":"sent"`)
 	assert.NotContains(t, response.Body.String(), "unsubscribe_token")
+	require.Equal(t, 200, request("DELETE", path, tokens[0], "", "").Code)
+	require.Equal(t, 404, request("DELETE", path, tokens[0], "", "").Code)
+	// Deleting campaign history must not break delivered unsubscribe links.
 	response = request("GET", unsubscribeURL.RequestURI(), "", "", "")
 	assert.Equal(t, 200, response.Code)
 	assert.Contains(t, response.Header().Get("Cache-Control"), "no-store")
@@ -230,6 +242,64 @@ func TestEmailCampaignAPIAndDispatch(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, &model.EmailPreferences{Promotion: true, Platform: false}, preferences)
 
+	t.Run("HTML drafts share a sanitized preview and delivery body", func(t *testing.T) {
+		const draft = `{"subject":"Update","body_format":"html","body":"<script>never()</script><h2 style='color:#123456' onclick='never()'>Hello</h2><a href='javascript:never()'>bad</a><a href='https://example.test/post'>Read</a><img src='https://example.test/image' onerror='never()'><p>News","category":"promotion","group":"default"}`
+		for _, invalid := range []string{
+			`{"subject":"No format","body":"test","category":"promotion","body_format":"unknown"}`,
+			`{"subject":"No content","body":"<script>bad()</script>","category":"promotion","body_format":"html"}`,
+		} {
+			require.Equal(t, 400, request("POST", "/api/email-campaign/", tokens[0], "application/json", invalid).Code)
+		}
+		previewResponse := request("POST", "/api/email-campaign/preview", tokens[0], "application/json", draft)
+		require.Equal(t, 200, previewResponse.Code, previewResponse.Body.String())
+		var preview struct {
+			Data struct {
+				HTML string `json:"html"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(previewResponse.Body.Bytes(), &preview))
+		body := preview.Data.HTML
+		assert.Contains(t, body, "#123456")
+		assert.Contains(t, body, "<h2")
+		assert.Contains(t, body, "<p>News</p>")
+		assert.Contains(t, body, `href="#unsubscribe"`)
+		for _, unsafe := range []string{"never()", "onclick", "onerror", "javascript:", "token=", "<script", "pcc-agent-logo"} {
+			assert.NotContains(t, body, unsafe)
+		}
+		var total int64
+		require.NoError(t, db.Model(&model.EmailCampaign{}).Count(&total).Error)
+		assert.Zero(t, total, "preview must not persist or send")
+		response := request("POST", "/api/email-campaign/", tokens[0], "application/json", draft)
+		require.Equal(t, 200, response.Code)
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &created))
+		id := created.Data.ID
+		path := "/api/email-campaign/" + strconv.FormatInt(id, 10)
+		response = request("PUT", path, tokens[0], "application/json", draft)
+		require.Equal(t, 200, response.Code)
+		saved, err := model.GetEmailCampaign(id)
+		require.NoError(t, err)
+		assert.Equal(t, model.EmailFormatHTML, saved.BodyFormat)
+		response = request("GET", path+"/preview", tokens[0], "", "")
+		require.Equal(t, 200, response.Code, response.Body.String())
+		preview.Data.HTML = ""
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &preview))
+		assert.Equal(t, body, preview.Data.HTML)
+		messages := campaignSMTPFixture(t, "250 recipient ok", false)
+		require.Equal(t, 200, request("POST", path+"/queue", tokens[0], "application/json", `{}`).Code)
+		require.NoError(t, db.Model(&model.EmailDispatchConfig{}).Where("id = 1").Update("next_send_at", 0).Error)
+		processed, err := service.DispatchEmailCampaigns(context.Background(), "html-worker")
+		require.NoError(t, err)
+		require.Equal(t, 1, processed)
+		unsubscribeURL, delivered, plain := readCampaignMIME(t, <-messages)
+		token := unsubscribeURL.Query().Get("token")
+		require.NotEmpty(t, token)
+		manual := "https://mail.example.test/email/unsubscribe#token=" + token
+		assert.Equal(t, body, strings.Replace(delivered, manual, "#unsubscribe", 1))
+		assert.Contains(t, plain, manual)
+		assert.Contains(t, plain, "Read (https://example.test/post)")
+		assert.NotContains(t, plain, "<h2")
+		require.Equal(t, 200, request("DELETE", path, tokens[0], "", "").Code)
+	})
 	for _, test := range []struct {
 		name, reply, status string
 		drop                bool
