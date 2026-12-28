@@ -95,6 +95,13 @@ function hashString(input: string): string {
   return hash.toString(36)
 }
 
+// Notice and discount have stable feed keys even when the message changes.
+export function getFloatingNotificationKey(item: NotificationFeedItem): string {
+  return item.source === 'notice' || item.source === 'discount'
+    ? `${item.key}:${hashString(item.content)}`
+    : item.key
+}
+
 export function getAnnouncementNotificationKey(
   announcement: AnnouncementNotification
 ): string {

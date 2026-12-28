@@ -12,6 +12,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Dialog } from '@/components/dialog'
 import { RichContent } from '@/components/rich-content'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -44,10 +45,12 @@ import { useNotifications } from '@/hooks/use-notifications'
 import { getAnnouncementColorClass } from '@/lib/colors'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { useNotificationStore } from '@/stores/notification-store'
 
 import { getNotificationImageClass } from './image-layout'
 import { globalNotificationCenterLayout } from './layout'
 import {
+  getFloatingNotificationKey,
   getNotificationPreview,
   type NotificationFeedItem,
 } from './notification-feed'
@@ -99,7 +102,7 @@ function GlobalNotificationOverlay({
   const { t } = useTranslation()
   const [visibleKey, setVisibleKey] = useState<string | null>(null)
   const evaluatedKeyRef = useRef<string | null>(null)
-  const candidate = useMemo(
+  const next = useMemo(
     () =>
       notifications.unreadItems.find(
         (item) =>
@@ -109,73 +112,64 @@ function GlobalNotificationOverlay({
     [notifications.unreadItems]
   )
 
+  // Seen controls future openings. A feed refresh must not dismiss the open dialog.
+  const candidate = notifications.unreadItems.find(
+    (item) => item.key === visibleKey
+  )
+
   useEffect(() => {
-    if (notifications.loading || !candidate) return
-    if (evaluatedKeyRef.current === candidate.key) return
+    if (candidate || notifications.loading || !next) return
+    if (evaluatedKeyRef.current === next.key) return
 
-    evaluatedKeyRef.current = candidate.key
-    markGlobalNotificationDisplayed(candidate.key)
+    evaluatedKeyRef.current = next.key
+    markGlobalNotificationDisplayed(next.key)
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setVisibleKey(candidate.key)
-  }, [candidate, notifications.loading])
+    setVisibleKey(next.key)
+  }, [candidate, next, notifications.loading])
 
-  if (!candidate || visibleKey !== candidate.key) return null
+  if (!candidate) return null
 
   return (
-    <div className='global-notification-overlay-root'>
-      <article
-        className='global-notification-overlay'
-        role='dialog'
-        aria-modal='true'
-        aria-label={candidate.title || t('Global')}
-      >
-        <div className='global-notification-overlay__header'>
-          <span>{candidate.title || t('Global')}</span>
-          <button
-            type='button'
-            className='global-notification-overlay__close'
-            aria-label={t('Close')}
-            onClick={() => setVisibleKey(null)}
-          >
-            <X aria-hidden='true' />
-          </button>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) setVisibleKey(null)
+      }}
+      title={candidate.title || t('Global')}
+      overlayClassName='z-[70]'
+      contentClassName='z-[71] overflow-y-hidden sm:max-w-[34rem]'
+      headerClassName='pe-8'
+      titleClassName='line-clamp-2 leading-snug wrap-anywhere'
+      bodyClassName='space-y-3 wrap-anywhere [&_img]:max-h-[45dvh] [&_img]:max-w-full [&_img]:object-contain'
+      footerClassName='py-3 sm:py-3'
+      footer={
+        <Button
+          type='button'
+          size='sm'
+          onClick={() => {
+            notifications.markAsRead(candidate)
+            setVisibleKey(null)
+          }}
+        >
+          <Check aria-hidden='true' />
+          {t('Mark as read')}
+        </Button>
+      }
+    >
+      {candidate.image && (
+        <img
+          src={candidate.image}
+          alt={candidate.title || t('Announcement image')}
+          className='mx-auto block h-auto max-h-[45dvh] max-w-full rounded-md object-contain'
+        />
+      )}
+      {candidate.content && <RichContent breaks content={candidate.content} />}
+      {candidate.extra && (
+        <div className='text-muted-foreground border-t pt-3 text-xs'>
+          <RichContent breaks content={candidate.extra} />
         </div>
-        <div className='global-notification-overlay__content'>
-          {candidate.image ? (
-            <img
-              src={candidate.image}
-              alt={candidate.title || t('Announcement image')}
-              className={cn(
-                'global-notification-overlay__image',
-                getNotificationImageClass(candidate.source)
-              )}
-            />
-          ) : null}
-          {candidate.content ? (
-            <RichContent breaks content={candidate.content} />
-          ) : null}
-          {candidate.extra ? (
-            <div className='global-notification-overlay__extra'>
-              <RichContent breaks content={candidate.extra} />
-            </div>
-          ) : null}
-        </div>
-        {candidate.unread ? (
-          <Button
-            type='button'
-            variant='outline'
-            size='sm'
-            onClick={() => {
-              notifications.markAsRead(candidate)
-              setVisibleKey(null)
-            }}
-          >
-            <Check aria-hidden='true' />
-            {t('Mark as read')}
-          </Button>
-        ) : null}
-      </article>
-    </div>
+      )}
+    </Dialog>
   )
 }
 
@@ -409,8 +403,44 @@ function CompactNotificationPreview(props: CompactNotificationPreviewProps) {
 }
 
 export function GlobalNotificationCenter() {
-  const { t } = useTranslation()
   const notifications = useNotifications()
+  const hiddenKeys = useNotificationStore((state) => state.hiddenFloatingKeys)
+  const setHiddenKeys = useNotificationStore(
+    (state) => state.setHiddenFloatingKeys
+  )
+  const hasNewMessage =
+    hiddenKeys !== null &&
+    notifications.unreadItems.some(
+      (item) => !hiddenKeys.includes(getFloatingNotificationKey(item))
+    )
+
+  useEffect(() => {
+    if (hasNewMessage) setHiddenKeys(null)
+  }, [hasNewMessage, setHiddenKeys])
+
+  return (
+    <>
+      <GlobalNotificationOverlay notifications={notifications} />
+      {hiddenKeys === null && (
+        <FloatingNotificationCenter
+          notifications={notifications}
+          onHide={() =>
+            setHiddenKeys(notifications.items.map(getFloatingNotificationKey))
+          }
+        />
+      )}
+    </>
+  )
+}
+
+function FloatingNotificationCenter({
+  notifications,
+  onHide,
+}: {
+  notifications: ReturnType<typeof useNotifications>
+  onHide: () => void
+}) {
+  const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const [expandedItemKey, setExpandedItemKey] = useState<string | null>(null)
   const floatingPosition = useFloatingNotificationPosition(expanded)
@@ -428,6 +458,31 @@ export function GlobalNotificationCenter() {
     setExpandedItemKey(key)
     setExpanded(true)
   }
+
+  const hideLabel = t('Hide until the next notification')
+  const hideButton = (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant={expanded ? 'ghost' : 'outline'}
+            size='icon-sm'
+            className={
+              expanded
+                ? undefined
+                : 'pointer-events-auto absolute -start-3 -top-2 size-6 rounded-full shadow-sm'
+            }
+            aria-label={hideLabel}
+            disabled={notifications.loading}
+            onClick={onHide}
+          />
+        }
+      >
+        <X aria-hidden='true' />
+      </TooltipTrigger>
+      <TooltipContent>{hideLabel}</TooltipContent>
+    </Tooltip>
+  )
 
   let feedContent: ReactNode
   if (notifications.loading) {
@@ -456,135 +511,135 @@ export function GlobalNotificationCenter() {
   }
 
   return (
-    <>
-      <GlobalNotificationOverlay notifications={notifications} />
-      <aside
-        ref={floatingPosition.rootRef}
-        className={cn(
-          globalNotificationCenterLayout.root,
-          floatingPosition.dragging
-            ? 'transition-none'
-            : 'transition-[bottom] duration-200'
-        )}
-        style={floatingPosition.style}
-        aria-label={t('Notifications')}
-        data-floating-action='notification'
-      >
-        <TooltipProvider delay={150}>
-          <AnimatePresence
-            initial={false}
-            mode={globalNotificationCenterLayout.presenceMode}
-          >
-            {expanded ? (
-              <motion.div
-                key='expanded-notification-center'
-                initial={globalNotificationCenterLayout.motion.initial}
-                animate={globalNotificationCenterLayout.motion.animate}
-                exit={globalNotificationCenterLayout.motion.exit}
-                transition={globalNotificationCenterLayout.motion.transition}
-                style={{
-                  transformOrigin: globalNotificationCenterLayout.motionOrigin,
-                }}
-                className={globalNotificationCenterLayout.panel}
-              >
-                <div className='flex h-11 items-center border-b px-2'>
-                  <button
-                    type='button'
-                    className='hover:bg-muted focus-visible:ring-ring/50 flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left transition-colors outline-none focus-visible:ring-2'
-                    aria-expanded='true'
-                    aria-controls={NOTIFICATION_FEED_ID}
-                    onClick={() => setExpanded(false)}
-                  >
-                    <Bell className='size-4 shrink-0' aria-hidden='true' />
-                    <span className='truncate text-sm font-semibold'>
-                      {t('Notifications')}
-                    </span>
-                    {notifications.unreadCount > 0 ? (
-                      <Badge
-                        variant='destructive'
-                        className='h-5 min-w-5 px-1.5 tabular-nums'
-                      >
-                        {notifications.unreadCount > 99
-                          ? '99+'
-                          : notifications.unreadCount}
-                      </Badge>
-                    ) : null}
-                  </button>
-
+    <aside
+      ref={floatingPosition.rootRef}
+      className={cn(
+        globalNotificationCenterLayout.root,
+        floatingPosition.dragging
+          ? 'transition-none'
+          : 'transition-[bottom] duration-200'
+      )}
+      style={floatingPosition.style}
+      aria-label={t('Notifications')}
+      data-floating-action='notification'
+    >
+      <TooltipProvider delay={150}>
+        <AnimatePresence
+          initial={false}
+          mode={globalNotificationCenterLayout.presenceMode}
+        >
+          {expanded ? (
+            <motion.div
+              key='expanded-notification-center'
+              initial={globalNotificationCenterLayout.motion.initial}
+              animate={globalNotificationCenterLayout.motion.animate}
+              exit={globalNotificationCenterLayout.motion.exit}
+              transition={globalNotificationCenterLayout.motion.transition}
+              style={{
+                transformOrigin: globalNotificationCenterLayout.motionOrigin,
+              }}
+              className={globalNotificationCenterLayout.panel}
+            >
+              <div className='flex h-11 items-center border-b px-2'>
+                <button
+                  type='button'
+                  className='hover:bg-muted focus-visible:ring-ring/50 flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left transition-colors outline-none focus-visible:ring-2'
+                  aria-expanded='true'
+                  aria-controls={NOTIFICATION_FEED_ID}
+                  onClick={() => setExpanded(false)}
+                >
+                  <Bell className='size-4 shrink-0' aria-hidden='true' />
+                  <span className='truncate text-sm font-semibold'>
+                    {t('Notifications')}
+                  </span>
                   {notifications.unreadCount > 0 ? (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Button
-                            variant='ghost'
-                            size='icon-sm'
-                            disabled={notifications.loading}
-                            aria-label={t('Mark all as read')}
-                            onClick={notifications.markAllAsRead}
-                          />
-                        }
-                      >
-                        <CheckCheck />
-                      </TooltipTrigger>
-                      <TooltipContent>{t('Mark all as read')}</TooltipContent>
-                    </Tooltip>
+                    <Badge
+                      variant='destructive'
+                      className='h-5 min-w-5 px-1.5 tabular-nums'
+                    >
+                      {notifications.unreadCount > 99
+                        ? '99+'
+                        : notifications.unreadCount}
+                    </Badge>
                   ) : null}
+                </button>
 
+                {notifications.unreadCount > 0 ? (
                   <Tooltip>
                     <TooltipTrigger
                       render={
                         <Button
                           variant='ghost'
                           size='icon-sm'
-                          aria-label={t('Collapse')}
-                          onClick={() => setExpanded(false)}
+                          disabled={notifications.loading}
+                          aria-label={t('Mark all as read')}
+                          onClick={notifications.markAllAsRead}
                         />
                       }
                     >
-                      <ChevronDown className='rotate-180' />
+                      <CheckCheck />
                     </TooltipTrigger>
-                    <TooltipContent>{t('Collapse')}</TooltipContent>
+                    <TooltipContent>{t('Mark all as read')}</TooltipContent>
                   </Tooltip>
-                </div>
-
-                <div
-                  id={NOTIFICATION_FEED_ID}
-                  className={globalNotificationCenterLayout.feed}
-                >
-                  {feedContent}
-                </div>
-              </motion.div>
-            ) : (
-              <motion.div
-                key='compact-notification-center'
-                initial={globalNotificationCenterLayout.motion.initial}
-                animate={globalNotificationCenterLayout.motion.animate}
-                exit={globalNotificationCenterLayout.motion.exit}
-                transition={globalNotificationCenterLayout.motion.transition}
-                style={{
-                  transformOrigin: globalNotificationCenterLayout.motionOrigin,
-                }}
-                className='flex flex-col items-end gap-2'
-              >
-                {unreadItems.length > 0 ? (
-                  <div
-                    className={globalNotificationCenterLayout.unreadList}
-                    role='region'
-                    aria-label={t('Notifications')}
-                  >
-                    {unreadItems.map((item, index) => (
-                      <CompactNotificationPreview
-                        key={item.key}
-                        item={item}
-                        unreadCount={
-                          index === 0 ? notifications.unreadCount : undefined
-                        }
-                        onOpen={handlePreviewOpen}
-                      />
-                    ))}
-                  </div>
                 ) : null}
 
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        variant='ghost'
+                        size='icon-sm'
+                        aria-label={t('Collapse')}
+                        onClick={() => setExpanded(false)}
+                      />
+                    }
+                  >
+                    <ChevronDown className='rotate-180' />
+                  </TooltipTrigger>
+                  <TooltipContent>{t('Collapse')}</TooltipContent>
+                </Tooltip>
+                {hideButton}
+              </div>
+
+              <div
+                id={NOTIFICATION_FEED_ID}
+                className={globalNotificationCenterLayout.feed}
+              >
+                {feedContent}
+              </div>
+            </motion.div>
+          ) : (
+            <motion.div
+              key='compact-notification-center'
+              initial={globalNotificationCenterLayout.motion.initial}
+              animate={globalNotificationCenterLayout.motion.animate}
+              exit={globalNotificationCenterLayout.motion.exit}
+              transition={globalNotificationCenterLayout.motion.transition}
+              style={{
+                transformOrigin: globalNotificationCenterLayout.motionOrigin,
+              }}
+              className='flex flex-col items-end gap-2'
+            >
+              {unreadItems.length > 0 ? (
+                <div
+                  className={globalNotificationCenterLayout.unreadList}
+                  role='region'
+                  aria-label={t('Notifications')}
+                >
+                  {unreadItems.map((item, index) => (
+                    <CompactNotificationPreview
+                      key={item.key}
+                      item={item}
+                      unreadCount={
+                        index === 0 ? notifications.unreadCount : undefined
+                      }
+                      onOpen={handlePreviewOpen}
+                    />
+                  ))}
+                </div>
+              ) : null}
+
+              <div className='relative'>
                 <Button
                   variant='outline'
                   className={globalNotificationCenterLayout.trigger}
@@ -620,11 +675,12 @@ export function GlobalNotificationCenter() {
                     />
                   ) : null}
                 </Button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </TooltipProvider>
-      </aside>
-    </>
+                {hideButton}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </TooltipProvider>
+    </aside>
   )
 }

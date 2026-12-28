@@ -47,6 +47,7 @@ import { useNotifications } from '@/hooks/use-notifications'
 import { getAnnouncementColorClass } from '@/lib/colors'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { useNotificationStore } from '@/stores/notification-store'
 
 import { getNotificationImageClass } from './notifications/image-layout'
 
@@ -215,6 +216,12 @@ export function NotificationPopover(props: NotificationPopoverProps) {
   const { t } = useTranslation()
   const lotteryOnboarding = useConsoleOnboarding('lottery')
   const notifications = useNotifications()
+  const hidden = useNotificationStore(
+    (state) => state.hiddenFloatingKeys !== null
+  )
+  const setHiddenKeys = useNotificationStore(
+    (state) => state.setHiddenFloatingKeys
+  )
   const [open, setOpen] = useState(false)
   const [activeTab, setActiveTab] = useState('notice')
   const sections = partitionNotificationItems(notifications.items)
@@ -386,6 +393,16 @@ export function NotificationPopover(props: NotificationPopoverProps) {
               </TabsContent>
             </Tabs>
 
+            {hidden && (
+              <Button
+                variant='outline'
+                size='sm'
+                className='w-full'
+                onClick={() => setHiddenKeys(null)}
+              >
+                {t('Show floating notifications')}
+              </Button>
+            )}
             <div className='flex justify-between gap-2'>
               <Button
                 type='button'

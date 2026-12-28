@@ -20,6 +20,8 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 interface NotificationState {
+  hiddenFloatingKeys: string[] | null
+  setHiddenFloatingKeys: (keys: string[] | null) => void
   // Last read discount notification content signature (full trimmed message)
   lastReadDiscountNotice: string
   // Last read Notice content signature (full trimmed message)
@@ -51,6 +53,8 @@ interface NotificationState {
 export const useNotificationStore = create<NotificationState>()(
   persist(
     (set, get) => ({
+      hiddenFloatingKeys: null,
+      setHiddenFloatingKeys: (keys) => set({ hiddenFloatingKeys: keys }),
       lastReadDiscountNotice: '',
       lastReadNotice: '',
       readAnnouncementKeys: [],
@@ -113,6 +117,7 @@ export const useNotificationStore = create<NotificationState>()(
     {
       name: 'notification-storage',
       partialize: (state) => ({
+        hiddenFloatingKeys: state.hiddenFloatingKeys,
         lastReadDiscountNotice: state.lastReadDiscountNotice,
         lastReadNotice: state.lastReadNotice,
         readAnnouncementKeys: state.readAnnouncementKeys,

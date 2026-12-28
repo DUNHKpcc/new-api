@@ -33,7 +33,6 @@ For commercial licensing, please contact support@quantumnous.com
 
 @import './theme.css';
 @import './theme-presets.css';
-@import '../components/notifications/global-notification-overlay.css';
 
 @keyframes topbar-alert-shake {
   0%,
@@ -157,6 +156,33 @@ For commercial licensing, please contact support@quantumnous.com
     --dialog-viewport-center: calc(
       (100dvh + var(--dialog-inset-top) - var(--dialog-inset-bottom)) / 2
     );
+  }
+}
+
+/* A floating preview must not cover controls in a modal or side sheet. */
+body:has(
+    [data-slot='dialog-overlay'],
+    [data-slot='alert-dialog-overlay'],
+    [data-slot='sheet-overlay'],
+    [data-slot='drawer-overlay']
+  )
+  [data-floating-action='notification'] {
+  visibility: hidden;
+}
+
+/* Mobile browser controls track document scrolling. Some Android tablets
+   report a fine pointer without hover. Keep independent workspaces bounded. */
+@media (width < 48rem), (pointer: coarse), (hover: none) {
+  [data-slot='sidebar-inset']:has([data-console-page]) {
+    height: auto;
+    min-width: 0;
+    overflow: clip;
+  }
+
+  [data-console-page],
+  [data-console-page] > [data-page-content] {
+    overflow: visible;
+    flex: 1 0 auto;
   }
 }
 
