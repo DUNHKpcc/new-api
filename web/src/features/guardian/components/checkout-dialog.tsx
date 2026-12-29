@@ -29,14 +29,19 @@ import { Dialog } from '@/components/dialog'
 import { PaymentMethodIcon } from '@/components/payment-method-icon'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import {
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from '@/components/ui/field'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
 import { submitPaymentForm } from '@/features/wallet/lib/payment'
 import { toIntlLocale } from '@/i18n/languages'
 import { handleServerError } from '@/lib/handle-server-error'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 import {
@@ -51,11 +56,13 @@ import {
   resolveGuardianIPMode,
 } from '../lib/price'
 import { guardianOrderSchema, type GuardianOrderForm } from '../lib/schema'
+import { checkoutFields } from '../lib/service-category'
 import type {
   GuardianBillingPeriod,
   GuardianPayMethod,
   GuardianService,
 } from '../types'
+import { CheckoutTerms } from './checkout-terms'
 import { ClaudeSubscriptionAddon } from './claude-subscription-addon'
 import { GuardianContactFields } from './contact-fields'
 import { DiscoveryOptions } from './discovery-options'
@@ -75,6 +82,7 @@ export function CheckoutDialog(props: {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const labels = useGuardianLabels()
+  const fields = checkoutFields(props.service)
   const email = useAuthStore((state) => state.auth.user?.email)
   const maskedEmail = email ? email.replace(/^(.).*(@.*)$/, '$1***$2') : ''
   const navigate = useNavigate()
@@ -127,7 +135,8 @@ export function CheckoutDialog(props: {
     defaultValues: {
       payment_method: props.payMethods[0]?.type ?? '',
       route: props.service.route === 'any' ? 'unsure' : props.service.route,
-      os: 'macos',
+      // Match the existing offsite/renewal defaults when no OS is collected.
+      os: fields.os || props.service.route === 'mac_mini' ? 'macos' : 'other',
       contact_type: 'telegram',
       contact: '',
       note: '',
@@ -202,8 +211,8 @@ export function CheckoutDialog(props: {
       }}
       title={props.service.title}
       description={props.service.subtitle || undefined}
-      contentClassName='guardian-root no-scrollbar **:no-scrollbar max-sm:w-[calc(100vw-1.5rem)] sm:max-w-xl lg:h-[calc(100dvh-2rem)] lg:max-w-5xl lg:overflow-hidden lg:[&>div:has(form)]:flex-1 lg:[&>div:has(form)]:overflow-hidden'
-      bodyClassName='lg:h-full'
+      contentClassName='guardian-root no-scrollbar **:no-scrollbar max-sm:w-[calc(100vw-1.5rem)] sm:max-w-xl lg:max-h-[min(86dvh,56rem)] lg:max-w-[60rem] lg:overflow-hidden lg:[&>div:has(form)]:grid lg:[&>div:has(form)]:overflow-hidden'
+      bodyClassName='lg:grid lg:min-h-0'
       titleClassName='g-heading text-xl'
       footer={
         <>
@@ -217,9 +226,7 @@ export function CheckoutDialog(props: {
           <Button
             type='submit'
             form={FORM_ID}
-            disabled={
-              unavailable || ipMissing || checkout.isPending || !termsAccepted
-            }
+            disabled={unavailable || ipMissing || checkout.isPending || !terms}
           >
             {checkout.isPending
               ? t('Opening payment...')
@@ -230,8 +237,7 @@ export function CheckoutDialog(props: {
     >
       <form
         id={FORM_ID}
-        className='grid gap-6 lg:h-full lg:min-h-0 lg:grid-cols-2 lg:gap-8'
-        noValidate
+        className='grid gap-6 lg:min-h-0 lg:grid-cols-2 lg:gap-8'
         onSubmit={form.handleSubmit((values) => {
           if (!unavailable && !ipMissing && termsAccepted) {
             checkout.mutate(values)
@@ -378,33 +384,42 @@ export function CheckoutDialog(props: {
           )}
         </div>
         <div className='min-w-0 space-y-5 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:border-l lg:pr-1 lg:pb-1 lg:pl-8'>
-          {props.service.route !== 'mac_mini' && (
-            <div className='grid gap-4 sm:grid-cols-2'>
-              <Field>
-                <FieldLabel htmlFor='guardian-route'>{t('Route')}</FieldLabel>
-                <NativeSelect id='guardian-route' {...form.register('route')}>
-                  {Object.entries(labels.orderRoute)
-                    .filter(([value]) => value !== 'mac_mini')
-                    .map(([value, label]) => (
+          {(fields.route || fields.os) && (
+            <FieldGroup
+              className={cn(
+                'grid gap-4',
+                fields.route && fields.os && 'sm:grid-cols-2'
+              )}
+            >
+              {fields.route && (
+                <Field>
+                  <FieldLabel htmlFor='guardian-route'>{t('Route')}</FieldLabel>
+                  <NativeSelect id='guardian-route' {...form.register('route')}>
+                    {Object.entries(labels.orderRoute)
+                      .filter(([value]) => value !== 'mac_mini')
+                      .map(([value, label]) => (
+                        <NativeSelectOption key={value} value={value}>
+                          {label}
+                        </NativeSelectOption>
+                      ))}
+                  </NativeSelect>
+                </Field>
+              )}
+              {fields.os && (
+                <Field>
+                  <FieldLabel htmlFor='guardian-os'>
+                    {t('Operating system')}
+                  </FieldLabel>
+                  <NativeSelect id='guardian-os' {...form.register('os')}>
+                    {Object.entries(labels.os).map(([value, label]) => (
                       <NativeSelectOption key={value} value={value}>
                         {label}
                       </NativeSelectOption>
                     ))}
-                </NativeSelect>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor='guardian-os'>
-                  {t('Operating system')}
-                </FieldLabel>
-                <NativeSelect id='guardian-os' {...form.register('os')}>
-                  {Object.entries(labels.os).map(([value, label]) => (
-                    <NativeSelectOption key={value} value={value}>
-                      {label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </Field>
-            </div>
+                  </NativeSelect>
+                </Field>
+              )}
+            </FieldGroup>
           )}
 
           {props.service.invoice_enabled && (
@@ -472,38 +487,12 @@ export function CheckoutDialog(props: {
             </AlertDescription>
           </Alert>
 
-          <Field>
-            <FieldLabel>{t('After-sales terms')}</FieldLabel>
-            {terms ? (
-              <>
-                <div
-                  className='max-h-48 overflow-y-auto rounded-lg border p-3 text-sm whitespace-pre-wrap'
-                  tabIndex={0}
-                >
-                  {terms}
-                </div>
-                <label className='flex items-start gap-3 text-sm'>
-                  <Checkbox
-                    checked={termsAccepted}
-                    onCheckedChange={(checked) =>
-                      setAcceptedTerms(checked ? terms : '')
-                    }
-                  />
-                  <span>
-                    {t('I have read and agree to the after-sales terms')}
-                  </span>
-                </label>
-              </>
-            ) : (
-              <p className='text-muted-foreground text-sm'>
-                {termsQuery.isPending
-                  ? t('Loading...')
-                  : t(
-                      'After-sales terms are unavailable. Ordering is temporarily disabled.'
-                    )}
-              </p>
-            )}
-          </Field>
+          <CheckoutTerms
+            terms={terms}
+            loading={termsQuery.isPending}
+            accepted={termsAccepted}
+            onChange={setAcceptedTerms}
+          />
 
           <Field data-invalid={!!errors.payment_method}>
             <FieldLabel id='guardian-pay-label'>

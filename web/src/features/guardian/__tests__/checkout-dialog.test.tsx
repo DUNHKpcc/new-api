@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
@@ -87,6 +87,91 @@ afterEach(() => {
   clients.length = 0
   navigate.mockReset()
   vi.restoreAllMocks()
+})
+
+it('caps desktop checkout size while keeping both columns independently scrollable', () => {
+  renderDialog(
+    <CheckoutDialog
+      service={service}
+      payMethods={payMethods}
+      onClose={vi.fn()}
+    />
+  )
+
+  const dialog = screen.getByRole('dialog')
+  expect(dialog).toHaveClass('lg:max-h-[min(86dvh,56rem)]', 'lg:max-w-[60rem]')
+  expect(dialog).not.toHaveClass('lg:h-[calc(100dvh-2rem)]')
+  const form = screen.getByLabelText('Contact').closest('form')
+  expect(form).toHaveClass('lg:grid-cols-2')
+  const columns = form?.children ?? []
+  expect(columns).toHaveLength(2)
+  for (const column of columns) {
+    expect(column).toHaveClass('lg:min-h-0', 'lg:overflow-y-auto')
+  }
+  expect(form).not.toContainElement(
+    screen.getByRole('button', { name: /^Pay / })
+  )
+})
+
+it.each([
+  ['Claude Pro', [], false, false],
+  ['Premium AI Ultra', [], false, false],
+  ['New account', ['guardian:account'], false, false],
+  ['New bundle', ['guardian:bundle'], false, false],
+  ['Claude Max', ['guardian:setup'], true, true],
+  ['Claude Ultra', ['guardian:form:both'], true, true],
+  ['VPS', ['guardian:form:none'], false, false],
+  ['Route only', ['guardian:form:route'], true, false],
+  ['OS only', ['guardian:form:os'], false, true],
+] as const)(
+  'shows the configured environment fields for %s',
+  (title, tags, route, os) => {
+    renderDialog(
+      <CheckoutDialog
+        service={{ ...service, title, tags: [...tags] }}
+        payMethods={payMethods}
+        onClose={vi.fn()}
+      />
+    )
+    expect(!!screen.queryByLabelText('Route')).toBe(route)
+    expect(!!screen.queryByLabelText('Operating system')).toBe(os)
+    expect(screen.getByLabelText('Contact')).toBeVisible()
+  }
+)
+
+it('submits a ready-made account without asking the buyer for a device', async () => {
+  const post = vi.spyOn(api, 'post').mockRejectedValue(new Error('Unavailable'))
+  renderDialog(
+    <CheckoutDialog
+      service={{ ...service, title: 'Claude Max', route: 'any' }}
+      payMethods={payMethods}
+      onClose={vi.fn()}
+    />
+  )
+  await userEvent.selectOptions(
+    screen.getByLabelText('How did you hear about us?'),
+    'github'
+  )
+  await userEvent.type(screen.getByLabelText('Contact'), '@buyer')
+  await userEvent.click(
+    await screen.findByRole('checkbox', {
+      name: 'I have read and agree to the after-sales terms',
+    })
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Pay ¥599' }))
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/guardian/orders',
+      expect.objectContaining({
+        service_id: service.id,
+        route: 'unsure',
+        os: 'other',
+        contact: '@buyer',
+        discovery_channel: 'github',
+        accept_after_sales_terms: true,
+      })
+    )
+  )
 })
 
 it.each(['vps', 'mac_mini'] as const)(
@@ -455,7 +540,8 @@ it('disables an out-of-stock add-on and blocks submitting a stale selected add-o
   ).toHaveAttribute('role', 'alert')
 })
 
-it('requires explicit consent before enabling payment', async () => {
+it('highlights the existing consent line without extra text until the user checks it', async () => {
+  const post = vi.spyOn(api, 'post').mockRejectedValue(new Error('test only'))
   renderDialog(
     <CheckoutDialog
       service={service}
@@ -465,14 +551,69 @@ it('requires explicit consent before enabling payment', async () => {
   )
   expect(await screen.findByText('Deployment terms')).toBeVisible()
   const pay = screen.getByRole('button', { name: /^Pay / })
-  expect(pay).toBeDisabled()
-  await userEvent.click(
-    screen.getByRole('checkbox', {
-      name: 'I have read and agree to the after-sales terms',
+  const consent = screen.getByRole('checkbox', {
+    name: 'I have read and agree to the after-sales terms',
+  })
+  const dialog = screen.getByRole('dialog')
+  const originalText = dialog.textContent
+  expect(consent).not.toHaveAttribute('aria-invalid', 'true')
+  await userEvent.click(pay)
+  expect(dialog.textContent).toBe(originalText)
+  expect(consent).toHaveFocus()
+  expect(consent).not.toBeChecked()
+  expect(consent).toHaveAttribute('aria-invalid', 'true')
+  expect(consent).toHaveAttribute('aria-required', 'true')
+  expect(post).not.toHaveBeenCalled()
+
+  await userEvent.keyboard('[Space]')
+  expect(consent).toBeChecked()
+  expect(consent).not.toHaveAttribute('aria-invalid', 'true')
+  expect(post).not.toHaveBeenCalled()
+})
+
+it('requires new consent when the displayed terms change and keeps the entered details', async () => {
+  const post = vi.spyOn(api, 'post').mockRejectedValue(new Error('test only'))
+  renderDialog(
+    <CheckoutDialog
+      service={service}
+      payMethods={payMethods}
+      onClose={vi.fn()}
+    />
+  )
+  const consent = await screen.findByRole('checkbox', {
+    name: 'I have read and agree to the after-sales terms',
+  })
+  const pay = screen.getByRole('button', { name: /^Pay / })
+  await userEvent.selectOptions(
+    screen.getByLabelText('How did you hear about us?'),
+    'github'
+  )
+  await userEvent.type(screen.getByLabelText('Contact'), '@buyer')
+  await userEvent.click(consent)
+  expect(consent).toBeChecked()
+  act(() => {
+    clients[0].setQueryData(['guardian', 'checkout-terms'], {
+      after_sales_terms: { deployment: 'Updated terms', mac: 'Mac terms' },
+    })
+  })
+  expect(await screen.findByText('Updated terms')).toBeVisible()
+  expect(consent).not.toBeChecked()
+  await userEvent.click(pay)
+  expect(consent).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getByLabelText('Contact')).toHaveValue('@buyer')
+  expect(post).not.toHaveBeenCalled()
+  await userEvent.click(consent)
+  await userEvent.click(pay)
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+  expect(post).toHaveBeenCalledWith(
+    '/api/guardian/orders',
+    expect.objectContaining({
+      accept_after_sales_terms: true,
+      after_sales_terms: 'Updated terms',
     })
   )
-  expect(pay).toBeEnabled()
 })
+
 it('blocks ordering when the category has no terms', async () => {
   vi.mocked(getGuardianCatalog).mockResolvedValueOnce({
     after_sales_terms: { deployment: '', mac: 'Mac terms' },

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import { ArrowUpRight, Menu } from 'lucide-react'
+import { ArrowUpRight, Menu, UserRound } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -65,20 +65,20 @@ function GuardianHeader() {
 
   return (
     <header className='g-rule fixed inset-x-0 top-0 z-40 border-b bg-[color-mix(in_srgb,var(--g-paper)_88%,transparent)] backdrop-blur-md'>
-      <div className='mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 sm:px-6 2xl:max-w-7xl'>
+      <div className='mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:gap-4 sm:px-6 2xl:max-w-7xl'>
         <Link
           to='/guardian'
           className='group flex shrink-0 items-center gap-2.5 rounded-lg py-1 pr-1.5 text-[var(--g-ink)] transition-opacity outline-none hover:opacity-85 focus-visible:ring-3 focus-visible:ring-[var(--g-accent)]/40'
         >
           <PccAgentLogo className='size-8 transition-transform duration-200 group-hover:scale-105 motion-reduce:transition-none dark:invert' />
-          <span className='g-heading text-[1.0625rem] font-semibold! tracking-tight'>
+          <span className='g-heading text-[1.0625rem] font-semibold! tracking-tight max-[480px]:sr-only'>
             Claude-Guardian
           </span>
         </Link>
 
         <nav
           aria-label={t('Page sections')}
-          className='hidden items-center gap-1 lg:flex'
+          className='hidden items-center gap-1 whitespace-nowrap xl:flex'
         >
           {sections.map((section) => (
             <Link
@@ -101,7 +101,7 @@ function GuardianHeader() {
           </button>
         </nav>
 
-        <div className='ml-auto flex items-center gap-2'>
+        <div className='ml-auto flex min-w-0 items-center gap-1 sm:gap-2'>
           <Link
             to='/'
             className='hidden rounded-md px-3 py-1.5 text-sm text-[var(--g-ink-soft)] transition-colors hover:text-[var(--g-ink)] sm:inline-flex'
@@ -127,13 +127,26 @@ function GuardianHeader() {
               {t('Sign in')}
             </Button>
           )}
+          {user && (
+            <Link
+              to='/profile'
+              title={user.username}
+              className='flex h-9 max-w-32 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-sm font-medium text-[var(--g-ink)] outline-none hover:bg-[var(--g-paper-sunk)] focus-visible:ring-3 focus-visible:ring-[var(--g-accent)]/40'
+            >
+              <UserRound
+                aria-hidden
+                className='size-4 shrink-0 text-[var(--g-ink-soft)]'
+              />
+              <span className='truncate'>{user.username || t('Profile')}</span>
+            </Link>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
                 <Button
                   variant='ghost'
                   size='icon'
-                  className='size-9 lg:hidden'
+                  className='size-9 xl:hidden'
                   aria-label={t('Open section menu')}
                 />
               }

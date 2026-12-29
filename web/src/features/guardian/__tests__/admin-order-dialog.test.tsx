@@ -99,6 +99,29 @@ function statusOptions() {
     .map((option) => (option as HTMLOptionElement).value)
 }
 
+it('separates order information from actions on desktop and emphasizes the three lookup values', async () => {
+  await renderDialog(
+    <GuardianOrderDialog order={order} onClose={vi.fn()} onSaved={vi.fn()} />
+  )
+  const info = screen.getByRole('region', { name: 'Order information' })
+  const actions = screen.getByRole('region', { name: 'Order actions' })
+  expect(info.parentElement).toHaveClass('lg:grid-cols-2')
+  expect(info).toHaveClass('lg:overflow-y-auto')
+  expect(actions).toHaveClass('lg:overflow-y-auto')
+  for (const value of [order.trade_no, 'Telegram · @alice', '¥599']) {
+    expect(within(info).getByText(value)).toHaveClass(
+      'font-semibold',
+      'text-orange-800',
+      'dark:text-orange-300'
+    )
+  }
+  expect(within(actions).getByLabelText('Status')).toBeEnabled()
+  expect(
+    within(actions).getByLabelText('Message to the customer')
+  ).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeVisible()
+})
+
 it('offers only the transitions the backend allows from a paid order', async () => {
   await renderDialog(
     <GuardianOrderDialog

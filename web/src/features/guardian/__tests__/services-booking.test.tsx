@@ -297,6 +297,9 @@ it('edits the fixed Mac chip choices and clears the chip for environment service
     </QueryClientProvider>
   )
   expect(screen.getByRole('radio', { name: 'Apple M4' })).toBeChecked()
+  expect(
+    screen.queryByLabelText('Environment fields at checkout')
+  ).not.toBeInTheDocument()
   expect(screen.getAllByRole('radio')).toHaveLength(2)
   await userEvent.click(screen.getByRole('radio', { name: 'Apple M6' }))
   await userEvent.selectOptions(
@@ -435,11 +438,13 @@ it('shows only configured display tags without changing the service price', asyn
   ;(catalog.services[0] as GuardianService).tags = [
     'Static IP',
     'Claude Pro subscription',
+    'guardian:form:route',
   ]
   try {
     renderSection({})
     expect(await screen.findByText('Static IP')).toBeVisible()
     expect(screen.getByText('Claude Pro subscription')).toBeVisible()
+    expect(screen.queryByText('guardian:form:route')).not.toBeInTheDocument()
     expect(
       screen.queryByText('Claude Ultra subscription')
     ).not.toBeInTheDocument()
@@ -480,6 +485,85 @@ it('edits a manual category separately from display tags and can restore automat
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
   expect(put.mock.calls[1][1]).toMatchObject({ tags: ['Custom network'] })
+})
+
+it('loads the checkout override separately, saves the selected fields and restores category defaults', async () => {
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true, data: {} } })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <GuardianServiceDialog
+        service={{
+          ...catalog.services[0],
+          tags: ['Static IP', 'guardian:account', 'guardian:form:route'],
+        }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  const fields = screen.getByLabelText('Environment fields at checkout')
+  expect(fields).toHaveDisplayValue('Route only')
+  expect(screen.getAllByRole('button', { name: 'Remove tag' })).toHaveLength(1)
+  await userEvent.selectOptions(fields, 'Operating system only')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+  expect(put.mock.calls[0][1]).toMatchObject({
+    tags: ['Static IP', 'guardian:account', 'guardian:form:os'],
+    price_cents: 39900,
+    route: 'vm',
+  })
+  await userEvent.selectOptions(fields, '')
+  expect(fields).toHaveDisplayValue('Follow category (Neither)')
+  await userEvent.selectOptions(
+    screen.getByLabelText('Claude Suite category'),
+    'guardian:setup'
+  )
+  expect(fields).toHaveDisplayValue(
+    'Follow category (Route and operating system)'
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+  expect(put.mock.calls[1][1]).toMatchObject({
+    tags: ['Static IP', 'guardian:setup'],
+  })
+})
+
+it('keeps existing tags intact when a checkout override exceeds the catalog limit', async () => {
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true, data: {} } })
+  const tags = Array.from({ length: 7 }, (_, i) => `Tag ${i}`)
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <GuardianServiceDialog
+        service={{
+          ...catalog.services[0],
+          tags: [...tags, 'guardian:account'],
+        }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  const fields = screen.getByLabelText('Environment fields at checkout')
+  await userEvent.selectOptions(fields, 'Route only')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(
+    await screen.findByText(/Too many display tags for these checkout settings/)
+  ).toBeVisible()
+  expect(fields).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getAllByRole('button', { name: 'Remove tag' })).toHaveLength(7)
+  expect(put).not.toHaveBeenCalled()
+  await userEvent.click(
+    screen.getAllByRole('button', { name: 'Remove tag' })[0]
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(put).toHaveBeenCalledOnce())
+  expect(put.mock.calls[0][1]).toMatchObject({
+    tags: [...tags.slice(1), 'guardian:account', 'guardian:form:route'],
+  })
 })
 
 it('preserves eight existing tags when a manual category would exceed the limit', async () => {

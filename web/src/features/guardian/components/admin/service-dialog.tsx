@@ -29,6 +29,7 @@ import {
   Field,
   FieldDescription,
   FieldError,
+  FieldGroup,
   FieldLabel,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -54,8 +55,14 @@ import {
 } from '../../lib/schema'
 import {
   categoryByTitle,
+  CHECKOUT_FIELD_TAGS,
+  type CheckoutFieldTag,
+  defaultCheckoutFields,
   isCategoryTag,
+  isCheckoutFieldTag,
+  MAX_SERVICE_TAGS,
   SERVICE_CATEGORIES,
+  serviceConfigTags,
   serviceDisplayTags,
 } from '../../lib/service-category'
 import type { GuardianService } from '../../types'
@@ -84,6 +91,7 @@ function toFormValues(service?: GuardianService): GuardianServiceForm {
       description: '',
       features: '',
       category: '',
+      checkout_fields: '',
       tags: [],
       price: '',
       claude_max_price: '',
@@ -136,6 +144,7 @@ function toFormValues(service?: GuardianService): GuardianServiceForm {
     description: service.description,
     features: service.features.join('\n'),
     category: service.tags?.find(isCategoryTag) ?? '',
+    checkout_fields: service.tags?.find(isCheckoutFieldTag) ?? '',
     tags: serviceDisplayTags(service),
     price: centsToYuanInput(service.price_cents),
     claude_max_price: service.claude_max_price_cents
@@ -252,10 +261,14 @@ export function GuardianServiceDialog(props: {
           subtitle: values.subtitle,
           description: values.description,
           features: splitFeatureLines(values.features),
-          tags:
-            values.route !== 'mac_mini' && values.category
-              ? [...values.tags, values.category]
-              : values.tags,
+          tags: [
+            ...values.tags,
+            ...serviceConfigTags(
+              values.route,
+              values.category,
+              values.checkout_fields
+            ),
+          ],
           claude_max_price_cents:
             values.route === 'mac_mini'
               ? (yuanToCents(values.claude_max_price) ?? 0)
@@ -304,8 +317,17 @@ export function GuardianServiceDialog(props: {
     keyName: 'fieldKey',
   })
   const route = form.watch('route')
-  const manualCategory = route !== 'mac_mini' && !!form.watch('category')
+  const category = form.watch('category')
+  const customFields = form.watch('checkout_fields')
+  const maxDisplayTags =
+    MAX_SERVICE_TAGS - serviceConfigTags(route, category, customFields).length
   const automaticCategory = categoryByTitle(form.watch('title'))
+  const fieldLabels: Record<CheckoutFieldTag, string> = {
+    'guardian:form:both': t('Route and operating system'),
+    'guardian:form:route': t('Route only'),
+    'guardian:form:os': t('Operating system only'),
+    'guardian:form:none': t('Neither'),
+  }
   const renewableAccountEnabled = form.watch('renewable_account_enabled')
   const finishedPlan = form.watch('finished_account_plan')
   const baseSales = form.watch('base_sales')
@@ -377,26 +399,62 @@ export function GuardianServiceDialog(props: {
         </div>
 
         {route !== 'mac_mini' && (
-          <Field>
-            <FieldLabel htmlFor='guardian-service-category'>
-              {t('Claude Suite category')}
-            </FieldLabel>
-            <NativeSelect
-              id='guardian-service-category'
-              {...form.register('category')}
-            >
-              <NativeSelectOption value=''>
-                {t('Automatic ({{category}})', {
-                  category: labels.serviceCategory[automaticCategory],
-                })}
-              </NativeSelectOption>
-              {SERVICE_CATEGORIES.map((category) => (
-                <NativeSelectOption key={category} value={category}>
-                  {labels.serviceCategory[category]}
+          <FieldGroup className='grid gap-4 sm:grid-cols-2'>
+            <Field>
+              <FieldLabel htmlFor='guardian-service-category'>
+                {t('Claude Suite category')}
+              </FieldLabel>
+              <NativeSelect
+                id='guardian-service-category'
+                {...form.register('category')}
+              >
+                <NativeSelectOption value=''>
+                  {t('Automatic ({{category}})', {
+                    category: labels.serviceCategory[automaticCategory],
+                  })}
                 </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
+                {SERVICE_CATEGORIES.map((category) => (
+                  <NativeSelectOption key={category} value={category}>
+                    {labels.serviceCategory[category]}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field data-invalid={!!errors.checkout_fields}>
+              <FieldLabel htmlFor='guardian-checkout-fields'>
+                {t('Environment fields at checkout')}
+              </FieldLabel>
+              <NativeSelect
+                id='guardian-checkout-fields'
+                aria-invalid={!!errors.checkout_fields}
+                aria-describedby={
+                  errors.checkout_fields
+                    ? 'guardian-checkout-fields-error'
+                    : undefined
+                }
+                {...form.register('checkout_fields')}
+              >
+                <NativeSelectOption value=''>
+                  {t('Follow category ({{fields}})', {
+                    fields:
+                      fieldLabels[
+                        defaultCheckoutFields(category || automaticCategory)
+                      ],
+                  })}
+                </NativeSelectOption>
+                {CHECKOUT_FIELD_TAGS.map((option) => (
+                  <NativeSelectOption key={option} value={option}>
+                    {fieldLabels[option]}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+              {errors.checkout_fields?.message && (
+                <FieldError id='guardian-checkout-fields-error'>
+                  {t(errors.checkout_fields.message)}
+                </FieldError>
+              )}
+            </Field>
+          </FieldGroup>
         )}
 
         {route === 'mac_mini' && (
@@ -866,7 +924,7 @@ export function GuardianServiceDialog(props: {
                       disabled={
                         save.isPending ||
                         field.value.includes(tag) ||
-                        field.value.length >= (manualCategory ? 7 : 8)
+                        field.value.length >= maxDisplayTags
                       }
                       onClick={() => field.onChange([...field.value, tag])}
                     >
@@ -878,13 +936,12 @@ export function GuardianServiceDialog(props: {
             )}
           />
           <FieldDescription id='guardian-tags-help'>
-            {manualCategory
-              ? t(
-                  'With a manual category, add up to 7 display tags of 24 characters each.'
-                )
-              : t(
-                  'Optional display labels only. Add, edit or remove them without changing the price. Up to 8 tags, 24 characters each.'
-                )}
+            {t(
+              'Display tags do not affect pricing. Add up to {{limit}} tags of 24 characters each.',
+              {
+                limit: formatNumber(maxDisplayTags, locale),
+              }
+            )}
           </FieldDescription>
           {fieldError(
             errors.tags?.message ??

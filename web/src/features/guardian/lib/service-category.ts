@@ -16,9 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { GuardianService } from '../types'
+import type { GuardianService, GuardianServiceRoute } from '../types'
 
-// A manual assignment occupies one of the eight tags supported by the catalog.
+// Manual category and checkout overrides each use one of the eight catalog tags.
+export const MAX_SERVICE_TAGS = 8
 export const SERVICE_CATEGORIES = [
   'guardian:setup',
   'guardian:account',
@@ -27,12 +28,54 @@ export const SERVICE_CATEGORIES = [
 ] as const
 export type ServiceCategory = (typeof SERVICE_CATEGORIES)[number]
 
+export const CHECKOUT_FIELD_TAGS = [
+  'guardian:form:both',
+  'guardian:form:route',
+  'guardian:form:os',
+  'guardian:form:none',
+] as const
+export type CheckoutFieldTag = (typeof CHECKOUT_FIELD_TAGS)[number]
+
 export function isCategoryTag(tag: string): tag is ServiceCategory {
   return SERVICE_CATEGORIES.some((category) => tag === category)
 }
 
+export function isCheckoutFieldTag(tag: string): tag is CheckoutFieldTag {
+  return CHECKOUT_FIELD_TAGS.some((value) => tag === value)
+}
+
+export function serviceConfigTags(
+  route: GuardianServiceRoute,
+  category: ServiceCategory | '',
+  fields: CheckoutFieldTag | ''
+) {
+  if (route === 'mac_mini') return []
+  return [category, fields].filter(Boolean)
+}
+
+export function defaultCheckoutFields(category: ServiceCategory | '') {
+  return category === 'guardian:account' || category === 'guardian:bundle'
+    ? 'guardian:form:none'
+    : 'guardian:form:both'
+}
+
+export function checkoutFields(service: GuardianService) {
+  if (service.route === 'mac_mini') return { route: false, os: false }
+  const fields =
+    service.tags?.find(isCheckoutFieldTag) ??
+    defaultCheckoutFields(serviceCategory(service))
+  return {
+    route: fields === 'guardian:form:both' || fields === 'guardian:form:route',
+    os: fields === 'guardian:form:both' || fields === 'guardian:form:os',
+  }
+}
+
 export function serviceDisplayTags(service: GuardianService) {
-  return service.tags?.filter((tag) => !isCategoryTag(tag)) ?? []
+  return (
+    service.tags?.filter(
+      (tag) => !isCategoryTag(tag) && !isCheckoutFieldTag(tag)
+    ) ?? []
+  )
 }
 
 // Keep existing listings discoverable before an administrator assigns a category.

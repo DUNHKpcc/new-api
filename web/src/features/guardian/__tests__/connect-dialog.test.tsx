@@ -30,6 +30,7 @@ import type { ReactElement } from 'react'
 import { afterEach, expect, it } from 'vitest'
 
 import { ThemeProvider } from '@/context/theme-provider'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { GuardianShell } from '../components/guardian-shell'
 
@@ -37,6 +38,7 @@ const clients: QueryClient[] = []
 
 afterEach(() => {
   cleanup()
+  useAuthStore.getState().auth.setUser(null)
   clients.forEach((client) => client.clear())
   clients.length = 0
 })
@@ -120,4 +122,23 @@ it('opens the Connect to us dialog from the header with the environment-setup QR
   expect(
     within(dialog).getByRole('link', { name: 'More support channels' })
   ).toHaveAttribute('href', '/support')
+})
+
+it('links a signed-in username to the profile and keeps orders separate', async () => {
+  useAuthStore.getState().auth.setUser({
+    id: 1,
+    username: 'alice',
+    display_name: 'Alice A',
+    role: 1,
+  })
+  renderGuardianHeader()
+  const header = within(await screen.findByRole('banner'))
+  expect(header.getByRole('link', { name: /alice/ })).toHaveAttribute(
+    'href',
+    '/profile'
+  )
+  expect(header.getByText('My orders').closest('a')).toHaveAttribute(
+    'href',
+    '/guardian/orders'
+  )
 })

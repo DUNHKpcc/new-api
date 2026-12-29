@@ -36,12 +36,7 @@ export function EditGuardianContact(props: { order: GuardianOrder }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button
-        className='mt-4'
-        variant='outline'
-        size='sm'
-        onClick={() => setOpen(true)}
-      >
+      <Button variant='outline' size='sm' onClick={() => setOpen(true)}>
         {t('Edit contact and note')}
       </Button>
       {open && (

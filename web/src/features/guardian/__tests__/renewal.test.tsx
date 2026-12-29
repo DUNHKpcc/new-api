@@ -255,6 +255,40 @@ it('does not charge a different item when the requested IP has no monthly quote'
   expect(screen.getByRole('button', { name: 'Pay ¥0' })).toBeDisabled()
 })
 
+it('highlights unchecked terms without adding a message when paying for a renewal with Enter', async () => {
+  const post = vi.spyOn(api, 'post').mockRejectedValue(new Error('test only'))
+  renderLegacyBundleRenewal([71])
+  const pay = screen.getByRole('button', { name: 'Pay ¥474' })
+  const consent = screen.getByRole('checkbox', {
+    name: 'I have read and agree to the after-sales terms',
+  })
+  const dialog = screen.getByRole('dialog')
+  const originalText = dialog.textContent
+  await waitFor(() =>
+    expect(dialog.contains(document.activeElement)).toBe(true)
+  )
+  pay.focus()
+  await userEvent.keyboard('{Enter}')
+  expect(dialog.textContent).toBe(originalText)
+  expect(consent).toHaveFocus()
+  expect(consent).toHaveAttribute('aria-invalid', 'true')
+  expect(consent).not.toBeChecked()
+  expect(post).not.toHaveBeenCalled()
+  await userEvent.click(consent)
+  expect(consent).not.toHaveAttribute('aria-invalid', 'true')
+  expect(post).not.toHaveBeenCalled()
+  await userEvent.click(pay)
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+  expect(post).toHaveBeenCalledWith(
+    '/api/guardian/orders/renewal',
+    expect.objectContaining({
+      accept_after_sales_terms: true,
+      after_sales_terms: 'Terms',
+      expected_amount_cents: 47400,
+    })
+  )
+})
+
 it('submits only monthly IP and account amounts when a stale bundle quote lists longer periods first', async () => {
   const post = vi.spyOn(api, 'post').mockRejectedValue(new Error('test only'))
   renderLegacyBundleRenewal([71, 72, 73])

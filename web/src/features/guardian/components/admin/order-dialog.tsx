@@ -41,6 +41,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatTimestampToDate } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
+import { cn } from '@/lib/utils'
 
 import {
   confirmAdminGuardianRenewalOrder,
@@ -289,13 +290,19 @@ export function GuardianOrderDialog(props: {
     onError: (error) => handleServerError(error, t('Failed to update order')),
   })
   const details = [
+    { label: t('Order number'), value: order.trade_no, highlight: true },
     {
-      label: t('How did you hear about us?'),
-      value: <DiscoveryLabel value={order.discovery_channel} />,
+      label: t('Contact'),
+      value: `${labels.contactType[order.contact_type] ?? order.contact_type} · ${order.contact}`,
+      highlight: true,
     },
-    { label: t('Order number'), value: order.trade_no },
+    {
+      label: t('Amount'),
+      value: formatCny(order.amount_cents, locale),
+      highlight: true,
+      amount: true,
+    },
     { label: t('User'), value: `${order.username} (#${order.user_id})` },
-    { label: t('Amount'), value: formatCny(order.amount_cents, locale) },
     {
       label: t('Payment method'),
       value: collectionLabel(order.payment_method, t) || '-',
@@ -327,18 +334,18 @@ export function GuardianOrderDialog(props: {
     { label: t('Route'), value: labels.orderRoute[order.route] ?? order.route },
     { label: t('Operating system'), value: labels.os[order.os] ?? order.os },
     {
-      label: t('Contact'),
-      value: `${labels.contactType[order.contact_type] ?? order.contact_type} · ${order.contact}`,
+      label: t('Discovery channel'),
+      value: <DiscoveryLabel value={order.discovery_channel} />,
     },
     { label: t('Ordered at'), value: formatTimestampToDate(order.created_at) },
-    {
-      label: t('Marked refunded at'),
-      value: formatTimestampToDate(order.refunded_at || 0),
-    },
     { label: t('Paid at'), value: formatTimestampToDate(order.paid_at) },
     {
       label: t('Delivered at'),
       value: formatTimestampToDate(order.delivered_at),
+    },
+    {
+      label: t('Marked refunded at'),
+      value: formatTimestampToDate(order.refunded_at || 0),
     },
   ]
 
@@ -350,7 +357,10 @@ export function GuardianOrderDialog(props: {
       }}
       title={order.service_title}
       description={<OrderStatusBadge status={order.status} order={order} />}
-      contentClassName='sm:max-w-xl'
+      contentClassName='sm:max-w-xl lg:max-h-[min(86dvh,56rem)] lg:max-w-[60rem] lg:overflow-hidden lg:[&>div:has(dl)]:grid lg:[&>div:has(dl)]:overflow-hidden'
+      headerClassName='flex-row flex-wrap items-center gap-3 pr-6'
+      titleClassName='min-w-0 text-lg wrap-anywhere'
+      bodyClassName='grid min-h-0 gap-6 lg:grid-cols-2 lg:gap-8'
       footer={
         <>
           <Button
@@ -369,14 +379,29 @@ export function GuardianOrderDialog(props: {
         </>
       }
     >
-      <div className='space-y-5'>
-        <dl className='grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2'>
+      <section
+        aria-label={t('Order information')}
+        className='min-w-0 space-y-4 wrap-anywhere lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pr-1'
+      >
+        <dl className='grid gap-y-2.5 text-sm'>
           {details.map((detail) => (
-            <div key={detail.label} className='flex min-w-0 gap-3'>
-              <dt className='text-muted-foreground w-24 shrink-0'>
-                {detail.label}
-              </dt>
-              <dd className='min-w-0 break-words'>{detail.value}</dd>
+            <div
+              key={detail.label}
+              className={cn(
+                'grid grid-cols-[min(32%,7rem)_minmax(0,1fr)] items-baseline gap-3',
+                detail.amount && 'mb-1 border-b pb-3'
+              )}
+            >
+              <dt className='text-muted-foreground'>{detail.label}</dt>
+              <dd
+                className={cn(
+                  detail.highlight &&
+                    'font-semibold text-orange-800 dark:text-orange-300',
+                  detail.amount && 'text-lg tabular-nums'
+                )}
+              >
+                {detail.value}
+              </dd>
             </div>
           ))}
         </dl>
@@ -393,7 +418,11 @@ export function GuardianOrderDialog(props: {
             {order.note}
           </div>
         )}
-
+      </section>
+      <section
+        aria-label={t('Order actions')}
+        className='min-w-0 space-y-5 wrap-anywhere lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:border-l lg:pr-1 lg:pb-1 lg:pl-8'
+      >
         {isRenewal && order.renewal_items && order.renewal_items.length > 0 && (
           <section className='space-y-3 rounded-lg border p-3.5'>
             <div className='flex flex-wrap items-center justify-between gap-2'>
@@ -625,7 +654,7 @@ export function GuardianOrderDialog(props: {
         )}
         <GuardianOrderHistory orderId={order.id} />
         {order.paid_at > 0 && <ReceiptLink orderId={order.id} admin />}
-      </div>
+      </section>
       {backfillOpen && (
         <BackfillCustomerServiceDialog
           initialOrderId={order.id}

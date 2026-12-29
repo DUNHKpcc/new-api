@@ -16,11 +16,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { MessageSquareText } from 'lucide-react'
+import { ChevronRight, MessageSquareText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
 import { Badge } from '@/components/ui/badge'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatTimestampToDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -293,38 +298,50 @@ export function OrderCard(props: {
         </>
       )}
 
-      <dl className='g-rule mt-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-x-8 gap-y-3 border-t pt-5 text-sm'>
-        {details.map((detail) => (
-          <div key={detail.label} className='flex min-w-0 gap-3'>
-            <dt className='w-24 shrink-0 text-[var(--g-ink-soft)]'>
-              {detail.label}
-            </dt>
-            <dd className='min-w-0 break-words'>{detail.value}</dd>
-          </div>
-        ))}
-        {order.invoice_information && (
-          <section className='my-4 rounded-lg border p-4'>
-            <h3 className='mb-2 font-medium'>{t('Invoice information')}</h3>
-            <p className='break-words whitespace-pre-wrap'>
-              {order.invoice_information}
-            </p>
-          </section>
-        )}
-        {order.note && (
-          <div className='col-span-full flex min-w-0 gap-3'>
-            <dt className='w-24 shrink-0 text-[var(--g-ink-soft)]'>
-              {t('Your note')}
-            </dt>
-            <dd className='min-w-0 break-words whitespace-pre-line'>
-              {order.note}
-            </dd>
-          </div>
-        )}
-      </dl>
-
-      {['pending_payment', 'paid', 'scheduled', 'in_progress'].includes(
-        order.status
-      ) && <EditGuardianContact order={order} />}
+      <Collapsible className='g-rule mt-5 border-t pt-3'>
+        <div className='flex flex-wrap items-center justify-between gap-2'>
+          <CollapsibleTrigger className='group/details flex min-h-10 flex-1 items-center gap-1.5 rounded-md text-sm font-medium whitespace-nowrap hover:text-[var(--g-accent)] focus-visible:ring-2 focus-visible:ring-[var(--g-accent)] focus-visible:outline-none'>
+            <ChevronRight
+              aria-hidden='true'
+              className='size-4 group-aria-expanded/details:rotate-90 motion-safe:transition-transform'
+            />
+            {t('Order information')}
+          </CollapsibleTrigger>
+          {['pending_payment', 'paid', 'scheduled', 'in_progress'].includes(
+            order.status
+          ) && <EditGuardianContact order={order} />}
+        </div>
+        <CollapsibleContent>
+          <dl className='grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-x-8 gap-y-3 pt-3 text-sm'>
+            {details.map((detail) => (
+              <div key={detail.label} className='flex min-w-0 gap-3'>
+                <dt className='w-24 shrink-0 text-[var(--g-ink-soft)]'>
+                  {detail.label}
+                </dt>
+                <dd className='min-w-0 break-words'>{detail.value}</dd>
+              </div>
+            ))}
+            {order.invoice_information && (
+              <div className='col-span-full rounded-lg border p-4'>
+                <dt className='mb-2 font-medium'>{t('Invoice information')}</dt>
+                <dd className='break-words whitespace-pre-wrap'>
+                  {order.invoice_information}
+                </dd>
+              </div>
+            )}
+            {order.note && (
+              <div className='col-span-full flex min-w-0 gap-3'>
+                <dt className='w-24 shrink-0 text-[var(--g-ink-soft)]'>
+                  {t('Your note')}
+                </dt>
+                <dd className='min-w-0 break-words whitespace-pre-line'>
+                  {order.note}
+                </dd>
+              </div>
+            )}
+          </dl>
+        </CollapsibleContent>
+      </Collapsible>
 
       {macDelivery?.structured ? (
         <MacDeliveryCard data={macDelivery.data} />

@@ -55,14 +55,17 @@ function order(status: GuardianOrderStatus): GuardianOrder {
 }
 
 const clients: QueryClient[] = []
-function renderCard(status: GuardianOrderStatus) {
+function renderCard(
+  status: GuardianOrderStatus,
+  overrides: Partial<GuardianOrder> = {}
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   clients.push(client)
   return render(
     <QueryClientProvider client={client}>
-      <OrderCard order={order(status)} />
+      <OrderCard order={{ ...order(status), ...overrides }} />
     </QueryClientProvider>
   )
 }
@@ -72,6 +75,39 @@ afterEach(() => {
   clients.forEach((client) => client.clear())
   clients.length = 0
   vi.restoreAllMocks()
+})
+
+it('starts with order information collapsed and keeps progress, support and editing accessible', async () => {
+  renderCard('paid', {
+    queue_ahead: 7,
+    note: 'Please contact me on Friday',
+    admin_note: 'Your appointment is confirmed',
+    invoice_information: 'Company invoice',
+  })
+  const toggle = screen.getByRole('button', { name: 'Order information' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(
+    screen.queryByText('Telegram · @guardian_user')
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByText('Please contact me on Friday')
+  ).not.toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'Delivery queue' })).toBeVisible()
+  expect(screen.getByText('Your appointment is confirmed')).toBeVisible()
+  expect(
+    screen.getByRole('button', { name: 'Edit contact and note' })
+  ).toBeVisible()
+
+  await userEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText('Telegram · @guardian_user')).toBeVisible()
+  expect(screen.getByText('Please contact me on Friday')).toBeVisible()
+  expect(screen.getByText('Company invoice')).toBeVisible()
+  await userEvent.keyboard('{Enter}')
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await waitFor(() =>
+    expect(screen.queryByText('Company invoice')).not.toBeInTheDocument()
+  )
 })
 
 it('reopens the epay cashier for the same order when continuing payment', async () => {

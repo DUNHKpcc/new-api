@@ -49,6 +49,7 @@ import type {
   GuardianBillingPeriod,
   GuardianCustomerServiceRenewalQuoteResponse,
 } from '../types'
+import { CheckoutTerms } from './checkout-terms'
 import { GuardianContactFields } from './contact-fields'
 import { RenewalTierSelect } from './renewal-tier-select'
 
@@ -198,7 +199,7 @@ export function RenewalCheckoutDialog(props: {
     selectedEntries.length > 0 &&
     totalCents > 0 &&
     availablePayMethods.length > 0 &&
-    termsAccepted &&
+    !!terms &&
     !submit.isPending
 
   return (
@@ -234,10 +235,9 @@ export function RenewalCheckoutDialog(props: {
     >
       <form
         id={FORM_ID}
-        noValidate
         className='grid gap-6 lg:grid-cols-2'
         onSubmit={form.handleSubmit((values) => {
-          if (canSubmit) submit.mutate(values)
+          if (canSubmit && termsAccepted) submit.mutate(values)
         })}
       >
         <div className='space-y-4'>
@@ -423,36 +423,12 @@ export function RenewalCheckoutDialog(props: {
             <GuardianContactFields />
           </FormProvider>
 
-          <Field>
-            <FieldLabel>{t('After-sales terms')}</FieldLabel>
-            {terms ? (
-              <>
-                <div
-                  className='max-h-36 overflow-y-auto rounded-lg border p-3 text-xs whitespace-pre-wrap'
-                  tabIndex={0}
-                >
-                  {terms}
-                </div>
-                <label className='flex items-start gap-3 text-sm'>
-                  <Checkbox
-                    checked={termsAccepted}
-                    onCheckedChange={(checked) =>
-                      setAcceptedTerms(checked ? terms : '')
-                    }
-                  />
-                  <span>
-                    {t('I have read and agree to the after-sales terms')}
-                  </span>
-                </label>
-              </>
-            ) : (
-              <p className='text-muted-foreground text-sm'>
-                {t(
-                  'After-sales terms are unavailable. Ordering is temporarily disabled.'
-                )}
-              </p>
-            )}
-          </Field>
+          <CheckoutTerms
+            compact
+            terms={terms}
+            accepted={termsAccepted}
+            onChange={setAcceptedTerms}
+          />
 
           <Field data-invalid={!!errors.payment_method}>
             <FieldLabel id='guardian-renewal-pay-label'>
