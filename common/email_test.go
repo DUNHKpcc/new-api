@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -878,4 +879,48 @@ func TestSendNotificationEmailOmitsCampaignUnsubscribeHeaders(t *testing.T) {
 		t.Fatal("notification was not delivered")
 	}
 	require.Error(t, SendCampaignEmail(context.Background(), message))
+}
+
+func TestNotificationEmailIncludesInlineLogoWithPlainAlternative(t *testing.T) {
+	server := newFakeSMTPServerWithSTARTTLSAdvertisement(t, false)
+	defer server.close()
+	message := configureCampaignSMTP(t, server)
+	message.HTMLBody = `<img src="cid:logo@notification" alt="">`
+	message.InlineLogoPNG = []byte(strings.Repeat("inline notification image", 6))
+	require.NoError(t, SendNotificationEmail(context.Background(), message))
+	select {
+	case raw := <-server.messages:
+		parsed, err := mail.ReadMessage(strings.NewReader(raw))
+		require.NoError(t, err)
+		kind, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
+		require.NoError(t, err)
+		require.Equal(t, "multipart/alternative", kind)
+		parts := multipart.NewReader(parsed.Body, params["boundary"])
+		plain, err := parts.NextPart()
+		require.NoError(t, err)
+		text, err := io.ReadAll(plain)
+		require.NoError(t, err)
+		assert.Equal(t, message.TextBody, string(text))
+		related, err := parts.NextPart()
+		require.NoError(t, err)
+		kind, params, err = mime.ParseMediaType(related.Header.Get("Content-Type"))
+		require.NoError(t, err)
+		require.Equal(t, "multipart/related", kind)
+		children := multipart.NewReader(related, params["boundary"])
+		html, err := children.NextPart()
+		require.NoError(t, err)
+		body, err := io.ReadAll(html)
+		require.NoError(t, err)
+		assert.Equal(t, message.HTMLBody, string(body))
+		logo, err := children.NextPart()
+		require.NoError(t, err)
+		assert.Equal(t, "<logo@notification>", logo.Header.Get("Content-ID"))
+		assert.Equal(t, "image/png", logo.Header.Get("Content-Type"))
+		assert.Equal(t, "inline", logo.Header.Get("Content-Disposition"))
+		decoded, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, logo))
+		require.NoError(t, err)
+		assert.Equal(t, message.InlineLogoPNG, decoded)
+	case <-time.After(2 * time.Second):
+		t.Fatal("notification was not delivered to the local SMTP fixture")
+	}
 }

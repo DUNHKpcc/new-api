@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +31,7 @@ type CampaignEmailMessage struct {
 	TextBody       string
 	MessageID      string
 	UnsubscribeURL string
+	InlineLogoPNG  []byte // Optional notification logo referenced as cid:logo@notification.
 }
 
 // CampaignEmailDeliveryError deliberately excludes the server response and the
@@ -135,7 +138,12 @@ func sendManagedEmail(ctx context.Context, message CampaignEmailMessage, campaig
 		if part.body == "" {
 			continue
 		}
-		writer, err := parts.CreatePart(textproto.MIMEHeader{
+		target := parts
+		var related bytes.Buffer
+		if part.kind == "html" && !campaign && len(message.InlineLogoPNG) > 0 {
+			target = multipart.NewWriter(&related)
+		}
+		writer, err := target.CreatePart(textproto.MIMEHeader{
 			"Content-Type":              {"text/" + part.kind + "; charset=UTF-8"},
 			"Content-Transfer-Encoding": {"quoted-printable"},
 		})
@@ -148,6 +156,11 @@ func sendManagedEmail(ctx context.Context, message CampaignEmailMessage, campaig
 		}
 		if err := encoded.Close(); err != nil {
 			return &CampaignEmailDeliveryError{Phase: "encoding"}
+		}
+		if target != parts {
+			if err := attachNotificationLogo(parts, target, &related, message.InlineLogoPNG); err != nil {
+				return &CampaignEmailDeliveryError{Phase: "encoding"}
+			}
 		}
 	}
 	if err := parts.Close(); err != nil {
@@ -218,4 +231,35 @@ func sendManagedEmail(ctx context.Context, message CampaignEmailMessage, campaig
 	// retrying because QUIT failed would duplicate an already accepted message.
 	_ = client.Quit()
 	return nil
+}
+
+// Keep plain text as the first alternative. The HTML and its inline PNG form
+// the second alternative, so the reader need not load any remote content.
+func attachNotificationLogo(parts, target *multipart.Writer, related *bytes.Buffer, logo []byte) error {
+	image, err := target.CreatePart(textproto.MIMEHeader{
+		"Content-Type":              {"image/png"},
+		"Content-Disposition":       {"inline"},
+		"Content-Id":                {"<logo@notification>"},
+		"Content-Transfer-Encoding": {"base64"},
+	})
+	if err != nil {
+		return err
+	}
+	// 57 raw bytes encode to a 76-character MIME line.
+	for chunk := range slices.Chunk(logo, 57) {
+		if _, err := fmt.Fprintf(image, "%s\r\n", base64.StdEncoding.EncodeToString(chunk)); err != nil {
+			return err
+		}
+	}
+	if err := target.Close(); err != nil {
+		return err
+	}
+	html, err := parts.CreatePart(textproto.MIMEHeader{
+		"Content-Type": {mime.FormatMediaType("multipart/related", map[string]string{"boundary": target.Boundary(), "type": "text/html"})},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = related.WriteTo(html)
+	return err
 }
