@@ -362,7 +362,7 @@ func TestGuardianLifecycle(t *testing.T) {
 				require.NoError(t, db.Create(&guardianRC54Receipt{Legacy: guardianRC53Receipt{OrderID: rc54Order.Legacy.ID, Number: "rc54-" + suffix, AmountCents: 30000, PaidAt: 123}, ProCents: 10000}).Error)
 			}
 			for range 2 {
-				require.NoError(t, db.AutoMigrate(&model.ExternalRevenueRecord{}, &model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReceipt{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
+				require.NoError(t, db.AutoMigrate(&model.ExternalRevenueRecord{}, &model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReceipt{}, &model.GuardianDeliveryNotice{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
 			}
 			if os.Getenv("TEST_GUARDIAN_RC68_UPGRADE") == "1" {
 				var initial model.GuardianServiceOrder
@@ -639,6 +639,7 @@ func TestGuardianLifecycle(t *testing.T) {
 			assert.Equal(t, http.StatusForbidden, request("GET", "/api/guardian/admin/orders", pat, "").Code)
 			for _, route := range []struct{ method, path string }{
 				{"GET", "/api/guardian/admin/account-statuses"},
+				{"GET", "/api/guardian/admin/orders/1/emails"}, {"POST", "/api/guardian/admin/orders/1/delivery/email"},
 				{"POST", "/api/guardian/admin/orders/offsite"}, {"POST", "/api/guardian/admin/orders/1/offsite-refund"}, {"GET", "/api/guardian/admin/orders/1/delivery"},
 				{"PUT", "/api/guardian/admin/account-statuses/1"},
 			} {
@@ -657,6 +658,206 @@ func TestGuardianLifecycle(t *testing.T) {
 			catalog := decode(request("GET", "/api/guardian/services", "", ""))["data"].(map[string]any)
 			assert.Equal(t, true, catalog["purchase_enabled"])
 			assert.Len(t, catalog["pay_methods"], 1)
+
+			t.Run("order email delivery and explicit resends", func(t *testing.T) {
+				admin, buyer := users[1].Id, users[0].Id
+				now := time.Now().Unix()
+				order := model.GuardianServiceOrder{
+					ServiceID: id, UserID: buyer, ServiceTitle: "Pro <test>", TradeNo: "MAIL-" + suffix,
+					Status: "in_progress", PaidAt: now, Contact: "contact@example.test", InternalNote: "private-staff", AmountCents: 49900,
+				}
+				require.NoError(t, db.Create(&order).Error)
+				t.Cleanup(func() {
+					require.NoError(t, db.Model(&users[0]).Update("email", "").Error)
+					require.NoError(t, db.Where("order_id = ?", order.ID).Delete(&model.GuardianDeliveryNotice{}).Error)
+					require.NoError(t, db.Where("order_id = ?", order.ID).Delete(&model.GuardianReceipt{}).Error)
+					require.NoError(t, db.Where("order_id = ?", order.ID).Delete(&model.GuardianOrderEvent{}).Error)
+					require.NoError(t, db.Delete(&order).Error)
+				})
+				require.NoError(t, db.Model(&users[0]).Update("email", "buyer@example.test").Error)
+				path := fmt.Sprintf("/api/guardian/admin/orders/%d", order.ID)
+				metadata := request("GET", path+"/emails", tokens[1], "")
+				require.Equal(t, true, decode(metadata)["success"])
+				assert.Contains(t, metadata.Body.String(), "b***@example.test")
+				assert.NotContains(t, metadata.Body.String(), "buyer@example.test")
+				assert.NotContains(t, metadata.Body.String(), "contact@example.test")
+				assert.NotContains(t, metadata.Body.String(), "private-staff")
+				assert.NotContains(t, metadata.Body.String(), "delivery")
+				assert.Equal(t, false, decode(request("POST", path+"/delivery/email", tokens[1], ""))["success"])
+				var count int64
+				require.NoError(t, db.Model(&model.GuardianReceipt{}).Where("order_id = ?", order.ID).Count(&count).Error)
+				assert.Zero(t, count, "checking status must not generate a receipt")
+				assert.False(t, model.HasGuardianDeliveryWork(now))
+				_, err := model.UpdateGuardianOrder(order.ID, admin, "delivered", "private-delivery")
+				require.NoError(t, err)
+				require.True(t, model.HasGuardianDeliveryWork(time.Now().Unix()))
+				assert.Equal(t, false, decode(request("POST", path+"/delivery/email", tokens[1], ""))["success"])
+				claimed, err := model.ClaimGuardianDeliveryEmail(time.Now().Unix())
+				require.NoError(t, err)
+				require.NotNil(t, claimed)
+				assert.Equal(t, order.ID, claimed.OrderID)
+				assert.Equal(t, "buyer@example.test", claimed.Email)
+				body, err := service.BuildGuardianDeliveryMessage(*claimed)
+				require.NoError(t, err)
+				for _, content := range []string{body.HTMLBody, body.TextBody} {
+					assert.Contains(t, content, "/guardian/orders?order_number="+order.TradeNo)
+					assert.NotContains(t, content, "private-")
+					assert.NotContains(t, content, "contact@example.test")
+				}
+				assert.Contains(t, body.HTMLBody, "Pro &lt;test&gt;")
+				other, err := model.ClaimGuardianDeliveryEmail(time.Now().Unix())
+				require.NoError(t, err)
+				assert.Nil(t, other)
+				require.NoError(t, model.FinishGuardianDeliveryEmail(*claimed, "sent"))
+				_, err = model.UpdateGuardianOrder(order.ID, admin, "delivered", "updated note")
+				require.NoError(t, err)
+				assert.False(t, model.HasGuardianDeliveryWork(time.Now().Unix()))
+				require.NoError(t, db.Model(&model.GuardianDeliveryNotice{}).Where("order_id = ?", order.ID).Update("requested_at", now-61).Error)
+				require.Equal(t, true, decode(request("POST", path+"/delivery/email", tokens[1], ""))["success"])
+				assert.Equal(t, false, decode(request("POST", path+"/delivery/email", tokens[1], ""))["success"])
+				resent, err := model.ClaimGuardianDeliveryEmail(time.Now().Unix())
+				require.NoError(t, err)
+				require.NotNil(t, resent)
+				assert.Equal(t, admin, resent.RequestedBy)
+				require.NoError(t, model.FinishGuardianDeliveryEmail(*resent, "pending"))
+				assert.False(t, model.HasGuardianDeliveryWork(time.Now().Unix()))
+				retry, err := model.ClaimGuardianDeliveryEmail(time.Now().Unix() + 61)
+				require.NoError(t, err)
+				require.NotNil(t, retry)
+				assert.Equal(t, 2, retry.Attempts)
+				// A process lost after sending must not cause a second automatic email.
+				orphan, err := model.ClaimGuardianDeliveryEmail(time.Now().Unix() + 400)
+				require.NoError(t, err)
+				assert.Nil(t, orphan)
+				require.NoError(t, model.FinishGuardianDeliveryEmail(*retry, "sent"))
+				assert.Contains(t, request("GET", path+"/emails", tokens[1], "").Body.String(), "uncertain")
+				require.Equal(t, true, decode(request("POST", path+"/receipt/email", tokens[1], ""))["success"])
+				status := request("GET", path+"/emails", tokens[1], "").Body.String()
+				assert.Contains(t, status, "pending")
+				assert.Contains(t, status, "uncertain")
+				// Even if the last receipt worker disappears, do not leave the item stuck
+				// in sending or accept a late success for a different manual request.
+				require.NoError(t, db.Model(&model.GuardianReceipt{}).Where("order_id = ?", order.ID).Update("requested_at", now-120).Error)
+				receipt, err := model.ClaimGuardianReceipt(now)
+				require.NoError(t, err)
+				require.NotNil(t, receipt)
+				empty, err := model.ClaimGuardianReceipt(now + 300)
+				require.NoError(t, err)
+				assert.Nil(t, empty)
+				view, err := model.GetGuardianOrderEmails(order.ID)
+				require.NoError(t, err)
+				require.Equal(t, "uncertain", view.Receipt.EmailStatus)
+				require.NoError(t, model.RequestGuardianReceiptEmail(order.ID, admin, true))
+				replacement, err := model.ClaimGuardianReceipt(now)
+				require.NoError(t, err)
+				require.NotNil(t, replacement)
+				require.NoError(t, model.FinishGuardianReceiptEmail(*receipt, "sent"))
+				view, err = model.GetGuardianOrderEmails(order.ID)
+				require.NoError(t, err)
+				assert.Equal(t, "sending", view.Receipt.EmailStatus)
+				require.NoError(t, model.FinishGuardianReceiptEmail(*replacement, "pending"))
+				require.NoError(t, db.Model(&users[0]).Update("email", "new@example.test").Error)
+				empty, err = model.ClaimGuardianReceipt(now + 600)
+				require.NoError(t, err)
+				assert.Nil(t, empty)
+				view, err = model.GetGuardianOrderEmails(order.ID)
+				require.NoError(t, err)
+				assert.Equal(t, "cancelled", view.Receipt.EmailStatus)
+				// A pre-existing delivery can be emailed explicitly, never through backfill.
+				require.NoError(t, db.Where("order_id = ?", order.ID).Delete(&model.GuardianDeliveryNotice{}).Error)
+				require.NoError(t, db.Model(&users[0]).Update("email", "").Error)
+				_, err = model.UpdateGuardianOrder(order.ID, admin, "delivered", "edited")
+				require.NoError(t, err)
+				assert.False(t, model.HasGuardianDeliveryWork(time.Now().Unix()))
+				assert.Equal(t, false, decode(request("POST", path+"/delivery/email", tokens[1], ""))["success"])
+				require.NoError(t, db.Model(&users[0]).Update("email", "current@example.test").Error)
+				// Two administrators racing to notify a historical order can enqueue it only once.
+				var wg sync.WaitGroup
+				var results [2]error
+				for i := range results {
+					wg.Go(func() { results[i] = model.RequestGuardianDeliveryEmail(order.ID, admin) })
+				}
+				wg.Wait()
+				require.NotEqual(t, results[0] == nil, results[1] == nil)
+				for _, err := range results {
+					if err != nil {
+						assert.ErrorContains(t, err, "稍后")
+					}
+				}
+				require.NoError(t, db.Model(&users[0]).Update("email", "").Error)
+				missing, err := model.ClaimGuardianDeliveryEmail(now)
+				require.NoError(t, err)
+				assert.Nil(t, missing)
+				view, err = model.GetGuardianOrderEmails(order.ID)
+				require.NoError(t, err)
+				assert.Equal(t, "no_email", view.Delivery.EmailStatus)
+				require.NoError(t, db.Model(&users[0]).Update("email", "current@example.test").Error)
+				require.NoError(t, db.Model(&model.GuardianDeliveryNotice{}).Where("order_id = ?", order.ID).Update("requested_at", now-61).Error)
+				require.Equal(t, true, decode(request("POST", path+"/delivery/email", tokens[1], ""))["success"])
+				_, err = model.UpdateGuardianOrder(order.ID, admin, "refunded", "refund")
+				require.NoError(t, err)
+				cancelled, err := model.ClaimGuardianDeliveryEmail(time.Now().Unix())
+				require.NoError(t, err)
+				assert.Nil(t, cancelled)
+				assert.False(t, model.HasGuardianDeliveryWork(time.Now().Unix()))
+				assert.Equal(t, false, decode(request("POST", path+"/delivery/email", tokens[1], ""))["success"])
+			})
+
+			t.Run("reminders recheck eligibility and never replay unknown deliveries", func(t *testing.T) {
+				buyer := users[0].Id
+				now := time.Now().Unix()
+				cs := model.GuardianCustomerService{ServiceID: id, UserID: buyer, Status: "active"}
+				require.NoError(t, db.Create(&cs).Error)
+				order := model.GuardianServiceOrder{TradeNo: "RENEW-MAIL-" + suffix, OrderKind: "renewal", ServiceID: id, UserID: buyer, Status: "paid", PaidAt: now}
+				require.NoError(t, db.Create(&order).Error)
+				t.Cleanup(func() {
+					require.NoError(t, db.Model(&users[0]).Update("email", "").Error)
+					require.NoError(t, db.Where("customer_service_id = ?", cs.ID).Delete(&model.GuardianRenewalReminder{}).Error)
+					require.NoError(t, db.Where("customer_service_id = ?", cs.ID).Delete(&model.GuardianCustomerServiceItem{}).Error)
+					require.NoError(t, db.Where("order_id = ?", order.ID).Delete(&model.GuardianOrderRenewalItem{}).Error)
+					require.NoError(t, db.Delete(&order).Error)
+					require.NoError(t, db.Delete(&cs).Error)
+				})
+				require.NoError(t, db.Model(&users[0]).Update("email", "current@example.test").Error)
+				for _, label := range []string{"changed address", "previous stage", "renewed", "paid", "expired", "paused", "current"} {
+					item := model.GuardianCustomerServiceItem{CustomerServiceID: cs.ID, UserID: buyer, Label: label, Status: "active", ExpiresAt: now + 2*86400}
+					if label == "expired" {
+						item.ExpiresAt = now - 1
+					}
+					if label == "paused" {
+						item.Status = "paused"
+					}
+					require.NoError(t, db.Create(&item).Error)
+					row := model.GuardianRenewalReminder{CustomerServiceID: cs.ID, CustomerServiceItemID: item.ID, Stage: "d3", CycleExpiresAt: item.ExpiresAt, Email: "current@example.test", EmailStatus: "pending"}
+					switch label {
+					case "changed address":
+						row.Email = "old@example.test"
+					case "previous stage":
+						row.Stage = "d7"
+					case "renewed":
+						row.CycleExpiresAt -= 300
+					case "paid":
+						require.NoError(t, db.Create(&model.GuardianOrderRenewalItem{CustomerServiceItemID: item.ID, OrderID: order.ID}).Error)
+					}
+					require.NoError(t, db.Create(&row).Error)
+				}
+				batch, err := model.ClaimGuardianRenewalReminderBatch(now)
+				require.NoError(t, err)
+				require.NotNil(t, batch)
+				require.Len(t, batch.Items, 1)
+				assert.Equal(t, "current", batch.Items[0].Label)
+				assert.Equal(t, "current@example.test", batch.Email)
+				var cancelled int64
+				require.NoError(t, db.Model(&model.GuardianRenewalReminder{}).Where("customer_service_id = ? AND email_status = ?", cs.ID, "cancelled").Count(&cancelled).Error)
+				assert.EqualValues(t, 6, cancelled)
+				empty, err := model.ClaimGuardianRenewalReminderBatch(now + 300)
+				require.NoError(t, err)
+				assert.Nil(t, empty)
+				require.NoError(t, model.FinishGuardianRenewalReminderBatch(batch.Reminders, "sent"))
+				var interrupted model.GuardianRenewalReminder
+				require.NoError(t, db.First(&interrupted, batch.Reminders[0].ID).Error)
+				assert.Equal(t, "uncertain", interrupted.EmailStatus)
+			})
 
 			t.Run("admin IP options persist updates and removal", func(t *testing.T) {
 				t.Cleanup(func() {
@@ -1247,7 +1448,7 @@ func TestGuardianLifecycle(t *testing.T) {
 			assert.Equal(t, "进度说明", change["before"].(map[string]any)["admin_note"])
 			assert.Equal(t, "refund note", change["after"].(map[string]any)["admin_note"])
 			for range 2 {
-				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReceipt{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
+				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReceipt{}, &model.GuardianDeliveryNotice{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
 			}
 			var persistedAnomaly model.GuardianPaymentAnomaly
 			require.NoError(t, db.Where("order_id = ?", order.ID).First(&persistedAnomaly).Error)
@@ -1322,7 +1523,7 @@ func TestGuardianLifecycle(t *testing.T) {
 			assert.NotContains(t, accessLog.String(), operation_setting.EpayKey)
 			// Repeated migrations preserve rows, zero-valued fields, JSON arrays and unique order numbers.
 			for range 2 {
-				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReceipt{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
+				require.NoError(t, db.AutoMigrate(&model.GuardianAccountStatus{}, &model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianOrderEvent{}, &model.GuardianPaymentAnomaly{}, &model.GuardianReceipt{}, &model.GuardianDeliveryNotice{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}))
 			}
 			require.NoError(t, db.First(&order, order.ID).Error)
 			replacement := strings.Replace(payload, `"enabled":true,`, ``, 1)
@@ -1801,6 +2002,9 @@ func TestGuardianLifecycle(t *testing.T) {
 				confirmedIP, err := model.ConfirmGuardianRenewalOrder(pureIPOrder.ID, adminID, model.GuardianConfirmRenewalRequest{AdminNote: "IP renewed"})
 				require.NoError(t, err)
 				assert.Equal(t, "delivered", confirmedIP.Status)
+				var notice model.GuardianDeliveryNotice
+				require.NoError(t, db.First(&notice, "order_id = ?", confirmedIP.ID).Error)
+				assert.Equal(t, "pending", notice.EmailStatus)
 				var ipAfter model.GuardianCustomerServiceItem
 				require.NoError(t, db.First(&ipAfter, ipItemID).Error)
 				assert.Greater(t, ipAfter.ExpiresAt, ipBefore.ExpiresAt)
@@ -1947,7 +2151,7 @@ func TestGuardianLifecycle(t *testing.T) {
 
 				// Repeat AutoMigrate twice to confirm idempotency on new tables & nullable InitialOrderID.
 				for range 2 {
-					require.NoError(t, db.AutoMigrate(&model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}, &model.GuardianReceipt{}))
+					require.NoError(t, db.AutoMigrate(&model.GuardianService{}, &model.GuardianServiceOrder{}, &model.GuardianCustomerService{}, &model.GuardianCustomerServiceItem{}, &model.GuardianOrderRenewalItem{}, &model.GuardianRenewalReminder{}, &model.GuardianServiceLifecycleEvent{}, &model.GuardianReceipt{}, &model.GuardianDeliveryNotice{}))
 				}
 			})
 			t.Run("offsite collection delivery and mixed renewals", func(t *testing.T) {
@@ -1971,6 +2175,9 @@ func TestGuardianLifecycle(t *testing.T) {
 				require.NotNil(t, order.ExternalRevenueID)
 				assert.Empty(t, order.AdminNote)
 				assert.NotContains(t, order.DeliveryCiphertext, "private-fixture")
+				var notice model.GuardianDeliveryNotice
+				require.NoError(t, db.First(&notice, "order_id = ?", order.ID).Error)
+				assert.Equal(t, "pending", notice.EmailStatus)
 				assert.Zero(t, order.AfterSalesAcceptedAt)
 				assert.EqualValues(t, 25000, order.ReferenceAmountCents)
 				assert.EqualValues(t, 20100, order.AmountCents)
@@ -2140,6 +2347,9 @@ func TestGuardianLifecycle(t *testing.T) {
 				require.Len(t, historical, 2)
 				for _, saved := range historical {
 					require.NotZero(t, saved.CustomerServiceID)
+					var notices int64
+					require.NoError(t, db.Model(&model.GuardianDeliveryNotice{}).Where("order_id = ?", saved.ID).Count(&notices).Error)
+					assert.Zero(t, notices)
 					assert.Equal(t, first.OccurredAt, saved.PaidAt)
 					var asset model.GuardianCustomerServiceItem
 					require.NoError(t, db.First(&asset, "customer_service_id = ?", saved.CustomerServiceID).Error)
@@ -2234,5 +2444,80 @@ func TestGuardianLifecycle(t *testing.T) {
 			})
 
 		})
+	}
+}
+
+func TestGuardianEmailTemplates(t *testing.T) {
+	old := system_setting.ServerAddress
+	t.Cleanup(func() { system_setting.ServerAddress = old })
+	system_setting.ServerAddress = "https://guardian.example.test/site/"
+	now := time.Date(2026, 12, 29, 8, 35, 0, 0, time.UTC).Unix()
+	receipt := model.GuardianReceipt{OrderID: 42, TradeNo: "ORDER-42", Email: "sample@example.test", ServiceTitle: "Pro <tag>", AmountCents: 49905, PaidAt: now, RequestedAt: now}
+	msg, err := service.BuildGuardianReceiptMessage(receipt)
+	require.NoError(t, err)
+	for _, body := range []string{msg.HTMLBody, msg.TextBody} {
+		assert.Contains(t, body, "499.05")
+		assert.Contains(t, body, "2026-12-29 16:35")
+		assert.Contains(t, body, "ORDER-42")
+		assert.Contains(t, body, "https://guardian.example.test/site/guardian/receipt?order=42")
+		assert.Contains(t, body, "税务发票")
+	}
+	assert.Contains(t, msg.HTMLBody, "Pro &lt;tag&gt;")
+	assert.NotContains(t, msg.HTMLBody, "<tag>")
+	assert.Equal(t, receipt.Email, msg.Receiver)
+	assert.Contains(t, msg.HTMLBody, "cid:logo@notification")
+	assert.True(t, bytes.HasPrefix(msg.InlineLogoPNG, []byte("\x89PNG\r\n\x1a\n")))
+	assert.Contains(t, msg.HTMLBody, "/site/guardian/services?community=qq")
+	assert.Contains(t, msg.TextBody, "1048450370")
+
+	receipt.Number, receipt.PaymentMethod = "GRC-ORDER-42", "alipay"
+	receipt.IPOptionName, receipt.IPOptionPriceCents, receipt.IPBillingPeriod = "Home IP", 9000, "monthly"
+	detailed, err := service.BuildGuardianReceiptMessage(receipt)
+	require.NoError(t, err)
+	for _, body := range []string{detailed.HTMLBody, detailed.TextBody} {
+		for _, field := range []string{receipt.Number, "支付宝", "409.05", "90.00", "Home IP", "月付", "499.05"} {
+			assert.Contains(t, body, field)
+		}
+	}
+	receipt.OrderKind = "renewal"
+	receipt.LineItems = model.GuardianReceiptLineItems{{Label: "Account", AmountCents: 49905, BillingPeriod: "monthly", ResourceRef: "private@example.test"}}
+	renewed, err := service.BuildGuardianReceiptMessage(receipt)
+	require.NoError(t, err)
+	assert.Contains(t, renewed.HTMLBody, "续费付款收据")
+	assert.Contains(t, renewed.HTMLBody, "Account")
+	assert.NotContains(t, renewed.HTMLBody+renewed.TextBody, "private@example.test")
+	assert.NotContains(t, renewed.HTMLBody, "Home IP")
+	receipt.LineItems[0].AmountCents = 55000
+	summary, err := service.BuildGuardianReceiptMessage(receipt)
+	require.NoError(t, err)
+	assert.Contains(t, summary.HTMLBody, "499.05")
+	assert.NotContains(t, summary.HTMLBody+summary.TextBody, "550.00")
+	confirmation, err := service.BuildGuardianDeliveryMessage(model.GuardianDeliveryEmail{OrderKind: "renewal", TradeNo: "RENEW-42", ServiceTitle: "Pro", DeliveredAt: now})
+	require.NoError(t, err)
+	assert.Contains(t, confirmation.Subject, "续费已完成")
+	assert.Contains(t, confirmation.HTMLBody, "/site/guardian/orders#services")
+	assert.Contains(t, confirmation.HTMLBody, "1048450370")
+
+	batch := model.GuardianReminderBatch{Email: receipt.Email, CustomerService: model.GuardianCustomerService{Title: "Pro"}, Items: []model.GuardianCustomerServiceItem{
+		{Label: "Account", ResourceRef: "sample@example.test", ExpiresAt: now + 86400},
+		{Label: "IP", ResourceRef: "https://private.example.test/secret-ref", ExpiresAt: now + 3*86400},
+	}}
+	reminder, err := service.BuildGuardianRenewalReminderMessage(batch, now)
+	require.NoError(t, err)
+	assert.Contains(t, reminder.Subject, "1 天")
+	for _, body := range []string{reminder.HTMLBody, reminder.TextBody} {
+		assert.Contains(t, body, "s***@example.test")
+		assert.NotContains(t, body, "sample@example.test")
+		assert.NotContains(t, body, "secret-ref")
+		assert.Contains(t, body, "2026-12-30 16:35")
+		assert.Contains(t, body, "2027-01-01 16:35")
+		assert.Contains(t, body, "https://guardian.example.test/site/guardian/orders#services")
+	}
+	for _, address := range []string{"http://example.test", "https://name@example.test", "https://example.test/?token=1", "https://example.test/#fragment"} {
+		system_setting.ServerAddress = address
+		_, err = service.BuildGuardianReceiptMessage(receipt)
+		require.Error(t, err)
+		_, err = service.BuildGuardianRenewalReminderMessage(batch, now)
+		require.Error(t, err)
 	}
 }

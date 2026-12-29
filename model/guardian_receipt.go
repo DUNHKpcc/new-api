@@ -102,11 +102,11 @@ func GetGuardianReceipt(orderID, userID int, admin bool) (*GuardianReceiptView, 
 			return err
 		}
 		view.GuardianReceipt = *receipt
-		var user User
-		if err := tx.Select("email").First(&user, order.UserID).Error; err != nil {
+		email, err := guardianNotificationRecipient(tx, order.UserID)
+		if err != nil {
 			return err
 		}
-		view.Recipient = guardianMaskedEmail(user.Email)
+		view.Recipient = guardianMaskedEmail(email)
 		view.RefundedAt = order.RefundedAt
 		if order.Status == "refunded" {
 			view.RefundState = "refunded"
@@ -131,10 +131,6 @@ func ensureGuardianReceipt(tx *gorm.DB, order GuardianServiceOrder) (*GuardianRe
 		return &receipt, nil
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, err
-	}
-	var user User
-	if err := tx.Select("email").First(&user, order.UserID).Error; err != nil {
 		return nil, err
 	}
 	now := time.Now().Unix()
@@ -184,7 +180,10 @@ func ensureGuardianReceipt(tx *gorm.DB, order GuardianServiceOrder) (*GuardianRe
 		EmailStatus:        "not_requested",
 	}
 	if order.ReceiptNotification {
-		receipt.Email = user.Email
+		receipt.Email, err = guardianNotificationRecipient(tx, order.UserID)
+		if err != nil {
+			return nil, err
+		}
 		receipt.RequestedAt = now
 		receipt.EmailStatus = "pending"
 		if receipt.Email == "" {
@@ -214,14 +213,14 @@ func RequestGuardianReceiptEmail(orderID, userID int, admin bool) error {
 		if err := tx.First(&order, orderID).Error; err != nil {
 			return err
 		}
-		var user User
-		if err := tx.Select("email").First(&user, order.UserID).Error; err != nil {
+		email, err := guardianNotificationRecipient(tx, order.UserID)
+		if err != nil {
 			return err
 		}
-		if user.Email == "" {
+		if email == "" {
 			return errors.New("请先在账户设置中绑定邮箱")
 		}
-		return tx.Model(&receipt).Updates(map[string]any{"email": user.Email, "email_status": "pending", "attempts": 0, "next_attempt_at": 0, "requested_at": now}).Error
+		return tx.Model(&receipt).Updates(map[string]any{"email": email, "email_status": "pending", "attempts": 0, "next_attempt_at": 0, "requested_at": now}).Error
 	})
 }
 
@@ -241,43 +240,61 @@ func PrepareGuardianReceipts() error {
 }
 
 func ClaimGuardianReceipt(now int64) (*GuardianReceipt, error) {
-	var receipt GuardianReceipt
+	var claimed *GuardianReceipt
 	err := DB.Transaction(func(tx *gorm.DB) error {
-		// An interrupted send has an unknown SMTP result; leave it for explicit resend.
-		if err := tx.Model(&GuardianReceipt{}).Where("email_status = ? AND next_attempt_at < ?", "sending", now).Update("email_status", "uncertain").Error; err != nil {
+		// Commit expired leases even when there is no other pending receipt.
+		if err := tx.Model(&GuardianReceipt{}).Where("email_status = ? AND next_attempt_at <= ?", "sending", now).Update("email_status", "uncertain").Error; err != nil {
 			return err
 		}
-		err := lockForUpdate(tx).Where("email_status = ? AND next_attempt_at <= ?", "pending", now).Order("order_id").First(&receipt).Error
+		var receipt GuardianReceipt
+		result := lockForUpdate(tx).Where("email_status = ? AND next_attempt_at <= ?", "pending", now).Order("order_id").Limit(1).Find(&receipt)
+		if result.Error != nil || result.RowsAffected == 0 {
+			return result.Error
+		}
+		// A pending retry must not disclose an order to a previously bound address.
+		var order GuardianServiceOrder
+		if err := tx.Select("user_id").Where("id = ? AND paid_at > 0", receipt.OrderID).Find(&order).Error; err != nil {
+			return err
+		}
+		email, err := guardianNotificationRecipient(tx, order.UserID)
 		if err != nil {
 			return err
 		}
-		result := tx.Model(&GuardianReceipt{}).Where("order_id = ? AND email_status = ?", receipt.OrderID, "pending").Updates(map[string]any{"email_status": "sending", "attempts": receipt.Attempts + 1, "next_attempt_at": now + 300})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return gorm.ErrRecordNotFound
+		if email == "" || email != receipt.Email {
+			status := "cancelled"
+			if email == "" {
+				status = "no_email"
+			}
+			return tx.Model(&receipt).Where("email_status = ?", "pending").Update("email_status", status).Error
 		}
 		receipt.Attempts++
+		result = tx.Model(&GuardianReceipt{}).Where("order_id = ? AND email_status = ?", receipt.OrderID, "pending").
+			Updates(map[string]any{"email_status": "sending", "attempts": receipt.Attempts, "next_attempt_at": now + 300})
+		if result.Error != nil || result.RowsAffected != 1 {
+			return result.Error
+		}
+		claimed = &receipt
 		return nil
 	})
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
+	return claimed, err
+}
+
+func guardianEmailRetry(status string, attempts int, now int64) (string, int64) {
+	if status != "pending" {
+		return status, 0
 	}
-	return &receipt, err
+	delays := [...]int64{60, 300, 1800}
+	if attempts < 1 || attempts > len(delays) {
+		return "failed", 0
+	}
+	return status, now + delays[attempts-1]
 }
 
 func FinishGuardianReceiptEmail(receipt GuardianReceipt, status string) error {
-	next := int64(0)
-	if status == "pending" {
-		delays := []int64{60, 300, 1800}
-		if receipt.Attempts >= 4 {
-			status = "failed"
-		} else {
-			next = time.Now().Unix() + delays[receipt.Attempts-1]
-		}
-	}
-	return DB.Model(&GuardianReceipt{}).Where("order_id = ? AND email_status = ? AND attempts = ?", receipt.OrderID, "sending", receipt.Attempts).Updates(map[string]any{"email_status": status, "next_attempt_at": next}).Error
+	status, next := guardianEmailRetry(status, receipt.Attempts, time.Now().Unix())
+	return DB.Model(&GuardianReceipt{}).
+		Where("order_id = ? AND email_status = ? AND requested_at = ? AND attempts = ?", receipt.OrderID, "sending", receipt.RequestedAt, receipt.Attempts).
+		Updates(map[string]any{"email_status": status, "next_attempt_at": next}).Error
 }
 
 func guardianMaskedEmail(email string) string {
@@ -288,15 +305,16 @@ func guardianMaskedEmail(email string) string {
 	return string([]rune(local)[:1]) + "***@" + domain
 }
 
+func HasQueuedGuardianReceipts(now int64) bool {
+	var receipt GuardianReceipt
+	return DB.Select("order_id").Where("email_status IN ? AND next_attempt_at <= ?", []string{"pending", "sending"}, now).Limit(1).Find(&receipt).RowsAffected > 0
+}
+
 func HasGuardianReceiptWork() bool {
-	var count int64
-	now := time.Now().Unix()
-	if err := DB.Model(&GuardianReceipt{}).Where("email_status IN ? AND next_attempt_at <= ?", []string{"pending", "sending"}, now).Limit(1).Count(&count).Error; err != nil {
-		return false
-	}
-	if count > 0 {
+	if HasQueuedGuardianReceipts(time.Now().Unix()) {
 		return true
 	}
+	var count int64
 	if err := DB.Model(&GuardianServiceOrder{}).Where("receipt_notification = ? AND paid_at > 0", true).Where("id NOT IN (?)", DB.Model(&GuardianReceipt{}).Select("order_id")).Limit(1).Count(&count).Error; err != nil {
 		return false
 	}

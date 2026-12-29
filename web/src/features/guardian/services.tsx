@@ -156,6 +156,7 @@ function ServicesIntro(props: { macMini: boolean; accountStatus: boolean }) {
 }
 
 export function GuardianServices(props: {
+  openCommunity?: boolean
   requestedBillingPeriod?: GuardianBillingPeriod
   requestedClaudeMax?: boolean
   requestedClaudePro?: boolean
@@ -175,7 +176,7 @@ export function GuardianServices(props: {
   }, [navigate, props.category])
 
   return (
-    <GuardianShell>
+    <GuardianShell openCommunity={props.openCommunity}>
       <section
         aria-labelledby='services-title'
         className='mx-auto flex max-w-7xl flex-col gap-10 px-4 py-14 sm:px-6 lg:min-h-[calc(100svh-4rem)] lg:py-10 2xl:max-w-[88rem]'

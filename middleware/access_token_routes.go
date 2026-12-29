@@ -54,11 +54,13 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/site-docs-admin":                   accessTokenSessionRule,
 	"PUT /api/site-docs-admin/:slug":              accessTokenSessionRule,
 	// Guardian purchases and administration use dashboard sessions.
-	"GET /api/guardian/checkout-context":                accessTokenSessionRule,
-	"GET /api/guardian/orders/:id/receipt":              accessTokenSessionRule,
-	"POST /api/guardian/orders/:id/receipt/email":       accessTokenSessionRule,
-	"GET /api/guardian/admin/orders/:id/receipt":        accessTokenSessionRule,
-	"POST /api/guardian/admin/orders/:id/receipt/email": accessTokenSessionRule,
+	"GET /api/guardian/checkout-context":                 accessTokenSessionRule,
+	"GET /api/guardian/orders/:id/receipt":               accessTokenSessionRule,
+	"POST /api/guardian/orders/:id/receipt/email":        accessTokenSessionRule,
+	"GET /api/guardian/admin/orders/:id/emails":          accessTokenSessionRule,
+	"POST /api/guardian/admin/orders/:id/delivery/email": accessTokenSessionRule,
+	"GET /api/guardian/admin/orders/:id/receipt":         accessTokenSessionRule,
+	"POST /api/guardian/admin/orders/:id/receipt/email":  accessTokenSessionRule,
 
 	"GET /api/guardian/customer-services":                     accessTokenSessionRule,
 	"GET /api/guardian/customer-services/:id/quote":           accessTokenSessionRule,

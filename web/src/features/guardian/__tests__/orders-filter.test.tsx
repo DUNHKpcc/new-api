@@ -40,7 +40,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('submits the order filter to the server and resets the search', async () => {
+it('starts on the emailed order and supports a new search and reset', async () => {
   const get = vi.spyOn(api, 'get').mockImplementation(async (url) => ({
     data: {
       success: true,
@@ -49,7 +49,9 @@ it('submits the order filter to the server and resets the search', async () => {
   }))
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <GuardianOrders /> }),
+    routeTree: createRootRoute({
+      component: () => <GuardianOrders initialOrderNumber='MAIL-42' />,
+    }),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })
   render(
@@ -57,7 +59,12 @@ it('submits the order filter to the server and resets the search', async () => {
       <RouterProvider router={router} />
     </QueryClientProvider>
   )
-  await screen.findByRole('textbox', { name: 'Order number' })
+  const initial = await screen.findByRole('textbox', { name: 'Order number' })
+  expect(initial).toHaveValue('MAIL-42')
+  expect(get).toHaveBeenCalledWith('/api/guardian/orders/self', {
+    params: { p: 1, page_size: 10, order_number: 'MAIL-42' },
+  })
+  await userEvent.clear(initial)
   await userEvent.type(
     screen.getByRole('textbox', { name: 'Order number' }),
     '  ORDER-7  '

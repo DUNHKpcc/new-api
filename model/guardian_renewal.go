@@ -1402,6 +1402,9 @@ func ConfirmGuardianRenewalOrder(orderID, actorID int, req GuardianConfirmRenewa
 		if err := tx.Model(order).Select("status", "admin_note", "updated_at", "delivered_at").Updates(order).Error; err != nil {
 			return err
 		}
+		if err := queueGuardianDeliveryTx(tx, order.ID, 0, now); err != nil {
+			return err
+		}
 		return recordGuardianOrderEvent(tx, before, *order, actorID, "admin", "renewal_confirmed")
 	})
 	if err == nil {

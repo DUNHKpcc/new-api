@@ -22,6 +22,7 @@ import { z } from 'zod'
 import { GuardianServices } from '@/features/guardian/services'
 
 const searchSchema = z.object({
+  community: z.literal('qq').optional().catch(undefined),
   category: z
     .enum(['setup', 'mac_mini', 'account_status'])
     .optional()
@@ -45,6 +46,7 @@ function GuardianServicesRoute() {
   const search = Route.useSearch()
   return (
     <GuardianServices
+      openCommunity={search.community === 'qq'}
       requestedBillingPeriod={search.billing_period}
       requestedClaudeMax={search.claude_max === 'yes'}
       requestedClaudePro={search.claude_pro === 'yes'}

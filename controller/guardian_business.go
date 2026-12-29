@@ -34,6 +34,31 @@ func guardianReceipt(c *gin.Context, admin, send bool) {
 	common.ApiSuccess(c, receipt)
 }
 
+func AdminGetGuardianOrderEmails(c *gin.Context) {
+	id, ok := guardianPathID(c, "id")
+	if !ok {
+		return
+	}
+	view, err := model.GetGuardianOrderEmails(id)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, view)
+}
+
+func AdminSendGuardianDeliveryEmail(c *gin.Context) {
+	id, ok := guardianPathID(c, "id")
+	if !ok {
+		return
+	}
+	if err := model.RequestGuardianDeliveryEmail(id, c.GetInt("id")); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, nil)
+}
+
 func GetGuardianCheckoutContext(c *gin.Context) {
 	var order model.GuardianServiceOrder
 	result := model.DB.Select("discovery_channel").Where("user_id = ? AND discovery_channel <> ?", c.GetInt("id"), "").Order("id DESC").Limit(1).Find(&order)

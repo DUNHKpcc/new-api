@@ -57,9 +57,9 @@ function useSectionLinks() {
   ] as const
 }
 
-function GuardianHeader() {
+function GuardianHeader(props: { openCommunity?: boolean }) {
   const { t } = useTranslation()
-  const [connectOpen, setConnectOpen] = useState(false)
+  const [connectOpen, setConnectOpen] = useState(props.openCommunity ?? false)
   const user = useAuthStore((state) => state.auth.user)
   const sections = useSectionLinks()
 
@@ -247,11 +247,14 @@ function GuardianFooter() {
   )
 }
 
-export function GuardianShell(props: { children: ReactNode }) {
+export function GuardianShell(props: {
+  children: ReactNode
+  openCommunity?: boolean
+}) {
   return (
     <div className='guardian-root relative isolate flex min-h-svh flex-col pt-16'>
       <PixelField />
-      <GuardianHeader />
+      <GuardianHeader openCommunity={props.openCommunity} />
       <main id='main-content' className='relative z-10 flex-1'>
         {props.children}
       </main>

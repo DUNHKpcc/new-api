@@ -819,6 +819,11 @@ func UpdateGuardianOrderWithProvision(id, actorID int, status, note string, prov
 		if err := tx.Model(order).Select("status", "admin_note", "updated_at", "delivered_at", "refunded_at", "customer_service_id", "delivery_ciphertext", "has_private_delivery").Updates(order).Error; err != nil {
 			return err
 		}
+		if order.Status == "delivered" && before.Status != order.Status {
+			if err := queueGuardianDeliveryTx(tx, order.ID, 0, now); err != nil {
+				return err
+			}
+		}
 		return recordGuardianOrderEvent(tx, before, *order, actorID, "admin", "admin_updated")
 	})
 	if err == nil {

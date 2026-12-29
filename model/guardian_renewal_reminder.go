@@ -1,10 +1,10 @@
 package model
 
 import (
-	"errors"
 	"strings"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -84,7 +84,7 @@ func PrepareGuardianRenewalReminders(now int64) error {
 			paidItemIDs := []int{}
 			if err := DB.Table("guardian_order_renewal_items AS ri").
 				Joins("JOIN guardian_service_orders AS o ON o.id = ri.order_id").
-				Where("ri.customer_service_item_id IN ? AND o.status IN ?", itemIDs, []string{"paid", "in_progress"}).
+				Where("ri.customer_service_item_id IN ? AND o.status IN ?", itemIDs, []string{"paid", "scheduled", "in_progress"}).
 				Pluck("ri.customer_service_item_id", &paidItemIDs).Error; err != nil {
 				return err
 			}
@@ -93,12 +93,14 @@ func PrepareGuardianRenewalReminders(now int64) error {
 				paidSet[id] = true
 			}
 			users := []User{}
-			if err := DB.Select("id", "email").Where("id IN ?", userIDs).Find(&users).Error; err != nil {
+			if err := DB.Select("id", "email").Where("id IN ? AND status = ?", userIDs, common.UserStatusEnabled).Find(&users).Error; err != nil {
 				return err
 			}
 			emailByUser := map[int]string{}
 			for _, u := range users {
-				emailByUser[u.Id] = strings.TrimSpace(u.Email)
+				if _, err := NormalizeCampaignEmail(u.Email); err == nil {
+					emailByUser[u.Id] = strings.TrimSpace(u.Email)
+				}
 			}
 
 			for _, r := range rows {
@@ -145,69 +147,85 @@ func PrepareGuardianRenewalReminders(now int64) error {
 func ClaimGuardianRenewalReminderBatch(now int64) (*GuardianReminderBatch, error) {
 	var batch *GuardianReminderBatch
 	err := DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&GuardianRenewalReminder{}).Where("email_status = ? AND next_attempt_at < ?", "sending", now).Update("email_status", "uncertain").Error; err != nil {
+		if err := tx.Model(&GuardianRenewalReminder{}).Where("email_status = ? AND next_attempt_at <= ?", "sending", now).Update("email_status", "uncertain").Error; err != nil {
 			return err
 		}
 		var first GuardianRenewalReminder
-		if err := lockForUpdate(tx).Where("email_status = ? AND next_attempt_at <= ?", "pending", now).Order("id ASC").First(&first).Error; err != nil {
-			return err
+		result := lockForUpdate(tx).Where("email_status = ? AND next_attempt_at <= ?", "pending", now).Order("id ASC").Limit(1).Find(&first)
+		if result.Error != nil || result.RowsAffected == 0 {
+			return result.Error
 		}
-		// Group all due reminders for the same customer_service_id into a single email.
-		group := []GuardianRenewalReminder{}
+		// Only combine current reminders for the same service and bound address.
+		var group []GuardianRenewalReminder
 		if err := lockForUpdate(tx).Where("customer_service_id = ? AND email_status = ? AND next_attempt_at <= ?", first.CustomerServiceID, "pending", now).Order("id ASC").Find(&group).Error; err != nil {
 			return err
 		}
-		if len(group) == 0 {
-			return gorm.ErrRecordNotFound
-		}
 		var cs GuardianCustomerService
-		if err := tx.First(&cs, first.CustomerServiceID).Error; err != nil {
+		if err := tx.Where("id = ?", first.CustomerServiceID).Find(&cs).Error; err != nil {
 			return err
 		}
-		itemIDs := make([]int, 0, len(group))
-		for i := range group {
-			res := tx.Model(&GuardianRenewalReminder{}).
-				Where("id = ? AND email_status = ?", group[i].ID, "pending").
-				Updates(map[string]any{"email_status": "sending", "attempts": group[i].Attempts + 1, "next_attempt_at": now + 300, "updated_at": now})
-			if res.Error != nil {
-				return res.Error
+		email, err := guardianNotificationRecipient(tx, cs.UserID)
+		if err != nil {
+			return err
+		}
+		// A retry can outlive a renewal, a pause, or its original 7/3/1-day window.
+		paid := tx.Table("guardian_order_renewal_items AS ri").
+			Joins("JOIN guardian_service_orders AS o ON o.id = ri.order_id").
+			Where("ri.customer_service_item_id = it.id AND o.status IN ?", []string{"paid", "scheduled", "in_progress"}).Select("1")
+		var items []GuardianCustomerServiceItem
+		if err := tx.Table("guardian_customer_service_items AS it").
+			Where("it.customer_service_id = ? AND it.user_id = ? AND it.status = ? AND it.expires_at > ? AND it.expires_at <= ?", cs.ID, cs.UserID, "active", now, now+7*86400).
+			Where("NOT EXISTS (?)", paid).Find(&items).Error; err != nil {
+			return err
+		}
+		byID := make(map[int]GuardianCustomerServiceItem, len(items))
+		for _, item := range items {
+			byID[item.ID] = item
+		}
+		claimed := GuardianReminderBatch{CustomerService: cs, Email: email}
+		for _, reminder := range group {
+			item, ok := byID[reminder.CustomerServiceItemID]
+			stage := guardianReminderStageForRemainingDays(guardianBeijingRemainingDays(item.ExpiresAt, now))
+			query := tx.Model(&GuardianRenewalReminder{}).Where("id = ? AND email_status = ?", reminder.ID, "pending")
+			if !ok || cs.ID == 0 || cs.EffectiveStatus() != "active" ||
+				email == "" || email != reminder.Email || item.ExpiresAt != reminder.CycleExpiresAt || stage != reminder.Stage {
+				if err := query.Updates(map[string]any{"email_status": "cancelled", "updated_at": now}).Error; err != nil {
+					return err
+				}
+				continue
 			}
-			group[i].Attempts++
-			group[i].EmailStatus = "sending"
-			itemIDs = append(itemIDs, group[i].CustomerServiceItemID)
+			reminder.Attempts++
+			reminder.EmailStatus = "sending"
+			result := query.Updates(map[string]any{"email_status": "sending", "attempts": reminder.Attempts, "next_attempt_at": now + 300, "updated_at": now})
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected == 1 {
+				claimed.Reminders = append(claimed.Reminders, reminder)
+				claimed.Items = append(claimed.Items, item)
+			}
 		}
-		items := []GuardianCustomerServiceItem{}
-		if err := tx.Where("id IN ?", itemIDs).Order("id ASC").Find(&items).Error; err != nil {
-			return err
+		if len(claimed.Items) == 0 {
+			return nil
 		}
-		batch = &GuardianReminderBatch{
-			CustomerService: cs,
-			Email:           first.Email,
-			Reminders:       group,
-			Items:           items,
+		if cs.InitialOrderID != nil {
+			if err := tx.Model(&GuardianServiceOrder{}).Where("id = ? AND user_id = ?", *cs.InitialOrderID, cs.UserID).
+				Select("trade_no").Scan(&claimed.CustomerService.InitialTradeNo).Error; err != nil {
+				return err
+			}
 		}
+		batch = &claimed
 		return nil
 	})
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
-	}
 	return batch, err
 }
 
 func FinishGuardianRenewalReminderBatch(reminders []GuardianRenewalReminder, status string) error {
 	now := time.Now().Unix()
-	delays := []int64{60, 300, 1800}
 	for _, r := range reminders {
-		finalStatus := status
-		next := int64(0)
+		finalStatus, next := guardianEmailRetry(status, r.Attempts, now)
 		sentAt := int64(0)
-		if finalStatus == "pending" {
-			if r.Attempts >= 4 {
-				finalStatus = "failed"
-			} else {
-				next = now + delays[min(r.Attempts-1, len(delays)-1)]
-			}
-		} else if finalStatus == "sent" {
+		if finalStatus == "sent" {
 			sentAt = now
 		}
 		if err := DB.Model(&GuardianRenewalReminder{}).
@@ -219,9 +237,13 @@ func FinishGuardianRenewalReminderBatch(reminders []GuardianRenewalReminder, sta
 	return nil
 }
 
+func HasQueuedGuardianReminders(now int64) bool {
+	var reminder GuardianRenewalReminder
+	return DB.Select("id").Where("email_status IN ? AND next_attempt_at <= ?", []string{"pending", "sending"}, now).Limit(1).Find(&reminder).RowsAffected > 0
+}
+
 func HasGuardianRenewalReminderWork(now int64) bool {
-	var count int64
-	if err := DB.Model(&GuardianRenewalReminder{}).Where("email_status IN ? AND next_attempt_at <= ?", []string{"pending", "sending"}, now).Limit(1).Count(&count).Error; err == nil && count > 0 {
+	if HasQueuedGuardianReminders(now) {
 		return true
 	}
 	// Check whether any active expiring item is missing a reminder for its current stage.

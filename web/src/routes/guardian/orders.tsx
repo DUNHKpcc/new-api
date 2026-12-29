@@ -24,6 +24,7 @@ import { resolveAuthentication } from '@/lib/auth-session'
 import { useAuthStore } from '@/stores/auth-store'
 
 const searchSchema = z.object({
+  order_number: z.string().trim().min(1).max(64).optional().catch(undefined),
   pay: z.enum(['success', 'pending', 'fail']).optional().catch(undefined),
 })
 
@@ -44,5 +45,11 @@ export const Route = createFileRoute('/guardian/orders')({
 
 function GuardianOrdersRoute() {
   const search = Route.useSearch()
-  return <GuardianOrders payResult={search.pay} />
+  return (
+    <GuardianOrders
+      key={search.order_number}
+      payResult={search.pay}
+      initialOrderNumber={search.order_number}
+    />
+  )
 }

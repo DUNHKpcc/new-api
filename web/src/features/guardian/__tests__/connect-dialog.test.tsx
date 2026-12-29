@@ -24,7 +24,13 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { afterEach, expect, it } from 'vitest'
@@ -43,7 +49,7 @@ afterEach(() => {
   clients.length = 0
 })
 
-function renderGuardianHeader() {
+function renderGuardianHeader(openCommunity = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -55,7 +61,7 @@ function renderGuardianHeader() {
     path: '/guardian',
     component: function ConnectTestRoute(): ReactElement {
       return (
-        <GuardianShell>
+        <GuardianShell openCommunity={openCommunity}>
           <p>Guardian content</p>
         </GuardianShell>
       )
@@ -140,5 +146,18 @@ it('links a signed-in username to the profile and keeps orders separate', async 
   expect(header.getByText('My orders').closest('a')).toHaveAttribute(
     'href',
     '/guardian/orders'
+  )
+})
+
+it('opens the existing community QR code from email and lets users dismiss it', async () => {
+  renderGuardianHeader(true)
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText('1048450370')).toBeVisible()
+  expect(
+    within(dialog).getByRole('img', { name: 'Environment setup group QR code' })
+  ).toBeVisible()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   )
 })

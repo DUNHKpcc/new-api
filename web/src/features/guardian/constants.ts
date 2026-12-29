@@ -18,10 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { GuardianOrderStatus } from './types'
 
-export const GUARDIAN_QQ_GROUPS = {
-  first: '1124987353',
-  second: '1048450370',
-} as const
+export { default as GUARDIAN_QQ_GROUPS } from './qq-groups.json'
 
 export const GUARDIAN_LINKS = {
   repo: 'https://github.com/DUNHKpcc/Claude-Guardian',

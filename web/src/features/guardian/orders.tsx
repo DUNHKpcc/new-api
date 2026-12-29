@@ -81,14 +81,19 @@ function PayResultBanner(props: { result: GuardianPayResult }) {
   )
 }
 
-export function GuardianOrders(props: { payResult?: GuardianPayResult }) {
+export function GuardianOrders(props: {
+  payResult?: GuardianPayResult
+  initialOrderNumber?: string
+}) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [page, setPage] = useState(1)
-  const [orderNumber, setOrderNumber] = useState('')
+  const [orderNumber, setOrderNumber] = useState(props.initialOrderNumber ?? '')
   const [startDate, setStartDate] = useState<Date>()
   const [endDate, setEndDate] = useState<Date>()
-  const [filter, setFilter] = useState<GuardianOrderFilter>({})
+  const [filter, setFilter] = useState<GuardianOrderFilter>(
+    props.initialOrderNumber ? { order_number: props.initialOrderNumber } : {}
+  )
   const invalidRange = !!(startDate && endDate && startDate > endDate)
   const filtered = !!(
     filter.order_number ||

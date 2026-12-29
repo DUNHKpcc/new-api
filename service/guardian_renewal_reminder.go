@@ -1,19 +1,14 @@
 package service
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"html/template"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
-	"github.com/QuantumNous/new-api/setting/system_setting"
 )
 
 type guardianRenewalReminderHandler struct{}
@@ -39,87 +34,63 @@ func (guardianRenewalReminderHandler) Run(ctx context.Context, task *model.Syste
 	}
 }
 
-type guardianReminderEmailItem struct {
-	Label       string
-	ResourceRef string
-	ExpiresAt   string
-	DaysLeft    int
-}
-
-var guardianRenewalReminderTemplate = template.Must(template.New("guardian-renewal-reminder").Parse(`<html><body><h1>Claude Guardian 服务即将到期提醒 / Service renewal reminder</h1><p>服务 / Service: {{.ServiceTitle}}{{if .AssetLabel}} ({{.AssetLabel}}){{end}}</p><ul>{{range .Items}}<li><strong>{{.Label}}</strong>{{if .ResourceRef}} · {{.ResourceRef}}{{end}} — 到期时间 / Expires: {{.ExpiresAt}} (北京时间 / Beijing time, 剩余约 {{.DaysLeft}} 天 / ~{{.DaysLeft}} days left)</li>{{end}}</ul><p><a href="{{.URL}}">前往「我的服务与续费」 / Open My services and renewals</a>（请登录 / Sign in required）</p><p>如您已完成续费，请忽略本邮件。</p></body></html>`))
-
 func maskGuardianResourceRef(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
+	// Resource references can also be private notes, IPs or credential-bearing URLs.
+	if _, err := model.NormalizeCampaignEmail(raw); err != nil {
 		return ""
 	}
-	if local, domain, ok := strings.Cut(trimmed, "@"); ok && local != "" {
-		return string([]rune(local)[:1]) + "***@" + domain
-	}
-	return trimmed
+	local, domain, _ := strings.Cut(strings.TrimSpace(raw), "@")
+	return string([]rune(local)[:1]) + "***@" + domain
 }
 
 func BuildGuardianRenewalReminderMessage(batch model.GuardianReminderBatch, now int64) (common.CampaignEmailMessage, error) {
-	common.OptionMapRWMutex.RLock()
-	address := system_setting.ServerAddress
-	common.OptionMapRWMutex.RUnlock()
-	base, err := url.Parse(address)
-	if err != nil || base.Scheme != "https" || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
-		return common.CampaignEmailMessage{}, errors.New("configure an HTTPS server address")
-	}
-	base.Path = strings.TrimRight(base.Path, "/") + "/guardian/orders"
-	base.Fragment = "services"
-
-	items := make([]guardianReminderEmailItem, 0, len(batch.Items))
-	var textLines []string
-	textLines = append(textLines, fmt.Sprintf("%s", batch.CustomerService.Title))
-	for _, it := range batch.Items {
-		days := int((it.ExpiresAt - now + 86399) / 86400)
-		if days < 1 {
-			days = 1
-		}
-		exp := model.FormatBeijingDate(it.ExpiresAt)
-		maskedRef := maskGuardianResourceRef(it.ResourceRef)
-		items = append(items, guardianReminderEmailItem{
-			Label:       it.Label,
-			ResourceRef: maskedRef,
-			ExpiresAt:   exp,
-			DaysLeft:    days,
-		})
-		line := fmt.Sprintf("- %s: %s (Beijing time, ~%d days left)", it.Label, exp, days)
-		if maskedRef != "" {
-			line = fmt.Sprintf("- %s (%s): %s (Beijing time, ~%d days left)", it.Label, maskedRef, exp, days)
-		}
-		textLines = append(textLines, line)
-	}
-	textLines = append(textLines, base.String())
-
-	var body bytes.Buffer
-	err = guardianRenewalReminderTemplate.Execute(&body, struct {
-		ServiceTitle string
-		AssetLabel   string
-		Items        []guardianReminderEmailItem
-		URL          string
-	}{
-		ServiceTitle: batch.CustomerService.Title,
-		AssetLabel:   batch.CustomerService.AssetLabel,
-		Items:        items,
-		URL:          base.String(),
-	})
+	base, err := guardianEmailBase()
 	if err != nil {
 		return common.CampaignEmailMessage{}, err
+	}
+	link := base.JoinPath("guardian/orders")
+	link.Fragment = "services"
+	cs := batch.CustomerService
+	mail := guardianEmail{
+		Heading: "服务即将到期", TradeNo: cs.InitialTradeNo,
+		Intro: "你的服务即将到期。如需继续使用，请提前在「我的服务与续费」中选择要续费的项目。",
+		Fields: []guardianEmailField{
+			{Label: "订单号", Value: cs.InitialTradeNo},
+			{Label: "服务方案", Value: cs.Title},
+			{Label: "设备", Value: cs.AssetLabel},
+		},
+		Action: "查看服务与续费", URL: link.String(),
+		Note: "本邮件仅作到期提醒，不会自动扣款。如果已经完成续费，请忽略这封邮件。",
+	}
+	nearest, latest := 0, 0
+	for _, item := range batch.Items {
+		days := max(1, int((item.ExpiresAt-now+86399)/86400))
+		if nearest == 0 || days < nearest {
+			nearest = days
+		}
+		latest = max(latest, days)
+		label := item.Label
+		if ref := maskGuardianResourceRef(item.ResourceRef); ref != "" {
+			label += " · " + ref
+		}
+		mail.Fields = append(mail.Fields,
+			guardianEmailField{Label: "到期项目", Value: label},
+			guardianEmailField{Label: "到期时间", Value: model.FormatBeijingDate(item.ExpiresAt), Hint: "（北京时间）"},
+		)
+	}
+	if nearest > 0 {
+		mail.Heading = fmt.Sprintf("还有 %d 天到期", nearest)
+		if nearest != latest {
+			mail.Heading = fmt.Sprintf("最近一项还有 %d 天到期", nearest)
+		} else if len(batch.Items) > 1 {
+			mail.Heading = fmt.Sprintf("%d 项服务还有 %d 天到期", len(batch.Items), nearest)
+		}
 	}
 	firstID := 0
 	if len(batch.Reminders) > 0 {
 		firstID = batch.Reminders[0].ID
 	}
-	return common.CampaignEmailMessage{
-		Subject:   "Claude Guardian 服务到期提醒 / Service renewal reminder",
-		Receiver:  batch.Email,
-		HTMLBody:  body.String(),
-		TextBody:  strings.Join(textLines, "\n"),
-		MessageID: fmt.Sprintf("<guardian-renewal-%d-%d@%s>", batch.CustomerService.ID, firstID, base.Hostname()),
-	}, nil
+	return mail.message(base, batch.Email, fmt.Sprintf("guardian-renewal-%d-%d", cs.ID, firstID))
 }
 
 func DispatchGuardianRenewalReminders(ctx context.Context) error {
@@ -136,24 +107,13 @@ func DispatchGuardianRenewalReminders(ctx context.Context) error {
 			return err
 		}
 		if batch == nil {
+			if model.HasQueuedGuardianReminders(time.Now().Unix()) {
+				continue
+			}
 			return nil
 		}
 		message, err := BuildGuardianRenewalReminderMessage(*batch, time.Now().Unix())
-		if err == nil {
-			err = common.SendNotificationEmail(ctx, message)
-		}
-		status := "sent"
-		if err != nil {
-			status = "failed"
-			var smtpErr *common.CampaignEmailDeliveryError
-			if errors.As(err, &smtpErr) {
-				if smtpErr.Uncertain {
-					status = "uncertain"
-				} else if smtpErr.Temporary {
-					status = "pending"
-				}
-			}
-		}
+		status := sendGuardianEmail(ctx, message, err)
 		if err := model.FinishGuardianRenewalReminderBatch(batch.Reminders, status); err != nil {
 			return err
 		}

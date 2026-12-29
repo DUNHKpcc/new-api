@@ -1,18 +1,14 @@
 package service
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"html/template"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/setting/system_setting"
 )
 
 type guardianReceiptHandler struct{}
@@ -33,25 +29,112 @@ func (guardianReceiptHandler) Run(ctx context.Context, task *model.SystemTask, r
 	}
 }
 
-var guardianReceiptTemplate = template.Must(template.New("guardian-receipt").Parse(`<html><body><h1>Claude Guardian 付款成功 / Payment received</h1><p>{{.Title}}</p><p>订单 / Order: {{.TradeNo}}</p><p>实付 / Paid: CNY {{.Amount}}</p><p>付款时间 / Payment time: {{.PaidAt}}</p><p><a href="{{.URL}}">查看付款收据 / View receipt</a>（请登录 / Sign in required）</p><p>本收据用于记录订单付款，不作为税务发票。</p></body></html>`))
+func guardianEmailAmount(cents int64) string {
+	return fmt.Sprintf("%d.%02d", cents/100, cents%100)
+}
+
+func guardianEmailPeriod(period string) string {
+	switch period {
+	case "monthly":
+		return "月付（1 个月）"
+	case "quarterly":
+		return "季付（3 个月）"
+	case "yearly":
+		return "年付（12 个月）"
+	default:
+		return ""
+	}
+}
+
+// Use the immutable receipt snapshot, never live catalog prices. For old or
+// discounted orders without a matching breakdown show only the actual total.
+func guardianReceiptPurchases(r model.GuardianReceipt) []guardianPurchaseLine {
+	title := r.ServiceTitle
+	if title == "" {
+		title = "Guardian 服务"
+	}
+	summary := []guardianPurchaseLine{{Label: title, Period: guardianEmailPeriod(r.BillingPeriod), Amount: guardianEmailAmount(r.AmountCents)}}
+	items := r.LineItems
+	if len(items) == 0 && r.OrderKind != "renewal" {
+		ip := r.IPOptionName
+		if ip == "" {
+			ip = "IP 加购"
+		}
+		items = model.GuardianReceiptLineItems{
+			{Label: ip, BillingPeriod: r.IPBillingPeriod, AmountCents: r.IPOptionPriceCents},
+			{Label: "Claude Pro 订阅", AmountCents: r.ProCents},
+			{Label: "Claude Max 订阅", AmountCents: r.MaxCents},
+			{Label: "Claude Ultra 订阅", AmountCents: r.UltraCents},
+		}
+	}
+	remaining := r.AmountCents
+	var purchases []guardianPurchaseLine
+	for _, item := range items {
+		if item.AmountCents < 0 || item.AmountCents > remaining {
+			return summary
+		}
+		if item.AmountCents == 0 {
+			continue
+		}
+		if item.Label == "" {
+			return summary
+		}
+		purchases = append(purchases, guardianPurchaseLine{
+			Label: item.Label, Period: guardianEmailPeriod(item.BillingPeriod), Amount: guardianEmailAmount(item.AmountCents),
+		})
+		remaining -= item.AmountCents
+	}
+	if len(r.LineItems) > 0 && remaining == 0 && len(purchases) > 0 {
+		return purchases
+	}
+	if len(r.LineItems) > 0 || remaining <= 0 {
+		return summary
+	}
+	summary[0].Amount = guardianEmailAmount(remaining)
+	return append(summary, purchases...)
+}
 
 func BuildGuardianReceiptMessage(receipt model.GuardianReceipt) (common.CampaignEmailMessage, error) {
-	common.OptionMapRWMutex.RLock()
-	address := system_setting.ServerAddress
-	common.OptionMapRWMutex.RUnlock()
-	base, err := url.Parse(address)
-	if err != nil || base.Scheme != "https" || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
-		return common.CampaignEmailMessage{}, errors.New("configure an HTTPS server address")
-	}
-	base.Path = strings.TrimRight(base.Path, "/") + "/guardian/receipt"
-	base.RawQuery = url.Values{"order": {fmt.Sprint(receipt.OrderID)}}.Encode()
-	amount := fmt.Sprintf("%d.%02d", receipt.AmountCents/100, receipt.AmountCents%100)
-	var body bytes.Buffer
-	err = guardianReceiptTemplate.Execute(&body, struct{ Title, TradeNo, Amount, PaidAt, URL string }{receipt.ServiceTitle, receipt.TradeNo, amount, time.Unix(receipt.PaidAt, 0).UTC().Format(time.RFC3339), base.String()})
+	base, err := guardianEmailBase()
 	if err != nil {
 		return common.CampaignEmailMessage{}, err
 	}
-	return common.CampaignEmailMessage{Subject: "Claude Guardian 付款收据 / Payment receipt", Receiver: receipt.Email, HTMLBody: body.String(), TextBody: fmt.Sprintf("%s\nOrder: %s\nCNY %s\n%s", receipt.ServiceTitle, receipt.TradeNo, amount, base.String()), MessageID: fmt.Sprintf("<guardian-%d-%d@%s>", receipt.OrderID, receipt.RequestedAt, base.Hostname())}, nil
+	link := base.JoinPath("guardian/receipt")
+	link.RawQuery = url.Values{"order": {fmt.Sprint(receipt.OrderID)}}.Encode()
+	method := map[string]string{
+		"alipay": "支付宝", "wxpay": "微信支付", "wechat": "微信支付", "paypal": "PayPal",
+		"external_wechat": "微信转账", "external_alipay": "支付宝转账", "external_xianyu": "闲鱼", "external_other": "其他站外付款",
+	}[receipt.PaymentMethod]
+	if method == "" {
+		method = receipt.PaymentMethod
+	}
+	paidAt := model.FormatBeijingDate(receipt.PaidAt)
+	mail := guardianEmail{
+		Heading: "付款收据", TradeNo: receipt.TradeNo, Amount: guardianEmailAmount(receipt.AmountCents),
+		Fields: []guardianEmailField{
+			{Label: "收据编号", Value: receipt.Number},
+			{Label: "订单号", Value: receipt.TradeNo},
+			{Label: "付款时间", Value: paidAt, Hint: "（北京时间）"},
+			{Label: "付款方式", Value: method},
+		},
+		Purchases: guardianReceiptPurchases(receipt),
+		Action:    "在浏览器中查看收据", URL: link.String(),
+		Note: "本收据仅作付款凭证，不作为税务发票。",
+	}
+	if receipt.OrderKind == "renewal" {
+		mail.Heading = "续费付款收据"
+	}
+	mail.Intro = "已付款 ¥" + mail.Amount + "，订单 " + receipt.TradeNo
+	if date, _, ok := strings.Cut(paidAt, " "); ok {
+		mail.PaymentSummary = date + " 付款"
+	}
+	if method != "" {
+		if mail.PaymentSummary != "" {
+			mail.PaymentSummary += " · "
+		}
+		mail.PaymentSummary += method
+	}
+	return mail.message(base, receipt.Email, fmt.Sprintf("guardian-%d-%d", receipt.OrderID, receipt.RequestedAt))
 }
 
 func DispatchGuardianReceipts(ctx context.Context) error {
@@ -67,24 +150,13 @@ func DispatchGuardianReceipts(ctx context.Context) error {
 			return err
 		}
 		if receipt == nil {
+			if model.HasQueuedGuardianReceipts(time.Now().Unix()) {
+				continue
+			}
 			return nil
 		}
 		message, err := BuildGuardianReceiptMessage(*receipt)
-		if err == nil {
-			err = common.SendNotificationEmail(ctx, message)
-		}
-		status := "sent"
-		if err != nil {
-			status = "failed"
-			var smtpErr *common.CampaignEmailDeliveryError
-			if errors.As(err, &smtpErr) {
-				if smtpErr.Uncertain {
-					status = "uncertain"
-				} else if smtpErr.Temporary {
-					status = "pending"
-				}
-			}
-		}
+		status := sendGuardianEmail(ctx, message, err)
 		if err := model.FinishGuardianReceiptEmail(*receipt, status); err != nil {
 			return err
 		}

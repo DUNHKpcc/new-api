@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{{.Heading}} · Claude Guardian</title>
+  <style>
+    @media only screen and (max-width: 540px) {
+      .outer { padding: 12px 8px 24px !important }
+      .sheet { padding: 26px 20px 24px !important }
+      .brand { font-size: 16px !important }
+      .heading { padding-top: 34px !important; font-size: 25px !important }
+      .amount { font-size: 42px !important }
+      .label { width: 78px !important }
+      .foot { display:block !important; width:100% !important }
+      .community { padding-top:16px !important }
+      .order-ref { font-size:11px !important; line-height:16px !important }
+    }
+  </style>
+</head>
+<body bgcolor="#f5f2eb" style="margin:0;padding:0;background:#f5f2eb;-webkit-text-size-adjust:100%">
+<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#f5f2eb">
+  <tr><td class="outer" align="center" style="padding:28px 12px 48px">
+    <!--[if mso]><table role="presentation" width="680" align="center"><tr><td><![endif]-->
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fffefa" style="max-width:680px;border-radius:16px;table-layout:fixed">
+      <tr><td class="sheet" align="left" style="padding:40px 44px 34px;word-wrap:break-word;overflow-wrap:anywhere;color:#1d1c19;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',Arial,sans-serif">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+          <tr>
+            <td width="40"><img src="cid:logo@notification" alt="" width="30" height="30" style="display:block;border:0;width:30px;height:30px"></td>
+            <td class="brand" style="font:600 18px/24px Georgia,serif;letter-spacing:-.3px;white-space:nowrap">Claude Guardian</td>
+            <td align="right" style="padding-left:10px;font-size:12px;line-height:18px;color:#736b60">
+              {{if .Amount}}{{.Heading}}{{else if .TradeNo}}<span class="order-ref" style="word-break:break-word">订单 {{.TradeNo}}</span>{{end}}
+            </td>
+          </tr>
+        </table>
+        {{if .Amount}}
+        <div class="heading" style="padding-top:50px"><span style="display:inline-block;padding:3px 11px;border-radius:20px;background-color:#f2e1d6;color:#984120;font-size:12px;line-height:18px;font-weight:600">已付款</span></div>
+        <div class="amount" style="padding-top:12px;font-size:48px;line-height:54px;font-weight:600;letter-spacing:-1.5px;color:#1d1c19;font-variant-numeric:tabular-nums"><span style="font-size:22px;font-weight:500;color:#57534b;vertical-align:14px;padding-right:4px">¥</span>{{.Yuan}}<span style="font-size:22px;letter-spacing:0;font-weight:500;color:#57534b">.{{.Fraction}}</span></div>
+        <div style="padding-top:8px;font-size:13px;line-height:20px;color:#57534b">{{.PaymentSummary}}</div>
+        <div style="height:34px;line-height:34px">&nbsp;</div>
+        {{else}}
+        <h1 class="heading" style="margin:0;padding:46px 0 26px;border-bottom:1px solid #e6dfd4;font-size:28px;line-height:36px;font-weight:600;letter-spacing:-.5px">{{.Heading}}</h1>
+        <p style="margin:25px 0 12px;font-size:15px;line-height:26px">你好，</p>
+        <p style="margin:0 0 20px;font-size:15px;line-height:26px">{{.Intro}}</p>
+        {{end}}
+        <table width="100%" border="0" cellpadding="0" cellspacing="0" style="table-layout:fixed;border-collapse:collapse">
+          {{range .Fields}}{{if .Value}}
+          <tr>
+            <th class="label" scope="row" align="left" valign="top" width="112" style="padding:11px 8px 11px 0;border-top:1px solid #e6dfd4;color:#57534b;font-size:13px;font-weight:400;line-height:21px">{{.Label}}</th>
+            <td align="right" valign="top" style="padding:11px 0;border-top:1px solid #e6dfd4;font-size:13px;line-height:21px;word-break:break-word;font-variant-numeric:tabular-nums">{{.Value}}{{if .Hint}}<span style="color:#736b60">{{.Hint}}</span>{{end}}</td>
+          </tr>
+          {{end}}{{end}}
+        </table>
+        {{if .Amount}}
+        <table width="100%" border="0" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+          <tr>
+            <th scope="col" align="left" style="padding:32px 0 10px;border-bottom:1px solid #57534b;font-size:12px;font-weight:400;color:#57534b;letter-spacing:.8px">购买内容</th>
+            <th scope="col" align="right" style="padding:32px 0 10px;border-bottom:1px solid #57534b;font-size:12px;font-weight:400;color:#57534b;letter-spacing:.8px">金额</th>
+          </tr>
+          {{range .Purchases}}
+          <tr>
+            <td valign="top" style="padding:16px 12px 16px 0;border-bottom:1px solid #e6dfd4;font-size:14px;line-height:22px;font-weight:500">{{.Label}}{{if .Period}}<div style="padding-top:3px;font-size:13px;color:#736b60;font-weight:400">{{.Period}}</div>{{end}}</td>
+            <td valign="top" align="right" style="padding:16px 0;border-bottom:1px solid #e6dfd4;font-size:14px;line-height:22px;white-space:nowrap">¥{{.Amount}}</td>
+          </tr>
+          {{end}}
+        </table>
+        <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0">
+          <tr><td></td><td width="300" style="padding-top:12px">
+            <table width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <th scope="row" align="left" style="padding:6px 0 10px;font-size:13px;color:#57534b;font-weight:400">合计</th>
+                <td align="right" style="padding:6px 0 10px;font-size:13px">¥{{.Amount}}</td>
+              </tr>
+              <tr>
+                <th scope="row" align="left" style="padding:14px 0 0;border-top:1px solid #57534b;font-size:15px;font-weight:600">已付金额</th>
+                <td align="right" style="padding:14px 0 0;border-top:1px solid #57534b;font-size:18px;font-weight:600;color:#a54b28">¥{{.Amount}}</td>
+              </tr>
+            </table>
+          </td></tr>
+        </table>
+        {{else}}
+        <p style="border-top:1px solid #e6dfd4;margin:0 0 22px;padding-top:23px;color:#57534b;font-size:14px;line-height:24px">{{.Note}}</p>
+        <table role="presentation" border="0" cellpadding="0" cellspacing="0">
+          <tr><td bgcolor="#b4552f" style="border-radius:24px;mso-padding-alt:11px 22px"><a href="{{.URL}}" style="display:inline-block;padding:11px 22px;color:#fff;font-size:14px;line-height:20px;font-weight:600;text-decoration:none">{{.Action}}</a></td></tr>
+        </table>
+        <p style="margin:24px 0 0;font-size:13px;line-height:21px;color:#57534b">Claude Guardian 团队</p>
+        {{end}}
+        <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-top:36px;border-top:1px solid #e6dfd4;table-layout:fixed">
+          <tr>
+            <td class="foot" valign="top" style="padding-top:18px;font-size:12px;line-height:21px;color:#736b60">
+              {{if .Amount}}<a href="{{.URL}}" style="color:#57534b;text-decoration:underline">{{.Action}}</a> &nbsp;·&nbsp; {{end}}<a href="{{.TermsURL}}" style="color:#57534b;text-decoration:underline">服务条款</a>
+              <div style="padding-top:5px">{{if .Amount}}{{.Note}}{{else}}请使用下单账号登录查看。{{end}}</div>
+            </td>
+            <td class="foot community" width="184" valign="top" align="right" style="padding-top:18px;font-size:12px;line-height:21px">
+              <a href="{{.CommunityURL}}" style="color:#a54b28;font-weight:600;text-decoration:underline">QQ 交流群</a>
+              <div style="padding-top:5px;color:#57534b">2 群 &nbsp;{{.QQ.Second}}</div>
+            </td>
+          </tr>
+        </table>
+      </td></tr>
+    </table>
+    <!--[if mso]></td></tr></table><![endif]-->
+  </td></tr>
+</table>
+</body>
+</html>

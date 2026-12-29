@@ -285,6 +285,8 @@ func SetApiRouter(router *gin.Engine) {
 		guardian.POST("/orders/:id/pay", middleware.CriticalRateLimit(), controller.PayGuardianOrder)
 		guardian.POST("/orders/:id/cancel", controller.CancelGuardianOrder)
 		guardianAdmin := apiRouter.Group("/guardian/admin", middleware.AdminAuth())
+		guardianAdmin.GET("/orders/:id/emails", middleware.DisableCache(), controller.AdminGetGuardianOrderEmails)
+		guardianAdmin.POST("/orders/:id/delivery/email", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.AdminSendGuardianDeliveryEmail)
 		guardianAdmin.GET("/orders/:id/receipt", controller.AdminGetGuardianReceipt)
 		guardianAdmin.POST("/orders/:id/receipt/email", middleware.SessionCookieOriginGuard(), anonymousRequestBodyLimit, controller.AdminSendGuardianReceipt)
 		guardianAdmin.GET("/account-statuses", controller.AdminListGuardianAccountStatuses)

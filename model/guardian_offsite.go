@@ -155,7 +155,11 @@ func CreateGuardianOffsiteOrder(actor int, req GuardianOffsiteRequest, revenue *
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var err error
 		order, err = createGuardianOffsiteOrderTx(tx, actor, req, revenue)
-		return err
+		if err != nil || order.Status != "delivered" {
+			return err
+		}
+		// Only individual deliveries notify. Historical imports use the lower-level helper.
+		return queueGuardianDeliveryTx(tx, order.ID, 0, order.DeliveredAt)
 	})
 	if err != nil {
 		return nil, err
