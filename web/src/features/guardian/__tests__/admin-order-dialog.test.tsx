@@ -737,3 +737,88 @@ it('requires substantive private details and keeps the original catalog tier on 
     }),
   ])
 })
+
+it('confirms each email separately using the saved order and masked account address', async () => {
+  const get = vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        recipient: 'b***@example.test',
+        receipt: { email_status: 'sent', retry_after: 0 },
+        delivery: { email_status: 'uncertain', retry_after: 0 },
+      },
+    },
+  })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true } })
+  const put = vi.spyOn(api, 'put')
+  await renderDialog(
+    <GuardianOrderDialog
+      order={{ ...order, status: 'delivered' }}
+      onClose={vi.fn()}
+      onSaved={vi.fn()}
+    />
+  )
+  expect(get).not.toHaveBeenCalledWith('/api/guardian/admin/orders/9/emails')
+  await userEvent.click(screen.getByRole('button', { name: 'Order emails' }))
+  expect(await screen.findByText('b***@example.test')).toBeVisible()
+  expect(get).toHaveBeenCalledWith('/api/guardian/admin/orders/9/emails')
+  expect(screen.getByText('Delivery outcome unknown')).toBeVisible()
+  const delivery = screen.getByRole('button', {
+    name: 'Resend delivery notification',
+  })
+  await userEvent.click(delivery)
+  const confirm = within(await screen.findByRole('alertdialog'))
+  expect(confirm.getByText(/b\*\*\*@example.test/)).toBeVisible()
+  await userEvent.click(confirm.getByRole('button', { name: 'Cancel' }))
+  expect(post).not.toHaveBeenCalled()
+  await userEvent.click(delivery)
+  await userEvent.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'Send',
+    })
+  )
+  expect(post).toHaveBeenCalledWith(
+    '/api/guardian/admin/orders/9/delivery/email',
+    {}
+  )
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Resend payment receipt' })
+  )
+  await userEvent.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'Send',
+    })
+  )
+  expect(post).toHaveBeenCalledWith(
+    '/api/guardian/admin/orders/9/receipt/email',
+    {}
+  )
+  expect(post).toHaveBeenCalledTimes(2)
+  expect(put).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['', 'no_email', 0],
+  ['b***@example.test', 'sending', 0],
+  ['b***@example.test', 'sent', 53],
+] as const)(
+  'prevents a receipt send for %s with status %s and cooldown %d',
+  async (recipient, email_status, retry_after) => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: {
+        success: true,
+        data: { recipient, receipt: { email_status, retry_after } },
+      },
+    })
+    await renderDialog(
+      <GuardianOrderDialog order={order} onClose={vi.fn()} onSaved={vi.fn()} />
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Order emails' }))
+    expect(
+      await screen.findByRole('button', { name: /^(Re)?send payment receipt/i })
+    ).toBeDisabled()
+    expect(screen.queryByText('Delivery notification')).not.toBeInTheDocument()
+  }
+)

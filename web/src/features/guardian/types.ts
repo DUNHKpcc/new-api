@@ -285,6 +285,17 @@ export interface GuardianAccountStatistics {
   updated_at: number
 }
 
+export interface GuardianOrderEmailStatus {
+  email_status: string
+  retry_after: number
+}
+
+export interface GuardianOrderEmails {
+  recipient: string
+  receipt?: GuardianOrderEmailStatus
+  delivery?: GuardianOrderEmailStatus
+}
+
 export interface GuardianReceiptLineItem {
   label: string
   resource_ref?: string

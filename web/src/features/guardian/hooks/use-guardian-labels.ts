@@ -117,7 +117,18 @@ export function useGuardianLabels() {
       paused: t('Paused'),
       terminated: t('Terminated'),
     }
+    const emailStatus: Record<string, string> = {
+      not_requested: t('Not sent'),
+      no_email: t('No account email'),
+      pending: t('Queued'),
+      sending: t('Sending'),
+      sent: t('Submitted to mail server'),
+      failed: t('Failed'),
+      uncertain: t('Delivery outcome unknown'),
+      cancelled: t('Cancelled'),
+    }
     return {
+      emailStatus,
       billingPeriod,
       discoveryOptions,
       ipMode,

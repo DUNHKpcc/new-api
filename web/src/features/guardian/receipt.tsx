@@ -56,15 +56,6 @@ export function GuardianReceiptPage(props: {
       void receipt.refetch()
     },
   })
-  const status: Record<string, string> = {
-    not_requested: t('Not sent'),
-    no_email: t('No account email'),
-    pending: t('Pending'),
-    sending: t('Sending'),
-    sent: t('Submitted to mail server'),
-    failed: t('Failed'),
-    uncertain: t('Delivery outcome unknown'),
-  }
   const frame = useRef<HTMLIFrameElement>(null)
   const data = receipt.data
   return (
@@ -113,7 +104,7 @@ export function GuardianReceiptPage(props: {
                 </div>
                 <p>
                   {t('Email')}: {data.recipient || t('No account email')} ·{' '}
-                  {status[data.email_status]}
+                  {labels.emailStatus[data.email_status]}
                 </p>
               </div>
               <Button

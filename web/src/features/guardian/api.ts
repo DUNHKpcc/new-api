@@ -36,6 +36,7 @@ import type {
   GuardianCustomerService,
   GuardianCustomerServiceItem,
   GuardianCustomerServiceRenewalQuoteResponse,
+  GuardianOrderEmails,
   GuardianOrderEvent,
   GuardianPaymentAnomaly,
   GuardianOrder,
@@ -79,6 +80,18 @@ export async function getGuardianReceipt(orderId: number, admin = false) {
 
 export async function sendGuardianReceipt(orderId: number, admin = false) {
   const path = `${base}${admin ? '/admin' : ''}/orders/${orderId}/receipt/email`
+  requireServerSuccess((await api.post<Response<unknown>>(path, {})).data)
+}
+
+export async function getAdminGuardianOrderEmails(orderId: number) {
+  const path = `${base}/admin/orders/${orderId}/emails`
+  return requireServerSuccess(
+    (await api.get<Response<GuardianOrderEmails>>(path)).data
+  ).data
+}
+
+export async function sendAdminGuardianDeliveryEmail(orderId: number) {
+  const path = `${base}/admin/orders/${orderId}/delivery/email`
   requireServerSuccess((await api.post<Response<unknown>>(path, {})).data)
 }
 

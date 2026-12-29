@@ -77,13 +77,13 @@ import type { AdminGuardianOrder, GuardianOrderStatus } from '../../types'
 import { DiscoveryLabel } from '../discovery-options'
 import { OrderStatusBadge } from '../order-status-badge'
 import { PrivateDelivery } from '../private-delivery'
-import { ReceiptLink } from '../receipt-link'
 import {
   BackfillCustomerServiceDialog,
   type DraftProvisionItem,
 } from './backfill-customer-service-dialog'
 import { MacDeliveryFields } from './mac-delivery-fields'
 import { OffsiteRefund } from './offsite-refund'
+import { GuardianOrderEmailsPanel } from './order-emails'
 import { GuardianOrderHistory } from './order-history'
 import { PrivateDeliveryFields } from './private-delivery-fields'
 
@@ -558,6 +558,13 @@ export function GuardianOrderDialog(props: {
               </NativeSelectOption>
             ))}
           </NativeSelect>
+          {status === 'delivered' && order.status !== 'delivered' && (
+            <FieldDescription>
+              {t(
+                'Saving delivery notifies the account email without including private details.'
+              )}
+            </FieldDescription>
+          )}
           {statusOptions.length === 1 && (
             <FieldDescription>
               {t('This order is closed and its status can no longer change.')}
@@ -653,7 +660,13 @@ export function GuardianOrderDialog(props: {
           </Field>
         )}
         <GuardianOrderHistory orderId={order.id} />
-        {order.paid_at > 0 && <ReceiptLink orderId={order.id} admin />}
+        {(order.paid_at > 0 || order.status === 'delivered') && (
+          <GuardianOrderEmailsPanel
+            orderId={order.id}
+            paid={order.paid_at > 0}
+            renewal={isRenewal}
+          />
+        )}
       </section>
       {backfillOpen && (
         <BackfillCustomerServiceDialog

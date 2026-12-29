@@ -720,7 +720,10 @@ export function CustomerServiceDetailDialog(props: {
                       <span>
                         {rem.stage.toUpperCase()} · {rem.masked_email || '-'}
                       </span>
-                      <Badge variant='outline'>{rem.email_status}</Badge>
+                      <Badge variant='outline'>
+                        {labels.emailStatus[rem.email_status] ??
+                          rem.email_status}
+                      </Badge>
                       <span className='text-muted-foreground'>
                         {formatBeijingTimestamp(rem.cycle_expires_at)}
                       </span>
