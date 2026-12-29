@@ -102,8 +102,8 @@ export const guardianServiceSchema = z
             .trim()
             .max(1000, 'Note must be at most 1000 characters'),
           price: requiredPrice,
-          quarter_price: requiredPrice,
-          annual_price: requiredPrice,
+          quarter_price_cents: z.number().optional(),
+          annual_price_cents: z.number().optional(),
           enabled: z.boolean(),
           renewal_enabled: z.boolean().optional(),
         })
@@ -113,8 +113,6 @@ export const guardianServiceSchema = z
     renewable_account_enabled: z.boolean().optional(),
     finished_account_plan: z.string().optional(),
     account_renewal_price: optionalPeriodPrice,
-    account_renewal_quarter_price: optionalPeriodPrice,
-    account_renewal_annual_price: optionalPeriodPrice,
     claude_pro_renewal_price: optionalPeriodPrice,
     claude_max_renewal_price: optionalPeriodPrice,
     claude_ultra_renewal_price: optionalPeriodPrice,

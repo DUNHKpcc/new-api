@@ -899,9 +899,9 @@ func GetGuardianCustomerServiceRenewalQuote(userID, csID int) (*GuardianCustomer
 		} else if !svc.Enabled && it.ItemType != GuardianItemTypeIP {
 			q.UnavailableReason = "服务暂未开放续费，请联系平台"
 		} else {
-			periodsToCheck := []string{"monthly", "quarterly", "yearly"}
-			if it.ItemType == GuardianItemTypeMacAccount {
-				periodsToCheck = []string{"monthly"}
+			periodsToCheck := []string{"monthly"}
+			if it.ItemType == GuardianItemTypeMacMachine {
+				periodsToCheck = []string{"monthly", "quarterly", "yearly"}
 			}
 			var lastErr error
 			for _, p := range periodsToCheck {

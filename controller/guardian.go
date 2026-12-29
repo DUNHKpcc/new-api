@@ -37,6 +37,9 @@ func GetGuardianCatalog(c *gin.Context) {
 	if err := model.PopulateGuardianSales(services); err != nil {
 		common.SysError("Guardian sales statistics unavailable: " + err.Error())
 	}
+	for i := range services {
+		services[i] = services[i].CustomerPricing()
+	}
 	terms, err := model.GetGuardianAfterSalesTerms(model.DB)
 	if err != nil {
 		common.ApiError(c, err)

@@ -471,6 +471,98 @@ it('stages historical purchases with their original expiry before linking existi
   })
 })
 
+it('limits stale offsite account quotes to monthly and keeps IP unavailable', async () => {
+  const periods = [
+    {
+      billing_period: 'quarterly',
+      amount_cents: 142200,
+      recommended_expires_at: 1899964800,
+    },
+    {
+      billing_period: 'yearly',
+      amount_cents: 568800,
+      recommended_expires_at: 1923724800,
+    },
+    {
+      billing_period: 'monthly',
+      amount_cents: 47400,
+      recommended_expires_at: 1894867200,
+    },
+  ]
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      data: [
+        {
+          item: {
+            id: 42,
+            label: 'Claude Pro',
+            item_type: 'finished_account',
+            expires_at: 1892188800,
+          },
+          renewable: true,
+          periods,
+        },
+        {
+          item: {
+            id: 43,
+            label: 'Home IP',
+            item_type: 'ip',
+            expires_at: 1892188800,
+          },
+          renewable: true,
+          periods,
+        },
+      ],
+    },
+  })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true, data: { trade_no: 'test' } } })
+  await renderDialog(
+    <OffsiteOrderDialog
+      service={{
+        id: 99,
+        title: 'Premium AI Pro',
+        kind: 'deployment',
+        asset_label: '',
+        user_id: 3,
+        service_id: 2,
+        status: 'active',
+        initial_order_id: 10,
+        source: 'order',
+        created_at: 1,
+        updated_at: 1,
+      }}
+      initialItemId={42}
+      onClose={vi.fn()}
+    />
+  )
+  expect(
+    await screen.findByRole('checkbox', { name: 'Home IP' })
+  ).toHaveAttribute('aria-disabled', 'true')
+  expect(
+    screen.queryByRole('combobox', { name: 'Claude Pro' })
+  ).not.toBeInTheDocument()
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Use quoted amount' })
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Review payment' }))
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Monthly payment')
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Payment verified, register' })
+  )
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/guardian/admin/orders/offsite',
+      expect.objectContaining({
+        expected_reference_cents: 47400,
+        items: [{ customer_service_item_id: 42, billing_period: 'monthly' }],
+      })
+    )
+  )
+})
+
 it('quotes the original account by default, clearing the old amount when switching tiers', async () => {
   const account = {
     id: 42,

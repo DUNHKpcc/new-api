@@ -101,6 +101,20 @@ func (s GuardianService) EffectiveIPMode() string {
 	}
 }
 
+// CustomerPricing keeps legacy multi-month settings out of customer quotes.
+// The admin catalog and historical order snapshots retain the original values.
+func (s GuardianService) CustomerPricing() GuardianService {
+	if s.Route == "mac_mini" {
+		return s
+	}
+	s.AccountRenewalQuarterCents, s.AccountRenewalAnnualCents = 0, 0
+	s.IPOptions = slices.Clone(s.IPOptions)
+	for i := range s.IPOptions {
+		s.IPOptions[i].QuarterPriceCents, s.IPOptions[i].AnnualPriceCents = 0, 0
+	}
+	return s
+}
+
 func (s GuardianService) AccountRenewalPriceForPeriod(period string) (int64, string, error) {
 	if s.Route == "mac_mini" || !s.RenewableAccountEnabled {
 		return 0, "", errors.New("该商品未开启成品号续费")
@@ -108,21 +122,10 @@ func (s GuardianService) AccountRenewalPriceForPeriod(period string) (int64, str
 	if period == "" {
 		period = "monthly"
 	}
-	var amount int64
-	switch period {
-	case "monthly":
-		amount = s.AccountRenewalPriceCents
-	case "quarterly":
-		amount = s.AccountRenewalQuarterCents
-	case "yearly":
-		amount = s.AccountRenewalAnnualCents
-	default:
-		return 0, "", errors.New("付款周期无效")
-	}
-	if amount <= 0 {
+	if period != "monthly" || s.AccountRenewalPriceCents <= 0 {
 		return 0, "", errors.New("该成品号续费周期尚未开放")
 	}
-	return amount, period, nil
+	return s.AccountRenewalPriceCents, period, nil
 }
 
 func (s GuardianService) MacAccountRenewalPrice(planCode string) (int64, error) {
@@ -531,7 +534,7 @@ func CreateGuardianOrder(userID int, req GuardianOrderRequest) (*GuardianService
 		var ipPrice int64
 		ipMode := service.EffectiveIPMode()
 		if ipMode == "required" && req.IPOptionID == "" {
-			return errors.New("该商品必须选择 IP 类型和付款周期")
+			return errors.New("该商品必须选择 IP 类型")
 		}
 		if req.IPOptionID == "" && req.IPBillingPeriod != "" {
 			return errors.New("请先选择 IP 类型")

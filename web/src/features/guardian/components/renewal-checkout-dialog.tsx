@@ -77,39 +77,33 @@ export function RenewalCheckoutDialog(props: {
   const maskedEmail = email ? email.replace(/^(.).*(@.*)$/, '$1***$2') : ''
   const quote = props.data.quote
 
+  const [plans, setPlans] = useState<Record<number, string>>({})
+  const quotedItems = quote.items.map((entry) =>
+    withRenewalTier(entry, plans[entry.item.id])
+  )
+
   const [selectedIds, setSelectedIds] = useState<number[]>(() => {
-    const renewableIds = quote.items
+    const renewableIds = quotedItems
       .filter((entry) => entry.renewable)
       .map((entry) => entry.item.id)
     if (props.initialItemIds?.length) {
       const valid = props.initialItemIds.filter((id) =>
         renewableIds.includes(id)
       )
-      if (valid.length > 0) return valid
+      // Never substitute another charge when a selected deployment item is unavailable.
+      if (valid.length > 0 || quote.service_route !== 'mac_mini') return valid
     }
     return renewableIds.slice(0, 1)
   })
 
   const [periods, setPeriods] = useState<Record<number, GuardianBillingPeriod>>(
-    () => {
-      const map: Record<number, GuardianBillingPeriod> = {}
-      for (const entry of quote.items) {
-        if (entry.periods[0]) {
-          map[entry.item.id] = entry.periods[0].billing_period
-        }
-      }
-      return map
-    }
+    {}
   )
 
   const [acceptedTerms, setAcceptedTerms] = useState('')
   const terms = quote.after_sales_terms
   const termsAccepted = !!terms && acceptedTerms === terms
 
-  const [plans, setPlans] = useState<Record<number, string>>({})
-  const quotedItems = quote.items.map((entry) =>
-    withRenewalTier(entry, plans[entry.item.id])
-  )
   const selectedEntries = quotedItems.filter(
     (entry) => entry.renewable && selectedIds.includes(entry.item.id)
   )
@@ -324,38 +318,45 @@ export function RenewalCheckoutDialog(props: {
                           setAcceptedTerms('')
                         }}
                       />
-                      {(entry.periods.length > 1 ||
-                        !entry.tiers ||
-                        entry.tiers.length < 2) && (
-                        <Field>
-                          <FieldLabel
-                            htmlFor={`renewal-period-${entry.item.id}`}
-                            className='text-xs'
-                          >
-                            {t('Renewal period')}
-                          </FieldLabel>
-                          <NativeSelect
-                            id={`renewal-period-${entry.item.id}`}
-                            value={currentPeriod}
-                            onChange={(event) =>
-                              setPeriods((prev) => ({
-                                ...prev,
-                                [entry.item.id]: event.target
-                                  .value as GuardianBillingPeriod,
-                              }))
-                            }
-                          >
-                            {entry.periods.map((option) => (
-                              <NativeSelectOption
-                                key={option.billing_period}
-                                value={option.billing_period}
-                              >
-                                {labels.billingPeriod[option.billing_period]} ·{' '}
-                                {formatCny(option.amount_cents, locale)}
-                              </NativeSelectOption>
-                            ))}
-                          </NativeSelect>
-                        </Field>
+                      {entry.item.item_type === 'ip' ||
+                      entry.item.item_type === 'finished_account' ? (
+                        <p className='text-muted-foreground text-xs'>
+                          {labels.billingPeriod.monthly}
+                        </p>
+                      ) : (
+                        (entry.periods.length > 1 ||
+                          !entry.tiers ||
+                          entry.tiers.length < 2) && (
+                          <Field>
+                            <FieldLabel
+                              htmlFor={`renewal-period-${entry.item.id}`}
+                              className='text-xs'
+                            >
+                              {t('Renewal period')}
+                            </FieldLabel>
+                            <NativeSelect
+                              id={`renewal-period-${entry.item.id}`}
+                              value={currentPeriod}
+                              onChange={(event) =>
+                                setPeriods((prev) => ({
+                                  ...prev,
+                                  [entry.item.id]: event.target
+                                    .value as GuardianBillingPeriod,
+                                }))
+                              }
+                            >
+                              {entry.periods.map((option) => (
+                                <NativeSelectOption
+                                  key={option.billing_period}
+                                  value={option.billing_period}
+                                >
+                                  {labels.billingPeriod[option.billing_period]}{' '}
+                                  · {formatCny(option.amount_cents, locale)}
+                                </NativeSelectOption>
+                              ))}
+                            </NativeSelect>
+                          </Field>
+                        )
                       )}
                       {periodQuote && (
                         <p className='text-muted-foreground text-xs'>

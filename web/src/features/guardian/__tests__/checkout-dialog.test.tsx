@@ -495,12 +495,14 @@ it('blocks ordering when the category has no terms', async () => {
   expect(screen.getByRole('button', { name: /^Pay / })).toBeDisabled()
 })
 
-it('requires an IP type and prices monthly, quarterly and yearly terms', async () => {
+it('requires an IP option and charges only the monthly price despite legacy prices', async () => {
   const post = vi.spyOn(api, 'post').mockRejectedValue(new Error('test only'))
   renderDialog(
     <CheckoutDialog
       service={{
         ...service,
+        title: 'Premium AI Pro',
+        tags: ['guardian:custom'],
         ip_enabled: true,
         ip_options: [
           {
@@ -545,18 +547,14 @@ it('requires an IP type and prices monthly, quarterly and yearly terms', async (
   expect(
     screen.queryByRole('radio', { name: 'No IP add-on' })
   ).not.toBeInTheDocument()
-  await userEvent.click(screen.getByRole('radio', { name: /^Quarterly/ }))
-  expect(screen.getByRole('button', { name: 'Pay ¥739' })).toBeVisible()
-  expect(screen.getByText(/Equivalent to ¥46\.67\/month/)).toBeVisible()
-  expect(screen.getByText('Save ¥10 (7%) vs monthly payments')).toBeVisible()
-
-  await userEvent.click(screen.getByRole('radio', { name: /^Yearly/ }))
-  expect(screen.getByRole('button', { name: 'Pay ¥1,099' })).toBeVisible()
-  expect(screen.getByText(/Equivalent to ¥41\.67\/month/)).toBeVisible()
-  expect(screen.getByText('Save ¥100 (17%) vs monthly payments')).toBeVisible()
-
+  expect(
+    screen.queryByRole('radiogroup', { name: 'IP billing period' })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('radio', { name: /Quarterly|Yearly/ })
+  ).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('radio', { name: /Datacenter IP/ }))
-  expect(screen.getByRole('button', { name: 'Pay ¥799' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Pay ¥619' })).toBeVisible()
   await userEvent.click(screen.getByRole('radio', { name: /Residential IP/ }))
   await userEvent.selectOptions(
     screen.getByLabelText('How did you hear about us?'),
@@ -568,14 +566,14 @@ it('requires an IP type and prices monthly, quarterly and yearly terms', async (
       name: 'I have read and agree to the after-sales terms',
     })
   )
-  await userEvent.click(screen.getByRole('button', { name: 'Pay ¥1,099' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Pay ¥649' }))
   await waitFor(() =>
     expect(post).toHaveBeenCalledWith(
       '/api/guardian/orders',
       expect.objectContaining({
         ip_option_id: 'residential',
-        ip_billing_period: 'yearly',
-        expected_amount_cents: 109900,
+        ip_billing_period: 'monthly',
+        expected_amount_cents: 64900,
       })
     )
   )

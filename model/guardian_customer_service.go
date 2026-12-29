@@ -101,5 +101,6 @@ func GetGuardianRenewalQuote(userID, id int) (*GuardianRenewalQuote, error) {
 	if !quote.Service.Enabled {
 		return nil, errors.New("服务暂未开放续费，请联系平台")
 	}
+	quote.Service = quote.Service.CustomerPricing()
 	return &quote, nil
 }

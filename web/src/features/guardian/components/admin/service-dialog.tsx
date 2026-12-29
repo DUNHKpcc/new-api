@@ -72,8 +72,6 @@ function toFormValues(service?: GuardianService): GuardianServiceForm {
       renewable_account_enabled: false,
       finished_account_plan: '',
       account_renewal_price: '',
-      account_renewal_quarter_price: '',
-      account_renewal_annual_price: '',
       claude_pro_renewal_price: '',
       claude_max_renewal_price: '',
       claude_ultra_renewal_price: '',
@@ -114,23 +112,11 @@ function toFormValues(service?: GuardianService): GuardianServiceForm {
       ...option,
       renewal_enabled: option.renewal_enabled ?? option.enabled,
       price: centsToYuanInput(option.price_cents),
-      quarter_price: option.quarter_price_cents
-        ? centsToYuanInput(option.quarter_price_cents)
-        : '',
-      annual_price: option.annual_price_cents
-        ? centsToYuanInput(option.annual_price_cents)
-        : '',
     })),
     renewable_account_enabled: service.renewable_account_enabled ?? false,
     finished_account_plan: service.finished_account_plan ?? '',
     account_renewal_price: service.account_renewal_price_cents
       ? centsToYuanInput(service.account_renewal_price_cents)
-      : '',
-    account_renewal_quarter_price: service.account_renewal_quarter_cents
-      ? centsToYuanInput(service.account_renewal_quarter_cents)
-      : '',
-    account_renewal_annual_price: service.account_renewal_annual_cents
-      ? centsToYuanInput(service.account_renewal_annual_cents)
       : '',
     claude_pro_renewal_price: service.claude_pro_renewal_cents
       ? centsToYuanInput(service.claude_pro_renewal_cents)
@@ -219,8 +205,8 @@ export function GuardianServiceDialog(props: {
                   enabled: option.enabled,
                   renewal_enabled: option.renewal_enabled ?? option.enabled,
                   price_cents: yuanToCents(option.price) ?? 0,
-                  quarter_price_cents: yuanToCents(option.quarter_price) ?? 0,
-                  annual_price_cents: yuanToCents(option.annual_price) ?? 0,
+                  quarter_price_cents: option.quarter_price_cents ?? 0,
+                  annual_price_cents: option.annual_price_cents ?? 0,
                 })),
           finished_account_plan:
             values.route !== 'mac_mini' && values.renewable_account_enabled
@@ -234,11 +220,11 @@ export function GuardianServiceDialog(props: {
               : 0,
           account_renewal_quarter_cents:
             values.route !== 'mac_mini' && values.renewable_account_enabled
-              ? (yuanToCents(values.account_renewal_quarter_price) ?? 0)
+              ? (props.service?.account_renewal_quarter_cents ?? 0)
               : 0,
           account_renewal_annual_cents:
             values.route !== 'mac_mini' && values.renewable_account_enabled
-              ? (yuanToCents(values.account_renewal_annual_price) ?? 0)
+              ? (props.service?.account_renewal_annual_cents ?? 0)
               : 0,
           claude_pro_renewal_cents:
             values.route === 'mac_mini' ||
@@ -527,37 +513,18 @@ export function GuardianServiceDialog(props: {
                     )}
                   </FieldDescription>
                 </Field>
-                <div className='grid gap-4 sm:grid-cols-3'>
-                  {(
-                    [
-                      [
-                        'account_renewal_price',
-                        t('Monthly renewal price (CNY)'),
-                      ],
-                      [
-                        'account_renewal_quarter_price',
-                        t('Quarterly renewal price (CNY)'),
-                      ],
-                      [
-                        'account_renewal_annual_price',
-                        t('Annual renewal price (CNY)'),
-                      ],
-                    ] as const
-                  ).map(([name, label]) => (
-                    <Field key={name} data-invalid={!!errors[name]}>
-                      <FieldLabel htmlFor={`guardian-service-${name}`}>
-                        {label}
-                      </FieldLabel>
-                      <Input
-                        id={`guardian-service-${name}`}
-                        inputMode='decimal'
-                        {...form.register(name)}
-                        aria-invalid={!!errors[name]}
-                      />
-                      {fieldError(errors[name]?.message)}
-                    </Field>
-                  ))}
-                </div>
+                <Field data-invalid={!!errors.account_renewal_price}>
+                  <FieldLabel htmlFor='guardian-service-account_renewal_price'>
+                    {t('Monthly renewal price (CNY)')}
+                  </FieldLabel>
+                  <Input
+                    id='guardian-service-account_renewal_price'
+                    inputMode='decimal'
+                    {...form.register('account_renewal_price')}
+                    aria-invalid={!!errors.account_renewal_price}
+                  />
+                  {fieldError(errors.account_renewal_price?.message)}
+                </Field>
               </>
             )}
           </fieldset>
@@ -686,25 +653,18 @@ export function GuardianServiceDialog(props: {
                   />
                   {fieldError(errors.ip_options?.[index]?.description?.message)}
                 </Field>
-                {(
-                  [
-                    ['price', t('Monthly price (CNY)')],
-                    ['quarter_price', t('Quarterly price (CNY)')],
-                    ['annual_price', t('Annual price (CNY)')],
-                  ] as const
-                ).map(([name, label]) => (
-                  <Field key={name}>
-                    <FieldLabel htmlFor={`ip-${name}-${index}`}>
-                      {label}
-                    </FieldLabel>
-                    <Input
-                      id={`ip-${name}-${index}`}
-                      inputMode='decimal'
-                      {...form.register(`ip_options.${index}.${name}`)}
-                    />
-                    {fieldError(errors.ip_options?.[index]?.[name]?.message)}
-                  </Field>
-                ))}
+                <Field data-invalid={!!errors.ip_options?.[index]?.price}>
+                  <FieldLabel htmlFor={`ip-price-${index}`}>
+                    {t('Monthly price (CNY)')}
+                  </FieldLabel>
+                  <Input
+                    id={`ip-price-${index}`}
+                    inputMode='decimal'
+                    {...form.register(`ip_options.${index}.price`)}
+                    aria-invalid={!!errors.ip_options?.[index]?.price}
+                  />
+                  {fieldError(errors.ip_options?.[index]?.price?.message)}
+                </Field>
                 <Field orientation='horizontal'>
                   <Controller
                     control={form.control}
@@ -754,8 +714,6 @@ export function GuardianServiceDialog(props: {
                   name: '',
                   description: '',
                   price: '',
-                  quarter_price: '',
-                  annual_price: '',
                   enabled: true,
                   renewal_enabled: true,
                 })

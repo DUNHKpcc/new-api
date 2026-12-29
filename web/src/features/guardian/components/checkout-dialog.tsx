@@ -59,7 +59,6 @@ import type {
 import { ClaudeSubscriptionAddon } from './claude-subscription-addon'
 import { GuardianContactFields } from './contact-fields'
 import { DiscoveryOptions } from './discovery-options'
-import { GuardianPeriodSelector } from './period-selector'
 
 const FORM_ID = 'guardian-checkout'
 
@@ -80,7 +79,6 @@ export function CheckoutDialog(props: {
   const maskedEmail = email ? email.replace(/^(.).*(@.*)$/, '$1***$2') : ''
   const navigate = useNavigate()
   const [ipOptionId, setIPOptionId] = useState('')
-  const [ipPeriod, setIPPeriod] = useState<GuardianBillingPeriod>('monthly')
   const ipMode = resolveGuardianIPMode(props.service)
   const ipRequired = ipMode === 'required'
   const ipOptions =
@@ -89,7 +87,7 @@ export function CheckoutDialog(props: {
       : (props.service.ip_options ?? []).filter((option) => option.enabled)
   const ipShown = ipRequired || (ipMode === 'optional' && ipOptions.length > 0)
   const ipOption = ipOptions.find((option) => option.id === ipOptionId)
-  const ipPrice = ipOption ? guardianPeriodPrice(ipOption, ipPeriod).total : 0
+  const ipPrice = ipOption?.price_cents ?? 0
   const ipMissing = ipRequired && (!ipOption || ipPrice <= 0)
 
   const termsQuery = useQuery({
@@ -167,7 +165,7 @@ export function CheckoutDialog(props: {
         ...(ipOption
           ? {
               ip_option_id: ipOption.id,
-              ip_billing_period: ipPeriod,
+              ip_billing_period: 'monthly' as const,
             }
           : {}),
         accept_after_sales_terms: termsAccepted,
@@ -246,7 +244,7 @@ export function CheckoutDialog(props: {
               <FieldLabel id='guardian-ip-label'>{t('IP add-ons')}</FieldLabel>
               <p className='text-muted-foreground text-sm'>
                 {ipRequired
-                  ? t('Choose an IP type and billing period')
+                  ? t('Choose an IP type')
                   : t('Optional. Choose an IP add-on or continue without one.')}
               </p>
               <RadioGroup
@@ -283,12 +281,8 @@ export function CheckoutDialog(props: {
                         {option.description}
                       </span>
                       <span className='mt-auto block pt-1 font-semibold'>
-                        +
-                        {formatCny(
-                          guardianPeriodPrice(option, ipPeriod).total,
-                          locale
-                        )}{' '}
-                        · {labels.billingPeriod[ipPeriod]}
+                        +{formatCny(option.price_cents, locale)} ·{' '}
+                        {labels.billingPeriod.monthly}
                       </span>
                     </span>
                   </label>
@@ -301,17 +295,9 @@ export function CheckoutDialog(props: {
                   )}
                 </p>
               )}
-              {(ipRequired || ipOption) && (
-                <GuardianPeriodSelector
-                  prices={ipOption}
-                  value={ipPeriod}
-                  onChange={setIPPeriod}
-                  label={t('IP billing period')}
-                />
-              )}
               <p className='text-muted-foreground text-sm'>
                 {t(
-                  'Setup is charged once. IP is prepaid for the selected period; no automatic renewal.'
+                  'Setup is charged once. IP is prepaid monthly and does not renew automatically.'
                 )}
               </p>
             </Field>

@@ -57,6 +57,18 @@ export function withRenewalTier(
   entry: GuardianRenewalItemQuote,
   plan?: string
 ) {
+  // Ignore longer terms from a stale quote, including quotes with no monthly option.
+  if (
+    entry.item.item_type === 'ip' ||
+    entry.item.item_type === 'finished_account'
+  ) {
+    const periods = entry.periods.filter((p) => p.billing_period === 'monthly')
+    entry = {
+      ...entry,
+      periods,
+      renewable: entry.renewable && periods.length > 0,
+    }
+  }
   const target = entry.tiers?.find((t) => t.plan_code === plan)
   if (!target || target.plan_code === entry.item.plan_code) {
     return { ...entry, target: undefined }

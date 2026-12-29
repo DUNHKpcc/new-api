@@ -511,7 +511,8 @@ func TestGuardianLifecycle(t *testing.T) {
 				require.EqualError(t, err, "该分类尚未配置售后条款，暂不可下单")
 			})
 			t.Run("environment IP add-ons", func(t *testing.T) {
-				product := model.GuardianService{Title: "IP test", Route: "vps", Enabled: true, IPEnabled: true, PriceCents: 19900, IPOptions: model.GuardianIPOptions{{ID: "residential", Name: "Static residential IP", Description: "One month", PriceCents: 5000, QuarterPriceCents: 14000, AnnualPriceCents: 50000, Enabled: true}, {ID: "disabled", Name: "Unavailable", PriceCents: 6000, QuarterPriceCents: 17000, AnnualPriceCents: 60000}}}
+				// Old positive prices must not permit long terms, regardless of the display tags.
+				product := model.GuardianService{Title: "IP test", Tags: model.GuardianFeatures{"guardian:custom"}, Route: "vps", Enabled: true, IPEnabled: true, PriceCents: 19900, IPOptions: model.GuardianIPOptions{{ID: "residential", Name: "Static residential IP", Description: "One month", PriceCents: 5000, QuarterPriceCents: 14000, AnnualPriceCents: 50000, Enabled: true}, {ID: "disabled", Name: "Unavailable", PriceCents: 6000, QuarterPriceCents: 17000, AnnualPriceCents: 60000}}}
 				require.NoError(t, product.Validate())
 				require.NoError(t, db.Create(&product).Error)
 				t.Cleanup(func() { db.Delete(&product) })
@@ -537,14 +538,12 @@ func TestGuardianLifecycle(t *testing.T) {
 					periodReq.IPBillingPeriod = tc.period
 					amount := int64(19900) + tc.price
 					periodReq.ExpectedAmountCents = &amount
-					periodOrder, err := model.CreateGuardianOrder(users[0].Id, periodReq)
-					require.NoError(t, err)
-					assert.Equal(t, amount, periodOrder.AmountCents)
-					assert.Equal(t, tc.price, periodOrder.IPOptionPriceCents)
-					assert.Equal(t, tc.period, periodOrder.IPBillingPeriod)
-					require.NoError(t, db.Where("order_id = ?", periodOrder.ID).Delete(&model.GuardianOrderEvent{}).Error)
-					require.NoError(t, db.Delete(periodOrder).Error)
+					_, err := model.CreateGuardianOrder(users[0].Id, periodReq)
+					require.ErrorContains(t, err, "IP")
 				}
+				var orderCount int64
+				require.NoError(t, db.Model(&model.GuardianServiceOrder{}).Where("service_id = ?", product.ID).Count(&orderCount).Error)
+				assert.Zero(t, orderCount)
 				require.NoError(t, db.Model(&product).Update("ip_enabled", false).Error)
 				_, err := model.CreateGuardianOrder(users[0].Id, req)
 				require.ErrorContains(t, err, "未开启")
@@ -664,6 +663,19 @@ func TestGuardianLifecycle(t *testing.T) {
 					require.Equal(t, true, decode(request("PUT", fmt.Sprintf("/api/guardian/admin/services/%d", id), tokens[1], payload))["success"])
 				})
 				path := fmt.Sprintf("/api/guardian/admin/services/%d", id)
+				monthly := strings.TrimSuffix(payload, "}") + `,"tags":["guardian:bundle"],"ip_mode":"optional","ip_options":[{"id":"monthly","name":"Monthly IP","price_cents":5025,"enabled":true}],"renewable_account_enabled":true,"account_renewal_price_cents":47400}`
+				result := decode(request("POST", "/api/guardian/admin/services", tokens[1], monthly))
+				require.Equal(t, true, result["success"], result)
+				var created model.GuardianService
+				require.NoError(t, db.First(&created, int(result["data"].(map[string]any)["id"].(float64))).Error)
+				t.Cleanup(func() { db.Delete(&created) })
+				require.Len(t, created.IPOptions, 1)
+				assert.EqualValues(t, 5025, created.IPOptions[0].PriceCents)
+				assert.EqualValues(t, 47400, created.AccountRenewalPriceCents)
+				assert.EqualValues(t, 59901, created.PriceCents)
+				for _, bad := range []string{strings.Replace(monthly, "5025", "0", 1), strings.Replace(monthly, "47400", "0", 1)} {
+					require.Equal(t, false, decode(request("PUT", path, tokens[1], bad))["success"])
+				}
 				for _, options := range []string{
 					`[{"id":"residential","name":"Residential IP","description":"One time","price_cents":5000,"quarter_price_cents":14000,"annual_price_cents":50000,"enabled":true}]`,
 					`[{"id":"residential","name":"Updated IP","description":"Updated","price_cents":6000,"quarter_price_cents":17000,"annual_price_cents":60000,"enabled":false}]`,
@@ -1595,9 +1607,11 @@ func TestGuardianLifecycle(t *testing.T) {
 					RenewableAccountEnabled:    true,
 					AccountRenewalPriceCents:   22000,
 					AccountRenewalQuarterCents: 62000,
+					AccountRenewalAnnualCents:  240000,
 					InvoiceEnabled:             true,
 					Enabled:                    true,
 				}
+				// Simulate a previously saved bundle with nonzero long-term prices.
 				require.NoError(t, acctSvc.Validate())
 				assert.Equal(t, "optional", acctSvc.IPMode)
 				assert.False(t, acctSvc.IPEnabled)
@@ -1646,21 +1660,107 @@ func TestGuardianLifecycle(t *testing.T) {
 				var csWithIP model.GuardianCustomerService
 				require.NoError(t, db.First(&csWithIP, deliveredWithIP.CustomerServiceID).Error)
 				// Both account and standalone IP renewals use the platform catalog.
+				var catalog struct {
+					Data struct {
+						Services []model.GuardianService `json:"services"`
+					} `json:"data"`
+				}
+				require.NoError(t, common.Unmarshal(request("GET", "/api/guardian/services", "", "").Body.Bytes(), &catalog))
+				legacy, err := model.GetGuardianRenewalQuote(buyerID, csWithIP.ID)
+				require.NoError(t, err)
+				var listing model.GuardianService
+				for _, svc := range catalog.Data.Services {
+					if svc.ID == acctSvc.ID {
+						listing = svc
+						break
+					}
+				}
+				for _, shown := range []model.GuardianService{listing, legacy.Service} {
+					require.Len(t, shown.IPOptions, 1)
+					assert.EqualValues(t, 6000, shown.IPOptions[0].PriceCents)
+					assert.Zero(t, shown.IPOptions[0].QuarterPriceCents)
+					assert.Zero(t, shown.IPOptions[0].AnnualPriceCents)
+					assert.EqualValues(t, 22000, shown.AccountRenewalPriceCents)
+					assert.Zero(t, shown.AccountRenewalQuarterCents)
+					assert.Zero(t, shown.AccountRenewalAnnualCents)
+				}
+				var stored model.GuardianService
+				require.NoError(t, db.First(&stored, acctSvc.ID).Error)
+				assert.Equal(t, model.GuardianIPOptions{optIP}, stored.IPOptions)
+				assert.EqualValues(t, 62000, stored.AccountRenewalQuarterCents)
+				assert.EqualValues(t, 240000, stored.AccountRenewalAnnualCents)
 				quoteResp, err := model.GetGuardianCustomerServiceRenewalQuote(buyerID, csWithIP.ID)
 				require.NoError(t, err)
 				require.Len(t, quoteResp.Items, 2)
 				var acctItemID, ipItemID int
 				for _, iq := range quoteResp.Items {
+					require.Len(t, iq.Periods, 1)
+					assert.Equal(t, "monthly", iq.Periods[0].BillingPeriod)
+					assert.Equal(t, 1, iq.Periods[0].PeriodMonths)
 					if iq.Item.ItemType == model.GuardianItemTypeFinishedAccount {
 						acctItemID = iq.Item.ID
-						require.NotEmpty(t, iq.Periods)
 						assert.EqualValues(t, 22000, iq.Periods[0].AmountCents)
 					} else if iq.Item.ItemType == model.GuardianItemTypeIP {
 						ipItemID = iq.Item.ID
+						assert.EqualValues(t, 6000, iq.Periods[0].AmountCents)
 					}
 				}
 				require.Greater(t, acctItemID, 0)
 				require.Greater(t, ipItemID, 0)
+
+				// Even an exact old quote must fail atomically if one line is no longer sold.
+				mixed := model.GuardianRenewalOrderRequest{
+					CustomerServiceID: csWithIP.ID, PaymentMethod: "alipay",
+					ContactType: "telegram", Contact: "@optbuyer",
+					AcceptAfterSalesTerms: true, AfterSalesTerms: "test terms",
+					Items: []model.GuardianRenewalOrderItemRequest{
+						{CustomerServiceItemID: acctItemID}, {CustomerServiceItemID: ipItemID},
+					},
+				}
+				var before, after []model.GuardianCustomerServiceItem
+				require.NoError(t, db.Where("customer_service_id = ?", csWithIP.ID).Order("id").Find(&before).Error)
+				for _, tc := range []struct {
+					account, ip string
+					total       int64
+				}{
+					{"monthly", "quarterly", 38500}, {"monthly", "yearly", 82000},
+					{"quarterly", "monthly", 68000}, {"yearly", "monthly", 246000},
+				} {
+					mixed.Items[0].BillingPeriod, mixed.Items[1].BillingPeriod = tc.account, tc.ip
+					mixed.ExpectedAmountCents = &tc.total
+					_, err = model.CreateGuardianRenewalOrder(buyerID, mixed)
+					require.ErrorContains(t, err, "未开放")
+				}
+				offsiteIP := model.GuardianOffsiteRequest{
+					RequestID: "05444dd5-986b-4726-af77-61649685efce", Received: true, Status: "paid",
+					UserID: buyerID, ServiceID: acctSvc.ID, CustomerServiceID: csWithIP.ID,
+					Items: []model.GuardianRenewalOrderItemRequest{{CustomerServiceItemID: ipItemID, BillingPeriod: "quarterly"}},
+				}
+				_, err = model.CreateGuardianOffsiteOrder(adminID, offsiteIP, nil)
+				require.ErrorContains(t, err, "暂不支持站外 IP 续费")
+				var count int64
+				require.NoError(t, db.Model(&model.GuardianServiceOrder{}).Where("customer_service_id = ? AND order_kind = ?", csWithIP.ID, "renewal").Count(&count).Error)
+				assert.Zero(t, count)
+				require.NoError(t, db.Model(&model.GuardianOrderRenewalItem{}).Where("customer_service_id = ?", csWithIP.ID).Count(&count).Error)
+				assert.Zero(t, count)
+				require.NoError(t, db.Where("customer_service_id = ?", csWithIP.ID).Order("id").Find(&after).Error)
+				assert.Equal(t, before, after)
+				mixed.Items[0].BillingPeriod, mixed.Items[1].BillingPeriod = "monthly", "monthly"
+				mixedExpected := int64(28000)
+				mixed.ExpectedAmountCents = &mixedExpected
+				mixedOrder, err := model.CreateGuardianRenewalOrder(buyerID, mixed)
+				require.NoError(t, err)
+				assert.EqualValues(t, 28000, mixedOrder.AmountCents)
+				assert.EqualValues(t, 6000, mixedOrder.IPOptionPriceCents)
+				require.Len(t, mixedOrder.RenewalItems, 2)
+				assert.EqualValues(t, 22000, mixedOrder.RenewalItems[0].AmountCents)
+				assert.EqualValues(t, 6000, mixedOrder.RenewalItems[1].AmountCents)
+				for _, item := range mixedOrder.RenewalItems {
+					assert.Equal(t, "monthly", item.BillingPeriod)
+					assert.Equal(t, 1, item.PeriodMonths)
+				}
+				_, err = model.CancelGuardianOrder(buyerID, mixedOrder.ID)
+				require.NoError(t, err)
 
 				ipExpected := int64(6000)
 				pureIPOrder, err := model.CreateGuardianRenewalOrder(buyerID, model.GuardianRenewalOrderRequest{
@@ -1673,6 +1773,7 @@ func TestGuardianLifecycle(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, "renewal", pureIPOrder.OrderKind)
 				assert.EqualValues(t, 6000, pureIPOrder.AmountCents)
+				assert.Equal(t, "monthly", pureIPOrder.IPBillingPeriod)
 
 				// Duplicate pending renewal on same item is rejected.
 				_, err = model.CreateGuardianRenewalOrder(buyerID, model.GuardianRenewalOrderRequest{
@@ -1713,6 +1814,25 @@ func TestGuardianLifecycle(t *testing.T) {
 				assert.Equal(t, "renewal", renReceipt.OrderKind)
 				require.Len(t, renReceipt.LineItems, 1)
 				assert.EqualValues(t, 6000, renReceipt.LineItems[0].AmountCents)
+				// A previously paid renewal still fulfills its original three months.
+				oldOrder := model.GuardianServiceOrder{
+					TradeNo: "legacy-ip-" + suffix, UserID: buyerID, ServiceID: acctSvc.ID, CustomerServiceID: csWithIP.ID,
+					OrderKind: "renewal", Status: "paid", PaidAt: time.Now().Unix(), AmountCents: 16500,
+					IPOptionID: optIP.ID, IPBillingPeriod: "quarterly", IPOptionPriceCents: 16500,
+				}
+				require.NoError(t, db.Create(&oldOrder).Error)
+				require.NoError(t, db.Create(&model.GuardianOrderRenewalItem{
+					OrderID: oldOrder.ID, CustomerServiceID: csWithIP.ID, CustomerServiceItemID: ipItemID, ItemType: model.GuardianItemTypeIP,
+					BillingPeriod: "quarterly", PeriodMonths: 3, BeforeExpiresAt: ipAfter.ExpiresAt, AmountCents: 16500,
+				}).Error)
+				fulfilled, err := model.ConfirmGuardianRenewalOrder(oldOrder.ID, adminID, model.GuardianConfirmRenewalRequest{})
+				require.NoError(t, err)
+				require.Len(t, fulfilled.RenewalItems, 1)
+				assert.Equal(t, model.AddBeijingMonths(ipAfter.ExpiresAt, 3), fulfilled.RenewalItems[0].AppliedExpiresAt)
+				oldReceipt, err := model.GetGuardianReceipt(oldOrder.ID, buyerID, false)
+				require.NoError(t, err)
+				assert.Equal(t, "quarterly", oldReceipt.IPBillingPeriod)
+				assert.EqualValues(t, 16500, oldReceipt.IPOptionPriceCents)
 
 				// 4. Overseas Mac bundled renewal (machine + account in one order) & single account renewal!
 				macSvc := model.GuardianService{
@@ -1720,6 +1840,7 @@ func TestGuardianLifecycle(t *testing.T) {
 					Route:                 "mac_mini",
 					PriceCents:            50000,
 					QuarterPriceCents:     140000,
+					AnnualPriceCents:      500000,
 					ClaudeMaxPriceCents:   28000,
 					ClaudeMaxRenewalCents: 24000,
 					Enabled:               true,
@@ -1746,6 +1867,14 @@ func TestGuardianLifecycle(t *testing.T) {
 				assert.Equal(t, "kr-mac-099", macItems[0].ResourceRef)
 				assert.Equal(t, model.GuardianItemTypeMacAccount, macItems[1].ItemType)
 				assert.Equal(t, "claude_max", macItems[1].PlanCode)
+				macQuote, err := model.GetGuardianCustomerServiceRenewalQuote(buyerID, deliveredMac.CustomerServiceID)
+				require.NoError(t, err)
+				require.Len(t, macQuote.Items, 2)
+				require.Len(t, macQuote.Items[0].Periods, 3)
+				assert.Equal(t, "yearly", macQuote.Items[0].Periods[2].BillingPeriod)
+				assert.EqualValues(t, 500000, macQuote.Items[0].Periods[2].AmountCents)
+				require.Len(t, macQuote.Items[1].Periods, 1)
+				assert.Equal(t, "monthly", macQuote.Items[1].Periods[0].BillingPeriod)
 
 				// Bundled Mac machine (quarterly 140000) + Mac Claude MAX account (override renewal 24000) = 164000!
 				bundleExpected := int64(140000 + 24000)
@@ -1906,7 +2035,9 @@ func TestGuardianLifecycle(t *testing.T) {
 				_, err = model.ConfirmGuardianRenewalOrder(next.ID, admin, model.GuardianConfirmRenewalRequest{})
 				require.NoError(t, err)
 				require.NoError(t, db.First(&machine, machine.ID).Error)
-				assert.Equal(t, model.AddBeijingMonths(items[0].ExpiresAt, 2), machine.ExpiresAt)
+				// Two separate renewals clamp at each month end, including February.
+				twiceRenewed := model.AddBeijingMonths(model.AddBeijingMonths(items[0].ExpiresAt, 1), 1)
+				assert.Equal(t, twiceRenewed, machine.ExpiresAt)
 				_, err = model.UpdateGuardianOrder(linked.ID, admin, "refunded", "")
 				require.NoError(t, err)
 				receipt, err := model.GetGuardianReceipt(linked.ID, buyer, false)
@@ -1976,7 +2107,7 @@ func TestGuardianLifecycle(t *testing.T) {
 				assert.Equal(t, "Work account", account.Label)
 				assert.EqualValues(t, model.AddBeijingMonths(model.AddBeijingMonths(items[1].ExpiresAt, 1), 1), account.ExpiresAt)
 				require.NoError(t, db.First(&machine, machine.ID).Error)
-				assert.EqualValues(t, model.AddBeijingMonths(items[0].ExpiresAt, 2), machine.ExpiresAt)
+				assert.EqualValues(t, twiceRenewed, machine.ExpiresAt)
 				finished := model.GuardianService{Title: "Offsite account", Route: "vps", Enabled: true, RenewableAccountEnabled: true, PriceCents: 20000, AccountRenewalPriceCents: 19000}
 				require.NoError(t, db.Create(&finished).Error)
 				first := model.ExternalRevenueRecord{Source: "wechat", AmountMinor: 19050, Currency: "CNY", Status: "active", Version: 1, OccurredAt: now - 100}
@@ -2044,8 +2175,7 @@ func TestGuardianLifecycle(t *testing.T) {
 				require.NoError(t, err)
 				assert.NotContains(t, string(snapshot), "updated-private-value")
 				assert.NotContains(t, string(snapshot), "proof")
-				// Old catalog accounts inherit the explicitly configured base tier. Extra tiers
-				// only have monthly prices and may not borrow the base quarter/year rate.
+				// Restoring an old plan with positive long-term prices must not reopen those terms.
 				profile, err := model.GetGuardianCustomerServiceRenewalQuote(buyer, delivered.CustomerServiceID)
 				require.NoError(t, err)
 				require.Len(t, profile.Items, 1)
@@ -2053,12 +2183,35 @@ func TestGuardianLifecycle(t *testing.T) {
 				finished.FinishedAccountPlan = "claude_pro"
 				finished.ClaudeMaxRenewalCents = 30000
 				finished.AccountRenewalQuarterCents = 49900
+				finished.AccountRenewalAnnualCents = 199900
 				require.NoError(t, finished.Validate())
 				require.NoError(t, db.Save(&finished).Error)
 				profile, err = model.GetGuardianCustomerServiceRenewalQuote(buyer, delivered.CustomerServiceID)
 				require.NoError(t, err)
-				require.Len(t, profile.Items[0].Periods, 2)
+				require.Len(t, profile.Items[0].Periods, 1)
+				assert.Equal(t, "monthly", profile.Items[0].Periods[0].BillingPeriod)
 				require.Equal(t, []model.GuardianRenewalTierQuote{{PlanCode: "claude_pro", AmountCents: 19000}, {PlanCode: "claude_max", AmountCents: 30000}}, profile.Items[0].Tiers)
+				accountRenewal := model.GuardianOffsiteRequest{
+					RequestID: "85444dd5-986b-4726-af77-61649685efce", Received: true, Status: "delivered",
+					UserID: buyer, ServiceID: finished.ID, CustomerServiceID: delivered.CustomerServiceID,
+					Items: []model.GuardianRenewalOrderItemRequest{{CustomerServiceItemID: profile.Items[0].Item.ID}},
+				}
+				revenue := model.ExternalRevenueRecord{Source: "wechat", AmountMinor: 18800, Currency: "CNY", Status: "active", Version: 1, OccurredAt: now}
+				for _, period := range []string{"quarterly", "yearly"} {
+					accountRenewal.Items[0].BillingPeriod = period
+					_, err = model.CreateGuardianOffsiteOrder(admin, accountRenewal, &revenue)
+					require.ErrorContains(t, err, "未开放")
+					assert.Zero(t, revenue.Id)
+					assert.Nil(t, revenue.GuardianTradeNo)
+				}
+				var createdCount int64
+				require.NoError(t, db.Model(&model.GuardianServiceOrder{}).Where("customer_service_id = ? AND order_kind = ?", delivered.CustomerServiceID, "renewal").Count(&createdCount).Error)
+				assert.Zero(t, createdCount)
+				accountRenewal.Items[0].BillingPeriod = "monthly"
+				registered, err := model.CreateGuardianOffsiteOrder(admin, accountRenewal, &revenue)
+				require.NoError(t, err)
+				assert.EqualValues(t, 19000, registered.ReferenceAmountCents)
+				assert.EqualValues(t, 18800, registered.AmountCents)
 				switchRequest.CustomerServiceID = delivered.CustomerServiceID
 				targetPrice = 30000
 				switchRequest.Items = []model.GuardianRenewalOrderItemRequest{{CustomerServiceItemID: profile.Items[0].Item.ID, BillingPeriod: "quarterly", CurrentPlanCode: "claude_pro", TargetPlanCode: "claude_max"}}

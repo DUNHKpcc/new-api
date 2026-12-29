@@ -32,6 +32,7 @@ import { api } from '@/lib/api'
 
 import { CheckoutDialog } from '../components/checkout-dialog'
 import { GuardianCustomerServices } from '../components/customer-services'
+import { RenewalCheckoutDialog } from '../components/renewal-checkout-dialog'
 import {
   computeRecommendedRenewalExpiry,
   formatBeijingTimestamp,
@@ -128,9 +129,162 @@ it('shows optional IP add-ons without forcing IP selection and supports adding o
   await userEvent.click(screen.getByText('US Residential IP'))
   // Selecting IP updates total to 350 + 60 = 410.
   expect(screen.getByRole('button', { name: /410/ })).toBeVisible()
+  expect(
+    screen.queryByRole('radio', { name: /Quarterly|Yearly/ })
+  ).not.toBeInTheDocument()
 
   await userEvent.click(screen.getByText('No IP add-on'))
   expect(screen.getByRole('button', { name: /350/ })).toBeVisible()
+})
+
+function renderLegacyBundleRenewal(initialItemIds: number[]) {
+  const item = {
+    customer_service_id: 7,
+    user_id: 1,
+    plan_code: '',
+    resource_ref: '',
+    status: 'active' as const,
+    expires_at: 1892188800,
+    last_renewed_order_id: 0,
+    created_at: 1,
+    updated_at: 1,
+  }
+  const monthly = {
+    billing_period: 'monthly' as const,
+    period_months: 1,
+    recommended_expires_at: 1894867200,
+  }
+  const quarterly = {
+    billing_period: 'quarterly' as const,
+    period_months: 3,
+    recommended_expires_at: 1899964800,
+  }
+  const yearly = {
+    billing_period: 'yearly' as const,
+    period_months: 12,
+    recommended_expires_at: 1923724800,
+  }
+  const data: GuardianCustomerServiceRenewalQuoteResponse = {
+    purchase_enabled: true,
+    pay_methods: [{ type: 'alipay', name: 'Alipay' }],
+    quote: {
+      service_title: 'Premium AI Pro',
+      service_route: 'any',
+      invoice_enabled: false,
+      after_sales_terms: 'Terms',
+      default_contact_type: 'telegram',
+      default_contact: '@buyer',
+      customer_service: {
+        id: 7,
+        user_id: 1,
+        service_id: 2,
+        initial_order_id: 100,
+        title: 'Premium AI Pro',
+        kind: 'deployment',
+        asset_label: '',
+        status: 'active',
+        source: 'order',
+        created_at: 1,
+        updated_at: 1,
+      },
+      items: [
+        {
+          item: {
+            ...item,
+            id: 71,
+            item_type: 'finished_account',
+            label: 'Claude Pro',
+          },
+          renewable: true,
+          periods: [
+            { ...quarterly, amount_cents: 142200 },
+            { ...yearly, amount_cents: 568800 },
+            { ...monthly, amount_cents: 47400 },
+          ],
+        },
+        {
+          item: {
+            ...item,
+            id: 72,
+            item_type: 'ip',
+            label: 'Home IP',
+            plan_code: 'home',
+          },
+          renewable: true,
+          periods: [
+            { ...yearly, amount_cents: 51990 },
+            { ...quarterly, amount_cents: 19990 },
+            { ...monthly, amount_cents: 6990 },
+          ],
+        },
+        {
+          item: {
+            ...item,
+            id: 73,
+            item_type: 'ip',
+            label: 'Legacy IP',
+            plan_code: 'old',
+          },
+          renewable: true,
+          periods: [{ ...yearly, amount_cents: 51990 }],
+        },
+      ],
+    },
+  }
+  client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <RenewalCheckoutDialog
+        data={data}
+        initialItemIds={initialItemIds}
+        onClose={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+}
+
+it('does not charge a different item when the requested IP has no monthly quote', async () => {
+  renderLegacyBundleRenewal([73])
+  expect(screen.getByRole('checkbox', { name: /Claude Pro/ })).not.toBeChecked()
+  expect(screen.getByRole('checkbox', { name: /Home IP/ })).not.toBeChecked()
+  await userEvent.click(
+    screen.getByRole('checkbox', {
+      name: 'I have read and agree to the after-sales terms',
+    })
+  )
+  expect(screen.getByRole('button', { name: 'Pay ¥0' })).toBeDisabled()
+})
+
+it('submits only monthly IP and account amounts when a stale bundle quote lists longer periods first', async () => {
+  const post = vi.spyOn(api, 'post').mockRejectedValue(new Error('test only'))
+  renderLegacyBundleRenewal([71, 72, 73])
+  expect(screen.queryAllByLabelText('Renewal period')).toHaveLength(0)
+  expect(screen.getAllByText('Monthly payment')).toHaveLength(2)
+  expect(screen.getByRole('checkbox', { name: /Legacy IP/ })).toHaveAttribute(
+    'aria-disabled',
+    'true'
+  )
+  expect(
+    screen.queryByRole('option', { name: /Quarterly|Yearly/ })
+  ).not.toBeInTheDocument()
+  await userEvent.click(
+    screen.getByRole('checkbox', {
+      name: 'I have read and agree to the after-sales terms',
+    })
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Pay ¥543.90' }))
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/guardian/orders/renewal',
+      expect.objectContaining({
+        items: [
+          { customer_service_item_id: 71, billing_period: 'monthly' },
+          { customer_service_item_id: 72, billing_period: 'monthly' },
+        ],
+        expected_amount_cents: 54390,
+      })
+    )
+  )
 })
 
 it('supports bundled renewal for overseas Mac machine and account items', async () => {
@@ -199,6 +353,18 @@ it('supports bundled renewal for overseas Mac machine and account items', async 
               amount_cents: 50000,
               recommended_expires_at: futureUnix + 30 * 86400,
             },
+            {
+              billing_period: 'quarterly',
+              period_months: 3,
+              amount_cents: 135000,
+              recommended_expires_at: futureUnix + 90 * 86400,
+            },
+            {
+              billing_period: 'yearly',
+              period_months: 12,
+              amount_cents: 500000,
+              recommended_expires_at: futureUnix + 365 * 86400,
+            },
           ],
         },
         {
@@ -247,6 +413,12 @@ it('supports bundled renewal for overseas Mac machine and account items', async 
   )
   // Combined total = 500 + 240 = 740.
   expect(screen.getByRole('button', { name: /740/ })).toBeVisible()
+  const machinePeriod = screen.getByRole('combobox', { name: 'Renewal period' })
+  await userEvent.selectOptions(machinePeriod, 'quarterly')
+  expect(screen.getByRole('button', { name: 'Pay ¥1,590' })).toBeVisible()
+  await userEvent.selectOptions(machinePeriod, 'yearly')
+  expect(screen.getByRole('button', { name: 'Pay ¥5,240' })).toBeVisible()
+  await userEvent.selectOptions(machinePeriod, 'monthly')
   const tier = screen.getByLabelText('Renewal tier for Claude MAX')
   expect(tier).toHaveValue('claude_max')
   await userEvent.selectOptions(tier, 'claude_pro')
@@ -293,6 +465,7 @@ it('renders renewal receipt line items cleanly without zero-price base line', ()
   })
   expect(html).toContain('Renewal payment receipt')
   expect(html).toContain('US Residential IP (ip-01)')
+  expect(html).toContain('Quarterly')
   expect(html).not.toContain('Finished Account')
 })
 

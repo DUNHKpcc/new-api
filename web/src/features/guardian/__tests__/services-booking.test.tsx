@@ -588,8 +588,8 @@ it('keeps IP choices off cards and shows them after booking', async () => {
     expect(dialog.getByRole('radio', { name: /Datacenter IP/ })).toBeVisible()
     expect(dialog.queryByText('Hidden IP')).not.toBeInTheDocument()
     expect(
-      dialog.getByRole('radiogroup', { name: 'IP billing period' })
-    ).toBeVisible()
+      dialog.queryByRole('radiogroup', { name: 'IP billing period' })
+    ).not.toBeInTheDocument()
   } finally {
     catalog.services[0] = original
   }

@@ -62,24 +62,20 @@ func (options GuardianIPOptions) Validate() error {
 		if option.Name == "" || utf8.RuneCountInString(option.Name) > 128 || utf8.RuneCountInString(option.Description) > 1000 {
 			return errors.New("IP 加购名称须为 1–128 字，说明最多 1000 字")
 		}
-		for _, price := range []int64{option.PriceCents, option.QuarterPriceCents, option.AnnualPriceCents} {
-			if price < 1 || price > 10000000 {
-				return errors.New("IP 月、季、年价格均须在 0.01 至 100000 元之间")
-			}
+		if option.PriceCents < 1 || option.PriceCents > 10000000 {
+			return errors.New("IP 月付价格须在 0.01 至 100000 元之间")
+		}
+		// Legacy prices can round-trip through the admin editor but are never quoted.
+		if option.QuarterPriceCents < 0 || option.QuarterPriceCents > 10000000 || option.AnnualPriceCents < 0 || option.AnnualPriceCents > 10000000 {
+			return errors.New("IP 周期价格须在 0 至 100000 元之间")
 		}
 	}
 	return nil
 }
 
 func (option GuardianIPOption) PeriodPrice(period string) (int64, error) {
-	switch period {
-	case "monthly":
-		return option.PriceCents, nil
-	case "quarterly":
-		return option.QuarterPriceCents, nil
-	case "yearly":
-		return option.AnnualPriceCents, nil
-	default:
-		return 0, errors.New("请选择 IP 月付、季付或年付")
+	if period != "monthly" || option.PriceCents <= 0 {
+		return 0, errors.New("该 IP 付款周期尚未开放")
 	}
+	return option.PriceCents, nil
 }

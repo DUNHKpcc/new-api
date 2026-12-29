@@ -34,6 +34,115 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('saves a new bundle with only monthly account and IP prices', async () => {
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true, data: product } })
+  const client = new QueryClient()
+  render(
+    <QueryClientProvider client={client}>
+      <GuardianServiceDialog onClose={vi.fn()} onSaved={vi.fn()} />
+    </QueryClientProvider>
+  )
+  await userEvent.type(screen.getByLabelText('Service name'), 'New listing')
+  await userEvent.type(screen.getByLabelText('Price (CNY)'), '798')
+  await userEvent.selectOptions(
+    screen.getByLabelText('Claude Suite category'),
+    'guardian:bundle'
+  )
+  await userEvent.click(
+    screen.getByRole('switch', { name: 'Includes renewable finished account' })
+  )
+  await userEvent.type(
+    screen.getByLabelText('Monthly renewal price (CNY)'),
+    '474'
+  )
+  await userEvent.selectOptions(
+    screen.getByLabelText('IP add-on mode'),
+    'optional'
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Add IP option' }))
+  await userEvent.type(
+    screen.getByLabelText('Name', { exact: true }),
+    'Home IP'
+  )
+  await userEvent.type(screen.getByLabelText('Monthly price (CNY)'), '69.90')
+  expect(
+    screen.queryAllByLabelText(/^(Quarterly|Annual) (renewal )?price/)
+  ).toHaveLength(0)
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(post).toHaveBeenCalledOnce())
+  expect(post.mock.calls[0][1]).toMatchObject({
+    tags: ['guardian:bundle'],
+    price_cents: 79800,
+    renewable_account_enabled: true,
+    account_renewal_price_cents: 47400,
+    account_renewal_quarter_cents: 0,
+    account_renewal_annual_cents: 0,
+    ip_options: [
+      { price_cents: 6990, quarter_price_cents: 0, annual_price_cents: 0 },
+    ],
+  })
+  client.clear()
+})
+
+it('keeps legacy prices hidden and intact across manual category changes', async () => {
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true, data: product } })
+  const client = new QueryClient()
+  const legacy = {
+    ...product,
+    title: 'Claude Max',
+    renewable_account_enabled: true,
+    account_renewal_price_cents: 186900,
+    account_renewal_quarter_cents: 560700,
+    account_renewal_annual_cents: 2242800,
+    ip_options: [
+      {
+        id: 'home',
+        name: 'Home IP',
+        description: '',
+        enabled: true,
+        renewal_enabled: true,
+        price_cents: 5000,
+        quarter_price_cents: 14000,
+        annual_price_cents: 50000,
+      },
+    ],
+  }
+  render(
+    <QueryClientProvider client={client}>
+      <GuardianServiceDialog
+        service={legacy}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  const category = screen.getByLabelText('Claude Suite category')
+  expect(
+    screen.queryAllByLabelText(/^(Quarterly|Annual) (renewal )?price/)
+  ).toHaveLength(0)
+  await userEvent.selectOptions(category, 'guardian:custom')
+  expect(
+    screen.queryAllByLabelText(/^(Quarterly|Annual) (renewal )?price/)
+  ).toHaveLength(0)
+  await userEvent.selectOptions(category, '')
+  expect(
+    screen.queryAllByLabelText(/^(Quarterly|Annual) (renewal )?price/)
+  ).toHaveLength(0)
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(put).toHaveBeenCalledOnce())
+  expect(put.mock.calls[0][1]).toMatchObject({
+    account_renewal_price_cents: 186900,
+    account_renewal_quarter_cents: 560700,
+    account_renewal_annual_cents: 2242800,
+    ip_options: legacy.ip_options,
+  })
+  client.clear()
+})
+
 it('lets administrators add, edit, disable and remove IP options', async () => {
   const put = vi
     .spyOn(api, 'put')
@@ -67,8 +176,10 @@ it('lets administrators add, edit, disable and remove IP options', async () => {
     ),
     '50.25'
   )
-  await userEvent.type(screen.getByLabelText('Quarterly price (CNY)'), '140')
-  await userEvent.type(screen.getByLabelText('Annual price (CNY)'), '500')
+  expect(
+    screen.queryByLabelText('Quarterly price (CNY)')
+  ).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Annual price (CNY)')).not.toBeInTheDocument()
   await userEvent.selectOptions(
     screen.getByLabelText('IP add-on mode'),
     'required'
@@ -84,8 +195,8 @@ it('lets administrators add, edit, disable and remove IP options', async () => {
       name: 'Residential IP',
       description: 'One month',
       price_cents: 5025,
-      quarter_price_cents: 14000,
-      annual_price_cents: 50000,
+      quarter_price_cents: 0,
+      annual_price_cents: 0,
       enabled: true,
       renewal_enabled: true,
     },
