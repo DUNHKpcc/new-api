@@ -3,9 +3,15 @@ package controller
 import (
 	"net/http"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
+
+func GetIntelligenceIndex(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	common.ApiSuccess(c, service.GetIntelligenceIndex())
+}
 
 func GetRankings(c *gin.Context) {
 	result, err := service.GetDisplayRankingsSnapshot(c.DefaultQuery("period", "week"))

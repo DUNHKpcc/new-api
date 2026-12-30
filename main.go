@@ -113,6 +113,10 @@ func main() {
 	// endpoint inference can read cached route settings on first request.
 	model.GetPricing()
 
+	indexContext, stopIndexRefresh := context.WithCancel(context.Background())
+	defer stopIndexRefresh()
+	go service.SyncIntelligenceIndex(indexContext)
+
 	// 热更新配置
 	go model.SyncOptions(common.SyncFrequency)
 	go controller.SyncTaskPlugins()
