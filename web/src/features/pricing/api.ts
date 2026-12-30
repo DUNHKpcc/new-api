@@ -29,3 +29,27 @@ export async function getPricing(): Promise<PricingData> {
   const res = await api.get('/api/pricing')
   return res.data
 }
+
+export interface IntelligenceIndexModel {
+  name: string
+  slug: string
+  creator: string
+  color: string
+  score: number
+}
+
+export interface IntelligenceIndex {
+  version: number
+  updated_at: number
+  stale: boolean
+  models: IntelligenceIndexModel[]
+}
+
+export async function getIntelligenceIndex() {
+  const res = await api.get<{
+    success: boolean
+    message?: string
+    data: IntelligenceIndex | null
+  }>('/api/pricing/intelligence-index', { skipErrorHandler: true })
+  return res.data
+}

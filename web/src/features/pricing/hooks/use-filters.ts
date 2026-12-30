@@ -33,7 +33,7 @@ import {
 import { filterAndSortModels, extractAllTags } from '../lib/filters'
 import type { PricingModel, TokenUnit } from '../types'
 
-type FilterState = {
+export type FilterState = {
   search?: string
   sort?: string
   vendor?: string
@@ -204,6 +204,7 @@ export function useFilters(models: PricingModel[]) {
   }, [updateFilters])
 
   return {
+    filterState,
     searchInput,
     sortBy,
     vendorFilter,
