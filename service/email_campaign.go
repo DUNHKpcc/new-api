@@ -30,7 +30,9 @@ var campaignEmailTemplate = template.Must(template.New("campaign-email").Parse(`
 {{else}}<body style="margin:0;background:#f5f5f5;font-family:Arial,sans-serif;color:#202020">
 <table role="presentation" width="100%"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" style="width:100%;max-width:560px;table-layout:fixed;background:white;border:1px solid #ddd"><tr><td style="padding:28px">
-<img src="{{.LogoURL}}" width="48" height="48" alt="{{.SystemName}}" style="display:block;width:48px;height:48px;border:0">
+<span style="display:block;width:48px;height:48px;background:#fff;border-radius:25%">
+  <img src="{{.LogoURL}}" width="48" height="48" alt="{{.SystemName}}" style="display:block;width:48px;height:48px;border:0;border-radius:50%">
+</span>
 <p style="color:#666;font-size:14px">{{.SystemName}} · {{.Category}}</p>
 <h1 style="font-size:24px;line-height:1.4">{{.Subject}}</h1>
 {{range .Paragraphs}}<p style="line-height:1.8;overflow-wrap:anywhere">{{.}}</p>{{end}}

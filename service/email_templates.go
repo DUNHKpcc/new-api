@@ -68,7 +68,9 @@ var verificationEmailTemplate = template.Must(template.New("verification-email")
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td width="56" valign="middle">
-                    <img src="cid:logo@notification" width="48" height="48" alt="DPCC API" style="display:block;width:48px;height:48px;border:0;">
+                    <span style="display:block;width:48px;height:48px;background:#fff;border-radius:25%;">
+                      <img src="cid:logo@notification" width="48" height="48" alt="DPCC API" style="display:block;width:48px;height:48px;border:0;border-radius:50%;">
+                    </span>
                   </td>
                   <td valign="middle" style="padding-left:12px;font-family:Georgia,'Times New Roman',serif;font-size:20px;font-weight:bold;color:#141413;">
                     DPCC API
