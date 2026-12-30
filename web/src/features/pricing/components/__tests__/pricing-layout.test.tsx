@@ -34,7 +34,8 @@ import { I18nextProvider, initReactI18next } from 'react-i18next'
 import type { PlanRecord } from '@/features/subscriptions/types'
 
 import type { PricingModel } from '../../types'
-import { PricingPageTop } from '../pricing-page-top'
+import { PricingLayout } from '../pricing-layout'
+import { SubscriptionPlanEstimate } from '../subscription-plan-estimate'
 
 const estimateModel: PricingModel = {
   id: 10,
@@ -85,14 +86,9 @@ const plans: PlanRecord[] = [
   },
 ]
 
-async function renderPricingPageTop(
+async function renderPricingLayout(
   records: PlanRecord[],
-  isAuthenticated = false,
-  estimateProps?: {
-    models: PricingModel[]
-    quotaPerUnit: number
-    subscriptionDisplayModels: string
-  }
+  isAuthenticated = false
 ) {
   const i18n = createInstance()
   await i18n.use(initReactI18next).init({
@@ -102,21 +98,20 @@ async function renderPricingPageTop(
     returnNull: false,
   })
 
-  const TestPage = () =>
-    createElement(
-      I18nextProvider,
-      { i18n },
-      createElement(PricingPageTop, {
-        plans: records,
-        isAuthenticated,
-        models: estimateProps?.models,
-        quotaPerUnit: estimateProps?.quotaPerUnit,
-        subscriptionDisplayModels: estimateProps?.subscriptionDisplayModels,
-        searchInput: '',
-        onSearchChange: () => undefined,
-        onClearSearch: () => undefined,
-      })
-    )
+  const TestPage = () => (
+    <I18nextProvider i18n={i18n}>
+      <PricingLayout
+        plans={records}
+        sidebar={<aside>Filter sidebar</aside>}
+        isAuthenticated={isAuthenticated}
+        searchInput=''
+        onSearchChange={() => undefined}
+        onClearSearch={() => undefined}
+      >
+        <div>Model list</div>
+      </PricingLayout>
+    </I18nextProvider>
+  )
 
   const rootRoute = createRootRoute()
   const routes = [
@@ -145,9 +140,28 @@ async function renderPricingPageTop(
   return renderToStaticMarkup(createElement(RouterProvider, { router }))
 }
 
-describe('pricing page top', () => {
+async function renderEstimate(model: PricingModel) {
+  const i18n = createInstance()
+  await i18n.use(initReactI18next).init({
+    lng: 'en',
+    resources: { en: { translation: {} } },
+    fallbackLng: false,
+  })
+  return renderToStaticMarkup(
+    <I18nextProvider i18n={i18n}>
+      <SubscriptionPlanEstimate
+        plan={plans[0].plan}
+        models={[model]}
+        quotaPerUnit={500_000}
+        subscriptionDisplayModels={JSON.stringify([model.model_name])}
+      />
+    </I18nextProvider>
+  )
+}
+
+describe('pricing layout', () => {
   test('replaces the model marketing header with the search field', async () => {
-    const markup = await renderPricingPageTop([])
+    const markup = await renderPricingLayout([])
 
     assert.doesNotMatch(markup, /<h1/)
     assert.doesNotMatch(markup, /Model Square/)
@@ -161,8 +175,8 @@ describe('pricing page top', () => {
     )
   })
 
-  test('shows every configured plan above the model search field', async () => {
-    const markup = await renderPricingPageTop(plans)
+  test('puts all configured plans after filters and models in the side column', async () => {
+    const markup = await renderPricingLayout(plans)
     const showcasePosition = markup.indexOf(
       'data-subscription-plan-showcase="true"'
     )
@@ -173,9 +187,11 @@ describe('pricing page top', () => {
     const searchPosition = markup.indexOf('aria-label="Search models"')
 
     assert.ok(showcasePosition >= 0)
-    assert.ok(accountRechargePosition > titlePosition)
-    assert.ok(accountRechargePosition < searchPosition)
-    assert.ok(searchPosition > showcasePosition)
+    assert.ok(accountRechargePosition > searchPosition)
+    assert.ok(accountRechargePosition < titlePosition)
+    assert.ok(searchPosition < markup.indexOf('Filter sidebar'))
+    assert.ok(markup.indexOf('Filter sidebar') < markup.indexOf('Model list'))
+    assert.ok(markup.indexOf('Model list') < showcasePosition)
     assert.match(markup, /data-subscription-plan-id="1"/)
     assert.match(markup, /data-subscription-plan-id="2"/)
     assert.match(markup, />Lite</)
@@ -185,29 +201,33 @@ describe('pricing page top', () => {
     assert.match(markup, /href="\/sign-in\?redirect=%2Fwallet"/)
     assert.match(markup, />Subscribe Now</)
     assert.doesNotMatch(markup, /cache hits per sample/)
-    assert.match(markup, /data-subscription-plan-carousel="true"/)
     assert.match(markup, /data-subscription-plan-card="unified"/)
-    assert.match(
-      markup,
-      /basis-\[68%\].*sm:basis-1\/2.*md:basis-1\/3.*xl:basis-1\/4/
-    )
-    assert.match(markup, /aria-label="Previous slide"/)
-    assert.match(markup, /aria-label="Next slide"/)
+    assert.doesNotMatch(markup, /data-subscription-plan-carousel/)
   })
 
   test('links authenticated subscribers directly to the wallet', async () => {
-    const markup = await renderPricingPageTop(plans, true)
+    const markup = await renderPricingLayout(plans, true)
 
     assert.match(markup, /href="\/wallet"/)
     assert.doesNotMatch(markup, /href="\/sign-in\?redirect=%2Fwallet"/)
   })
 
-  test('shows the total validity quota and configured model estimate', async () => {
-    const markup = await renderPricingPageTop(plans, false, {
-      models: [estimateModel],
-      quotaPerUnit: 500_000,
-      subscriptionDisplayModels: '["estimate-model"]',
-    })
+  test('keeps token estimates off the primary cards and opens them in place', async () => {
+    const markup = await renderPricingLayout(plans)
+    assert.doesNotMatch(
+      markup,
+      /data-subscription-(?:total-budget|token-estimates|estimate-model)/
+    )
+    assert.match(markup, /Monthly quota/)
+    assert.match(markup, /Unlimited Quota/)
+    assert.match(markup, /aria-haspopup="dialog"/)
+    assert.match(markup, />Usage estimates</)
+    assert.doesNotMatch(markup, /href="[^"]*estimate=/)
+    assert.doesNotMatch(markup, /lucide-crown|text-warning|bg-warning/)
+  })
+
+  test('shows the total validity quota and configured model estimate in the usage panel', async () => {
+    const markup = await renderEstimate(estimateModel)
 
     assert.match(markup, /data-subscription-total-budget="10"/)
     assert.match(markup, /data-subscription-reset-count="1"/)
@@ -223,11 +243,7 @@ describe('pricing page top', () => {
       billing_expr:
         '(param("service_tier") == "priority" ? 2 : 1) * tier("standard", p * 3 + cr * 0.3 + c * 15)',
     }
-    const markup = await renderPricingPageTop(plans, false, {
-      models: [exprModel],
-      quotaPerUnit: 500_000,
-      subscriptionDisplayModels: '["expr-model"]',
-    })
+    const markup = await renderEstimate(exprModel)
 
     assert.match(markup, /data-subscription-estimate-model="expr-model"/)
     assert.doesNotMatch(markup, /Not available/)

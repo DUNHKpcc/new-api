@@ -26,7 +26,8 @@ import { useAuthStore } from '@/stores/auth-store'
 import {
   LoadingSkeleton,
   EmptyState,
-  PricingPageTop,
+  PricingLayout,
+  IntelligenceIndexChart,
   PricingTable,
   PricingSidebar,
   PricingToolbar,
@@ -56,12 +57,11 @@ export function Pricing() {
     isLoading,
     priceRate,
     usdExchangeRate,
-    quotaPerUnit,
-    subscriptionDisplayModels,
-  } = usePricingData()
+  } = usePricingData(true, 5 * 60 * 1000)
   const subscriptionPlans = usePricingSubscriptionPlans()
 
   const {
+    filterState,
     searchInput,
     sortBy,
     vendorFilter,
@@ -155,79 +155,20 @@ export function Pricing() {
     )
   }
 
-  if (isLoading) {
-    return (
-      <PublicLayout showMainContainer={false}>
-        <div className={PUBLIC_PAGE_SURFACE_CLASS}>
-          <PageTransition className='mx-auto w-full max-w-[1800px] px-3 pt-16 pb-8 sm:px-6 sm:pt-20 sm:pb-10 xl:px-8'>
-            <PricingPageTop
-              plans={subscriptionPlans.plans}
-              plansLoading={subscriptionPlans.isLoading}
-              isAuthenticated={isAuthenticated}
-              models={models || []}
-              quotaPerUnit={quotaPerUnit}
-              subscriptionDisplayModels={subscriptionDisplayModels}
-              searchInput={searchInput}
-              onSearchChange={setSearchInput}
-              onClearSearch={clearSearch}
-            />
-            <LoadingSkeleton viewMode={viewMode} />
-          </PageTransition>
-        </div>
-      </PublicLayout>
-    )
-  }
-
   return (
     <PublicLayout showMainContainer={false}>
       <div className={PUBLIC_PAGE_SURFACE_CLASS}>
-        <PageTransition className='relative mx-auto w-full max-w-[1800px] px-3 pt-16 pb-8 sm:px-6 sm:pt-20 sm:pb-10 xl:px-8'>
-          <PricingPageTop
+        <PageTransition className='relative mx-auto w-full max-w-[1800px] space-y-4 px-3 pt-16 pb-8 sm:px-6 sm:pt-20 sm:pb-10 xl:px-8'>
+          <IntelligenceIndexChart models={models} search={filterState} />
+          <PricingLayout
             plans={subscriptionPlans.plans}
             plansLoading={subscriptionPlans.isLoading}
             isAuthenticated={isAuthenticated}
-            models={models || []}
-            quotaPerUnit={quotaPerUnit}
-            subscriptionDisplayModels={subscriptionDisplayModels}
             searchInput={searchInput}
             onSearchChange={setSearchInput}
             onClearSearch={clearSearch}
-          />
-
-          <div className='grid gap-4 xl:grid-cols-[280px_minmax(0,1fr)]'>
-            <PricingSidebar
-              quotaTypeFilter={quotaTypeFilter}
-              endpointTypeFilter={endpointTypeFilter}
-              vendorFilter={vendorFilter}
-              groupFilter={groupFilter}
-              tagFilter={tagFilter}
-              onQuotaTypeChange={setQuotaTypeFilter}
-              onEndpointTypeChange={setEndpointTypeFilter}
-              onVendorChange={setVendorFilter}
-              onGroupChange={setGroupFilter}
-              onTagChange={setTagFilter}
-              vendors={vendors || []}
-              groups={availableGroups}
-              groupRatios={groupRatio}
-              tags={availableTags}
-              models={models || []}
-              hasActiveFilters={hasActiveFilters}
-              onClearFilters={clearFilters}
-              className='hover-scrollbar sticky top-20 hidden max-h-[calc(100dvh-6rem)] self-start overflow-y-auto xl:block'
-            />
-
-            <main className='min-w-0 space-y-4'>
-              <PricingToolbar
-                filteredCount={filteredModels.length}
-                totalCount={models?.length}
-                sortBy={sortBy}
-                onSortChange={setSortBy}
-                tokenUnit={tokenUnit}
-                onTokenUnitChange={setTokenUnit}
-                showRechargePrice={showRechargePrice}
-                onRechargePriceChange={setShowRechargePrice}
-                viewMode={viewMode}
-                onViewModeChange={setViewMode}
+            sidebar={
+              <PricingSidebar
                 quotaTypeFilter={quotaTypeFilter}
                 endpointTypeFilter={endpointTypeFilter}
                 vendorFilter={vendorFilter}
@@ -244,13 +185,50 @@ export function Pricing() {
                 tags={availableTags}
                 models={models || []}
                 hasActiveFilters={hasActiveFilters}
-                activeFilterCount={activeFilterCount}
                 onClearFilters={clearFilters}
+                className='hover-scrollbar sticky top-20 hidden max-h-[calc(100dvh-6rem)] self-stretch overflow-y-auto xl:block'
               />
+            }
+          >
+            {isLoading ? (
+              <LoadingSkeleton viewMode={viewMode} />
+            ) : (
+              <>
+                <PricingToolbar
+                  filteredCount={filteredModels.length}
+                  totalCount={models?.length}
+                  sortBy={sortBy}
+                  onSortChange={setSortBy}
+                  tokenUnit={tokenUnit}
+                  onTokenUnitChange={setTokenUnit}
+                  showRechargePrice={showRechargePrice}
+                  onRechargePriceChange={setShowRechargePrice}
+                  viewMode={viewMode}
+                  onViewModeChange={setViewMode}
+                  quotaTypeFilter={quotaTypeFilter}
+                  endpointTypeFilter={endpointTypeFilter}
+                  vendorFilter={vendorFilter}
+                  groupFilter={groupFilter}
+                  tagFilter={tagFilter}
+                  onQuotaTypeChange={setQuotaTypeFilter}
+                  onEndpointTypeChange={setEndpointTypeFilter}
+                  onVendorChange={setVendorFilter}
+                  onGroupChange={setGroupFilter}
+                  onTagChange={setTagFilter}
+                  vendors={vendors || []}
+                  groups={availableGroups}
+                  groupRatios={groupRatio}
+                  tags={availableTags}
+                  models={models || []}
+                  hasActiveFilters={hasActiveFilters}
+                  activeFilterCount={activeFilterCount}
+                  onClearFilters={clearFilters}
+                />
 
-              {renderPricingContent()}
-            </main>
-          </div>
+                {renderPricingContent()}
+              </>
+            )}
+          </PricingLayout>
 
           {selectedModel && (
             <ModelDetailsDrawer

@@ -21,8 +21,6 @@ import { after, afterEach, describe, test } from 'node:test'
 
 import { Window } from 'happy-dom'
 
-import type { PricingModel } from '@/features/pricing/types'
-
 const { mock } = await import(`bun:${'test'}`)
 
 const domWindow = new Window()
@@ -53,17 +51,6 @@ for (const key of domGlobals) {
 
 const now = Math.floor(Date.now() / 1000)
 let publicPlanCount = 6
-
-const estimateModel: PricingModel = {
-  id: 10,
-  model_name: 'estimate-model',
-  quota_type: 0,
-  model_ratio: 1,
-  completion_ratio: 1,
-  cache_ratio: 0.5,
-  enable_groups: ['default'],
-  group_ratio: { default: 1 },
-}
 
 mock.module('@/features/subscriptions/api', () => ({
   getPublicPlans: async () => ({
@@ -164,11 +151,7 @@ const reactTestGlobals = globalThis as typeof globalThis & {
 }
 reactTestGlobals.IS_REACT_ACT_ENVIRONMENT = true
 
-async function renderSubscriptionPlansCard(options?: {
-  models?: PricingModel[]
-  quotaPerUnit?: number
-  subscriptionDisplayModels?: string
-}) {
+async function renderSubscriptionPlansCard() {
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -176,7 +159,7 @@ async function renderSubscriptionPlansCard(options?: {
   await act(async () => {
     root.render(
       <I18nextProvider i18n={i18n}>
-        <SubscriptionPlansCard topupInfo={null} {...options} />
+        <SubscriptionPlansCard topupInfo={null} />
       </I18nextProvider>
     )
     await Promise.resolve()
@@ -245,7 +228,7 @@ describe('wallet subscription layout', () => {
     await cleanupRenderedCard(container, root)
   })
 
-  test('shows four bordered plans in a two-column vertical scroll region', async () => {
+  test('shows theme cards with separate estimate and subscription actions in the two-column scroll region', async () => {
     const { container, root } = await renderSubscriptionPlansCard()
 
     const planGrid = container.querySelector<HTMLElement>(
@@ -262,9 +245,13 @@ describe('wallet subscription layout', () => {
     const planCards = planGrid.querySelectorAll('[data-subscription-plan-id]')
     assert.equal(planCards.length, 6)
     for (const card of planCards) {
-      assert.ok(card.classList.contains('border'))
-      assert.ok(card.classList.contains('gap-0'))
-      assert.ok(card.classList.contains('py-0'))
+      assert.equal(card.getAttribute('role'), 'article')
+      assert.equal(card.getAttribute('data-size'), 'sm')
+      assert.ok(card.querySelector('button[aria-haspopup="dialog"]'))
+      const subscribe = card.querySelector('button:not([aria-haspopup])')
+      assert.ok(subscribe)
+      assert.equal(subscribe.classList.contains('rounded-full'), false)
+      assert.match(subscribe.textContent ?? '', /Subscribe Now/)
       assert.equal(card.getAttribute('data-subscription-plan-card'), 'unified')
     }
 
@@ -284,25 +271,28 @@ describe('wallet subscription layout', () => {
     await cleanupRenderedCard(container, root)
   })
 
-  test('shows the shared token estimate in wallet plan cards', async () => {
-    const { container, root } = await renderSubscriptionPlansCard({
-      models: [estimateModel],
-      quotaPerUnit: 500_000,
-      subscriptionDisplayModels: '["estimate-model"]',
-    })
-
-    const firstPlan = container.querySelector('[data-subscription-plan-id="1"]')
-    assert.ok(firstPlan)
-    assert.match(firstPlan.textContent ?? '', /Total quota over validity/)
-    assert.match(firstPlan.textContent ?? '', /Estimated tokens/)
-    assert.match(firstPlan.textContent ?? '', /estimate-model/)
-    assert.equal(
-      firstPlan
-        .querySelector('[data-subscription-token-estimates="true"]')
-        ?.getAttribute('data-subscription-token-estimates'),
-      'true'
+  test('opens usage estimates separately for each wallet plan without adding the model table to the cards', async () => {
+    const { container, root } = await renderSubscriptionPlansCard()
+    const first = container.querySelector('[data-subscription-plan-id="1"]')
+    assert.ok(first)
+    assert.doesNotMatch(
+      first.textContent ?? '',
+      /Total quota over validity|Estimated tokens/
     )
-
+    assert.match(
+      first.querySelector('button[aria-haspopup="dialog"]')?.textContent ?? '',
+      /Usage estimates/
+    )
+    assert.equal(first.querySelector('a'), null)
+    assert.equal(
+      container.querySelector('[data-subscription-token-estimates]'),
+      null
+    )
+    assert.match(first.textContent ?? '', /Recommended/)
+    assert.equal(
+      first.querySelector('.lucide-crown,.text-warning,.bg-warning'),
+      null
+    )
     await cleanupRenderedCard(container, root)
   })
 

@@ -188,9 +188,7 @@ export function SubscriptionDisplayModelsField(
           {t('Subscription token estimate')}
         </p>
         <p className='text-muted-foreground text-xs leading-5'>
-          {t(
-            'Choose up to three models to show token estimates on subscription cards.'
-          )}
+          {t('Choose up to three models for subscription usage estimates.')}
         </p>
       </div>
 

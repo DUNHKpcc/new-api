@@ -16,13 +16,25 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Calculator, Sparkles } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { StaticDataTable } from '@/components/data-table'
+import { Dialog } from '@/components/dialog'
+import { ErrorState } from '@/components/error-state'
+import { LoadingState } from '@/components/loading-state'
+import { Button } from '@/components/ui/button'
+import {
+  formatDuration,
+  formatSubscriptionPrice,
+  formatResetPeriod,
+} from '@/features/subscriptions/lib'
 import type { SubscriptionPlan } from '@/features/subscriptions/types'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
+import { formatQuota } from '@/lib/format'
 import { DEFAULT_CURRENCY_CONFIG } from '@/stores/system-config-store'
 
+import { usePricingData } from '../hooks/use-pricing-data'
 import {
   estimateSubscriptionTokens,
   formatEstimatedTokenCount,
@@ -31,6 +43,64 @@ import {
   resolveSubscriptionDisplayModels,
 } from '../lib/subscription-estimate'
 import type { PricingModel } from '../types'
+
+export function SubscriptionPlanEstimateDialog({
+  plan,
+}: {
+  plan: SubscriptionPlan
+}) {
+  const { t } = useTranslation()
+  const title = plan.title || t('Subscription Plans')
+  const label = t('Usage estimates')
+  return (
+    <Dialog
+      trigger={
+        <Button
+          variant='ghost'
+          size='sm'
+          aria-label={`${label} ${title}`}
+          className='text-muted-foreground -ms-2'
+        >
+          {label}
+          <ChevronRight data-icon='inline-end' aria-hidden='true' />
+        </Button>
+      }
+      title={t('Model usage estimates')}
+      description={
+        <>
+          {title} · {formatSubscriptionPrice(plan.price_amount)} /{' '}
+          {formatDuration(plan, t)}
+        </>
+      }
+      descriptionClassName='[overflow-wrap:anywhere]'
+      contentClassName='sm:max-w-xl'
+    >
+      <PlanUsage plan={plan} />
+    </Dialog>
+  )
+}
+
+function PlanUsage({ plan }: { plan: SubscriptionPlan }) {
+  const { t } = useTranslation()
+  const catalog = usePricingData()
+  if (catalog.isLoading) return <LoadingState />
+  if (catalog.error) {
+    return (
+      <ErrorState
+        title={t('Usage estimates are unavailable.')}
+        onRetry={() => void catalog.refetch()}
+      />
+    )
+  }
+  return (
+    <SubscriptionPlanEstimate
+      plan={plan}
+      models={catalog.models}
+      quotaPerUnit={catalog.quotaPerUnit}
+      subscriptionDisplayModels={catalog.subscriptionDisplayModels}
+    />
+  )
+}
 
 export interface SubscriptionPlanEstimateProps {
   plan: SubscriptionPlan
@@ -63,20 +133,39 @@ export function SubscriptionPlanEstimate(props: SubscriptionPlanEstimateProps) {
   }))
 
   return (
-    <>
-      <div
-        className='border-border/60 flex min-w-0 items-center justify-between gap-2 border-b py-2'
+    <div className='flex min-w-0 flex-col gap-4'>
+      <dl
+        className='bg-muted/60 grid gap-3 rounded-lg p-3 text-sm sm:auto-cols-fr sm:grid-flow-col'
         data-subscription-total-budget={
           totalBudgetUsd === null ? 'unlimited' : totalBudgetUsd
         }
         data-subscription-reset-count={resetCount}
       >
-        <span className='text-muted-foreground flex min-w-0 items-center gap-1 text-[11px] leading-4'>
-          <Calculator className='size-3 shrink-0' aria-hidden='true' />
-          <span className='truncate'>{t('Total quota over validity')}</span>
-        </span>
-        <span className='shrink-0 text-right'>
-          <strong className='block text-xs leading-tight font-semibold tabular-nums'>
+        {props.plan.quota_reset_period !== 'never' && totalAmount > 0 && (
+          <div className='flex flex-wrap items-center justify-between gap-1 sm:flex-col sm:items-start'>
+            <dt className='text-muted-foreground'>{t('Quota per reset')}</dt>
+            <dd className='font-medium tabular-nums'>
+              {formatQuota(totalAmount)}
+            </dd>
+          </div>
+        )}
+        <div className='flex flex-wrap items-center justify-between gap-1 sm:flex-col sm:items-start'>
+          <dt className='text-muted-foreground'>{t('Quota Reset')}</dt>
+          <dd className='font-medium'>
+            {formatResetPeriod(props.plan, t)}
+            {totalAmount > 0 && resetCount > 1 && (
+              <span className='text-muted-foreground font-normal'>
+                {' '}
+                · {t('{{count}} reset periods', { count: resetCount })}
+              </span>
+            )}
+          </dd>
+        </div>
+        <div className='flex flex-wrap items-center justify-between gap-1 sm:flex-col sm:items-start'>
+          <dt className='text-muted-foreground'>
+            {t('Total quota over validity')}
+          </dt>
+          <dd className='font-semibold tabular-nums'>
             {totalBudgetUsd === null
               ? t('Unlimited')
               : formatBillingCurrencyFromUSD(totalBudgetUsd, {
@@ -84,66 +173,71 @@ export function SubscriptionPlanEstimate(props: SubscriptionPlanEstimateProps) {
                   digitsSmall: 2,
                   abbreviate: false,
                 })}
-          </strong>
-          {totalAmount > 0 && (
-            <span className='text-muted-foreground block text-[10px] leading-tight tabular-nums'>
-              {t('{{count}} reset periods', { count: resetCount })}
-            </span>
-          )}
-        </span>
-      </div>
-
-      {estimateRows.length > 0 && (
-        <div
-          className='mt-2 min-w-0 space-y-1.5'
-          data-subscription-token-estimates='true'
-        >
-          <div className='flex min-w-0 items-center justify-between gap-2'>
-            <span className='text-muted-foreground flex min-w-0 items-center gap-1 text-[11px] leading-4'>
-              <Sparkles className='size-3 shrink-0' aria-hidden='true' />
-              <span className='truncate'>{t('Estimated tokens')}</span>
-            </span>
-            <span className='text-muted-foreground shrink-0 text-[10px] leading-4'>
-              {t('Current pricing')}
-            </span>
-          </div>
-          <p className='text-muted-foreground text-[10px] leading-4'>
-            {t('All models supported; estimates show sample models only')}
+          </dd>
+        </div>
+      </dl>
+      <section
+        className='flex min-w-0 flex-col gap-3'
+        data-subscription-token-estimates='true'
+      >
+        {estimateRows.length > 0 && (
+          <p className='text-sm leading-relaxed text-balance'>
+            {t(
+              'All models are available. Estimates are shown for a few models as examples.'
+            )}
           </p>
-          <div className='bg-muted/45 border-border/70 divide-border/60 divide-y rounded-lg border'>
-            {estimateRows.map((row) => {
-              const estimate = row.estimate
-              let estimateLabel = t('Not available')
-              if (estimate?.reason === 'ok' && estimate.tokens !== null) {
-                estimateLabel = `${formatEstimatedTokenCount(estimate.tokens)} ${t('tokens')}`
-              } else if (
-                estimate?.reason === 'unlimited' ||
-                estimate?.reason === 'free'
-              ) {
-                estimateLabel = t('Unlimited')
-              }
-
-              return (
-                <div
-                  key={row.name}
-                  className='flex min-w-0 items-center justify-between gap-2 px-2.5 py-1.5'
+        )}
+        <StaticDataTable
+          data={estimateRows}
+          getRowKey={(row) => row.name}
+          tableClassName='table-fixed'
+          tableProps={{ 'aria-label': t('Model usage estimates') }}
+          emptyContent={t('No estimates available for this plan.')}
+          columns={[
+            {
+              id: 'model',
+              header: t('Model'),
+              className: 'w-[55%] px-3',
+              cellClassName:
+                'px-3 py-3.5 whitespace-normal [overflow-wrap:anywhere]',
+              cell: (row) => (
+                <span
+                  className='[overflow-wrap:anywhere] whitespace-normal'
                   data-subscription-estimate-model={row.name}
                 >
-                  <span
-                    className='min-w-0 truncate text-[11px] leading-4 font-medium'
-                    title={row.name}
-                  >
-                    {row.name}
-                  </span>
-                  <span className='shrink-0 text-right text-[11px] leading-4 font-semibold tabular-nums'>
-                    {estimateLabel}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      )}
-    </>
+                  {row.name}
+                </span>
+              ),
+            },
+            {
+              id: 'tokens',
+              header: t('Estimated tokens'),
+              className: 'px-3 text-right whitespace-normal',
+              cellClassName:
+                'px-3 py-3.5 text-right font-semibold tabular-nums whitespace-normal',
+              cell: ({ estimate }) => {
+                if (estimate?.reason === 'ok' && estimate.tokens !== null) {
+                  return `${formatEstimatedTokenCount(estimate.tokens)} ${t('tokens')}`
+                }
+                if (
+                  estimate?.reason === 'unlimited' ||
+                  estimate?.reason === 'free'
+                ) {
+                  return t('Unlimited')
+                }
+                return t('Not available')
+              },
+            },
+          ]}
+        />
+        {estimateRows.length > 0 && (
+          <p className='text-muted-foreground text-sm leading-relaxed'>
+            {t(
+              'Each estimate assumes the entire plan quota is spent on one model. Actual usage depends on input, output and cache hits.'
+            )}
+          </p>
+        )}
+      </section>
+    </div>
   )
 }

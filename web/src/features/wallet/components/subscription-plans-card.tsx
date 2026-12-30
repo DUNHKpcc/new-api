@@ -16,14 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import {
-  ArrowRight,
-  ChevronsUpDown,
-  Crown,
-  Layers3,
-  RefreshCw,
-  Sparkles,
-} from 'lucide-react'
+import { ChevronsUpDown, Layers2, Layers3, RefreshCw } from 'lucide-react'
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -53,7 +46,6 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { SubscriptionPlanCard } from '@/features/pricing/components/subscription-plan-card'
-import type { PricingModel } from '@/features/pricing/types'
 import {
   getPublicPlans,
   getSelfSubscriptionFull,
@@ -73,9 +65,6 @@ import type { PaymentMethod, TopupInfo } from '../types'
 
 interface SubscriptionPlansCardProps {
   topupInfo: TopupInfo | null
-  models?: PricingModel[]
-  quotaPerUnit?: number
-  subscriptionDisplayModels?: string
   onAvailabilityChange?: (available: boolean) => void
   userQuota?: number
   onPurchaseSuccess?: () => void | Promise<void>
@@ -107,9 +96,6 @@ function getBillingPreferenceLabel(
 
 export function SubscriptionPlansCard({
   topupInfo,
-  models,
-  quotaPerUnit,
-  subscriptionDisplayModels,
   onAvailabilityChange,
   userQuota,
   onPurchaseSuccess,
@@ -578,8 +564,8 @@ export function SubscriptionPlansCard({
       <TitledCard
         title={t('Subscription Plans')}
         description={t('Subscribe to a plan for model access')}
-        icon={<Crown className='h-4 w-4' />}
-        iconTone='warning'
+        icon={<Layers2 aria-hidden='true' />}
+        iconTone='neutral'
         action={
           plans.length > 2 ? (
             <span
@@ -626,58 +612,18 @@ export function SubscriptionPlansCard({
                   <SubscriptionPlanCard
                     key={plan.id}
                     plan={plan}
-                    models={models}
-                    quotaPerUnit={quotaPerUnit}
-                    subscriptionDisplayModels={subscriptionDisplayModels}
-                    highlighted={isPopular}
-                    badge={
-                      isPopular ? (
-                        <StatusBadge
-                          variant='info'
-                          copyable={false}
-                          className='shrink-0'
-                        >
-                          <Sparkles className='h-3 w-3' />
-                          {t('Recommended')}
-                        </StatusBadge>
-                      ) : undefined
-                    }
+                    source='/wallet'
+                    recommended={isPopular}
                     metaItems={metaItems}
-                    action={
-                      reached ? (
-                        <Tooltip>
-                          <TooltipTrigger render={<div />}>
-                            <Button
-                              variant='outline'
-                              size='sm'
-                              className='w-full rounded-lg'
-                              disabled
-                            >
-                              {t('Limit Reached')}
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            {t('Purchase limit reached')} ({count}/{limit})
-                          </TooltipContent>
-                        </Tooltip>
-                      ) : (
-                        <Button
-                          variant='default'
-                          size='sm'
-                          className='bg-foreground text-background hover:bg-foreground/90 w-full justify-between rounded-lg font-semibold shadow-sm'
-                          onClick={() => {
-                            setSelectedPlan(p)
-                            setPurchaseOpen(true)
-                          }}
-                        >
-                          <span>{t('Subscribe Now')}</span>
-                          <ArrowRight
-                            data-icon='inline-end'
-                            aria-hidden='true'
-                          />
-                        </Button>
-                      )
+                    limitMessage={
+                      reached
+                        ? `${t('Purchase limit reached')} (${count}/${limit})`
+                        : undefined
                     }
+                    onSubscribe={() => {
+                      setSelectedPlan(p)
+                      setPurchaseOpen(true)
+                    }}
                   />
                 )
               })}
