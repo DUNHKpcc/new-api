@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 
 import { ThemeSwitch } from '@/components/theme-switch'
 import { Button } from '@/components/ui/button'
+import { ButtonGroup, ButtonGroupSeparator } from '@/components/ui/button-group'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,6 +32,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { PccAgentLogo } from '@/features/desktop-authorization/pcc-agent-logo'
 import { useSystemConfig } from '@/hooks/use-system-config'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { GUARDIAN_LINKS } from '../constants'
@@ -39,6 +41,9 @@ import '@/styles/guardian.css'
 
 import { GuardianConnectDialog } from './connect-dialog'
 import { PixelField } from './pixel-field'
+
+const accountLinkClassName =
+  'flex items-center px-2.5 transition-colors outline-none hover:bg-[var(--g-paper-sunk)] focus-visible:inset-ring-2 focus-visible:inset-ring-[var(--g-accent)] sm:px-3'
 
 function useSectionLinks() {
   const { t } = useTranslation()
@@ -78,7 +83,7 @@ function GuardianHeader(props: { openCommunity?: boolean }) {
 
         <nav
           aria-label={t('Page sections')}
-          className='hidden items-center gap-1 whitespace-nowrap xl:flex'
+          className='hidden items-center whitespace-nowrap xl:flex 2xl:gap-1'
         >
           {sections.map((section) => (
             <Link
@@ -87,7 +92,7 @@ function GuardianHeader(props: { openCommunity?: boolean }) {
               search={'search' in section ? section.search : {}}
               hash={'hash' in section ? section.hash : undefined}
               activeOptions={{ exact: true, includeHash: true }}
-              className='rounded-md px-3 py-1.5 text-sm text-[var(--g-ink-soft)] transition-colors hover:text-[var(--g-ink)] data-[status=active]:text-[var(--g-ink)]'
+              className='rounded-md px-2 py-1.5 text-sm text-[var(--g-ink-soft)] transition-colors hover:text-[var(--g-ink)] data-[status=active]:text-[var(--g-ink)] 2xl:px-3'
             >
               {section.label}
             </Link>
@@ -95,7 +100,7 @@ function GuardianHeader(props: { openCommunity?: boolean }) {
           <button
             type='button'
             onClick={() => setConnectOpen(true)}
-            className='rounded-md px-3 py-1.5 text-sm text-[var(--g-ink-soft)] transition-colors hover:text-[var(--g-ink)]'
+            className='rounded-md px-2 py-1.5 text-sm text-[var(--g-ink-soft)] transition-colors hover:text-[var(--g-ink)] 2xl:px-3'
           >
             {t('Connect to us')}
           </button>
@@ -104,19 +109,37 @@ function GuardianHeader(props: { openCommunity?: boolean }) {
         <div className='ml-auto flex min-w-0 items-center gap-1 sm:gap-2'>
           <Link
             to='/'
-            className='hidden rounded-md px-3 py-1.5 text-sm text-[var(--g-ink-soft)] transition-colors hover:text-[var(--g-ink)] sm:inline-flex'
+            className='hidden shrink-0 rounded-md px-1.5 py-1.5 text-sm text-[var(--g-ink-soft)] transition-colors hover:text-[var(--g-ink)] sm:inline-flex md:px-3'
           >
             {t('Back to main site')}
           </Link>
           <ThemeSwitch />
           {user ? (
-            <Button
-              variant='outline'
-              className='h-9 px-3.5'
-              render={<Link to='/guardian/orders' />}
+            <ButtonGroup
+              aria-label={t('Account')}
+              className='h-9 min-w-0 overflow-hidden rounded-[var(--g-radius)] border border-[var(--g-rule-strong)] text-sm font-medium text-[var(--g-ink)]'
             >
-              {t('My orders')}
-            </Button>
+              <Link
+                to='/profile'
+                title={user.username}
+                className={cn(accountLinkClassName, 'max-w-36 min-w-0 gap-1.5')}
+              >
+                <UserRound
+                  aria-hidden
+                  className='size-4 shrink-0 text-[var(--g-ink-soft)] max-[360px]:hidden'
+                />
+                <span className='truncate'>
+                  {user.username || t('Profile')}
+                </span>
+              </Link>
+              <ButtonGroupSeparator className='bg-[var(--g-rule-strong)] data-vertical:my-2' />
+              <Link
+                to='/guardian/orders'
+                className={cn(accountLinkClassName, 'shrink-0')}
+              >
+                {t('My orders')}
+              </Link>
+            </ButtonGroup>
           ) : (
             <Button
               className='h-9 px-3.5'
@@ -126,19 +149,6 @@ function GuardianHeader(props: { openCommunity?: boolean }) {
             >
               {t('Sign in')}
             </Button>
-          )}
-          {user && (
-            <Link
-              to='/profile'
-              title={user.username}
-              className='flex h-9 max-w-32 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-sm font-medium text-[var(--g-ink)] outline-none hover:bg-[var(--g-paper-sunk)] focus-visible:ring-3 focus-visible:ring-[var(--g-accent)]/40'
-            >
-              <UserRound
-                aria-hidden
-                className='size-4 shrink-0 text-[var(--g-ink-soft)]'
-              />
-              <span className='truncate'>{user.username || t('Profile')}</span>
-            </Link>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger

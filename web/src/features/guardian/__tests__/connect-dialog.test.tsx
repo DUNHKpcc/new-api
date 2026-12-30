@@ -130,7 +130,7 @@ it('opens the Connect to us dialog from the header with the environment-setup QR
   ).toHaveAttribute('href', '/support')
 })
 
-it('links a signed-in username to the profile and keeps orders separate', async () => {
+it('groups the signed-in profile and orders links in that order', async () => {
   useAuthStore.getState().auth.setUser({
     id: 1,
     username: 'alice',
@@ -139,13 +139,22 @@ it('links a signed-in username to the profile and keeps orders separate', async 
   })
   renderGuardianHeader()
   const header = within(await screen.findByRole('banner'))
-  expect(header.getByRole('link', { name: /alice/ })).toHaveAttribute(
+  const account = within(header.getByRole('group', { name: 'Account' }))
+  const links = account.getAllByRole('link')
+  expect(links).toHaveLength(2)
+  expect(links[0]).toHaveAccessibleName('alice')
+  expect(links[0]).toHaveAttribute('href', '/profile')
+  expect(links[1]).toHaveAccessibleName('My orders')
+  expect(links[1]).toHaveAttribute('href', '/guardian/orders')
+})
+
+it('keeps the sign-in shortcut for visitors without showing an empty account group', async () => {
+  renderGuardianHeader()
+  const header = within(await screen.findByRole('banner'))
+  expect(header.queryByRole('group', { name: 'Account' })).toBeNull()
+  expect(header.getByText('Sign in').closest('a')).toHaveAttribute(
     'href',
-    '/profile'
-  )
-  expect(header.getByText('My orders').closest('a')).toHaveAttribute(
-    'href',
-    '/guardian/orders'
+    '/sign-in?redirect=%2Fguardian%2Forders'
   )
 })
 
