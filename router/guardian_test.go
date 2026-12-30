@@ -659,6 +659,97 @@ func TestGuardianLifecycle(t *testing.T) {
 			assert.Equal(t, true, catalog["purchase_enabled"])
 			assert.Len(t, catalog["pay_methods"], 1)
 
+			t.Run("new purchase offer with an independent sticker", func(t *testing.T) {
+				admin, buyer := tokens[1], tokens[0]
+				servicePath := fmt.Sprintf("/api/guardian/admin/services/%d", id)
+				t.Cleanup(func() {
+					require.Equal(t, true, decode(request("PUT", servicePath, admin, payload))["success"])
+				})
+				settings := strings.TrimSuffix(payload, "}") + `,"ip_mode":"optional","ip_options":[{"id":"ip","name":"Static IP","price_cents":5025,"enabled":true}],"renewable_account_enabled":true,"account_renewal_price_cents":47400,"offer_label":" 元旦特惠 ","offer_price_cents":54901}`
+				for _, invalid := range []string{
+					strings.Replace(settings, "54901", "-1", 1),
+					strings.Replace(settings, "54901", "59901", 1),
+					strings.Replace(settings, "54901", "59902", 1),
+					strings.Replace(settings, "元旦特惠", "123456789", 1),
+					strings.Replace(settings, "vps", "mac_mini", 1),
+				} {
+					require.Equal(t, false, decode(request("PUT", servicePath, admin, invalid))["success"])
+				}
+				require.Equal(t, true, decode(request("PUT", servicePath, admin, settings))["success"])
+				var public struct {
+					Data struct{ Services []model.GuardianService }
+				}
+				require.NoError(t, common.Unmarshal(request("GET", "/api/guardian/services", "", "").Body.Bytes(), &public))
+				var item model.GuardianService
+				for _, s := range public.Data.Services {
+					if s.ID == id {
+						item = s
+						break
+					}
+				}
+				require.Equal(t, id, item.ID)
+				assert.Equal(t, "元旦特惠", item.OfferLabel)
+				assert.EqualValues(t, 59901, item.PriceCents)
+				assert.EqualValues(t, 54901, item.OfferPriceCents)
+				assert.EqualValues(t, 47400, item.AccountRenewalPriceCents)
+				assert.Equal(t, "三天", item.DeliveryNote)
+				cs := model.GuardianCustomerService{UserID: users[0].Id, ServiceID: id}
+				require.NoError(t, db.Create(&cs).Error)
+				t.Cleanup(func() { db.Delete(&cs) })
+				quote, err := model.GetGuardianRenewalQuote(users[0].Id, cs.ID)
+				require.NoError(t, err)
+				assert.Zero(t, quote.Service.OfferPriceCents)
+				assert.Empty(t, quote.Service.OfferLabel)
+				assert.EqualValues(t, 59901, quote.Service.PriceCents)
+
+				body := fmt.Sprintf(`{"accept_after_sales_terms":true,"after_sales_terms":"test terms","discovery_channel":"github","service_id":%d,"route":"vps","payment_method":"alipay","os":"linux","contact_type":"email","contact":"example@example.test","offer_price_cents":1,"amount_cents":1`, id)
+				for _, extra := range []string{"", `,"expected_amount_cents":1`, `,"expected_amount_cents":59901`} {
+					result := decode(request("POST", "/api/guardian/orders", buyer, body+extra+"}"))
+					require.Equal(t, false, result["success"])
+					assert.Contains(t, result["message"], "报价")
+				}
+				var n int64
+				require.NoError(t, db.Model(&model.GuardianServiceOrder{}).Where("service_id = ?", id).Count(&n).Error)
+				require.Zero(t, n)
+				var snapshots []model.GuardianServiceOrder
+				for _, tc := range []struct {
+					extra, money string
+					amount, ip   int64
+				}{
+					{"", "549.01", 54901, 0},
+					{`,"ip_option_id":"ip","ip_billing_period":"monthly"`, "599.26", 59926, 5025},
+					{fmt.Sprintf(`,"customer_service_id":%d`, cs.ID), "599.01", 59901, 0},
+				} {
+					result := decode(request("POST", "/api/guardian/orders", buyer, body+tc.extra+fmt.Sprintf(`,"expected_amount_cents":%d}`, tc.amount)))
+					require.Equal(t, true, result["success"], result)
+					d := result["data"].(map[string]any)
+					assert.Equal(t, tc.money, d["pay_params"].(map[string]any)["money"])
+					var order model.GuardianServiceOrder
+					require.NoError(t, db.First(&order, "trade_no = ?", d["trade_no"]).Error)
+					assert.Equal(t, tc.amount, order.AmountCents)
+					assert.Equal(t, tc.ip, order.IPOptionPriceCents)
+					snapshots = append(snapshots, order)
+					t.Cleanup(func() {
+						db.Where("order_id = ?", order.ID).Delete(&model.GuardianOrderEvent{})
+						db.Delete(&order)
+					})
+				}
+				require.Equal(t, true, decode(request("PUT", servicePath, admin, payload))["success"])
+				var restored model.GuardianService
+				require.NoError(t, db.First(&restored, id).Error)
+				assert.Zero(t, restored.OfferPriceCents)
+				assert.Empty(t, restored.OfferLabel)
+				assert.EqualValues(t, 59901, restored.PriceCents)
+				for _, snapshot := range snapshots {
+					var order model.GuardianServiceOrder
+					require.NoError(t, db.First(&order, snapshot.ID).Error)
+					assert.Equal(t, snapshot.AmountCents, order.AmountCents)
+				}
+				stale := decode(request("POST", "/api/guardian/orders", tokens[2], body+`,"expected_amount_cents":54901}`))
+				assert.Equal(t, false, stale["success"])
+				assert.Contains(t, stale["message"], "报价")
+			})
+
 			t.Run("order email delivery and explicit resends", func(t *testing.T) {
 				admin, buyer := users[1].Id, users[0].Id
 				now := time.Now().Unix()

@@ -72,6 +72,8 @@ type GuardianService struct {
 	Description                string            `json:"description" gorm:"type:text"`
 	Features                   GuardianFeatures  `json:"features" gorm:"type:text"`
 	PriceCents                 int64             `json:"price_cents" gorm:"not null"`
+	OfferPriceCents            int64             `json:"offer_price_cents,omitempty"`
+	OfferLabel                 string            `json:"offer_label,omitempty" gorm:"type:varchar(8)"`
 	DeliveryNote               string            `json:"delivery_note" gorm:"type:varchar(128)"`
 	Badge                      string            `json:"badge" gorm:"type:varchar(32)"`
 	Route                      string            `json:"route" gorm:"type:varchar(16)"`
@@ -248,6 +250,17 @@ func (s *GuardianService) Validate() error {
 	}
 	if s.Title == "" || s.PriceCents < 1 || s.PriceCents > 10000000 || !slices.Contains([]string{"any", "local", "vm", "vps", "mac_mini"}, s.Route) {
 		return errors.New("服务名称、价格或适用路线无效")
+	}
+	s.OfferLabel = strings.TrimSpace(s.OfferLabel)
+	switch {
+	case s.OfferPriceCents == 0:
+		s.OfferLabel = ""
+	case s.Route == "mac_mini":
+		return errors.New("海外 Mac 不支持新购活动价")
+	case s.OfferPriceCents < 0 || s.OfferPriceCents >= s.PriceCents:
+		return errors.New("活动价须大于零且低于原价")
+	case utf8.RuneCountInString(s.OfferLabel) > 8 || strings.ContainsAny(s.OfferLabel, "\r\n\t"):
+		return errors.New("贴纸文案须为单行且最多 8 个字")
 	}
 	features := GuardianFeatures{}
 	for _, f := range s.Features {
@@ -502,6 +515,14 @@ func CreateGuardianOrder(userID int, req GuardianOrderRequest) (*GuardianService
 		if err != nil {
 			return err
 		}
+		// Only a new online purchase gets the offer. IP add-ons are priced separately below.
+		applyOffer := req.CustomerServiceID == 0 && service.Route != "mac_mini" && service.OfferPriceCents != 0
+		if applyOffer {
+			if service.OfferPriceCents < 1 || service.OfferPriceCents >= amount {
+				return errors.New("服务活动价无效，请联系平台")
+			}
+			amount = service.OfferPriceCents
+		}
 		if service.OutOfStock && req.CustomerServiceID == 0 {
 			return errors.New("该服务暂时缺货")
 		}
@@ -569,7 +590,7 @@ func CreateGuardianOrder(userID int, req GuardianOrderRequest) (*GuardianService
 				return err
 			}
 		}
-		requiresQuote := req.IPOptionID != "" || req.CustomerServiceID > 0
+		requiresQuote := applyOffer || req.IPOptionID != "" || req.CustomerServiceID > 0
 		if (requiresQuote && req.ExpectedAmountCents == nil) || (req.ExpectedAmountCents != nil && *req.ExpectedAmountCents != amount) {
 			return errors.New("报价已变更，请刷新后确认金额")
 		}
