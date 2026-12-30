@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -108,12 +107,18 @@ func BuildGuardianReceiptMessage(receipt model.GuardianReceipt) (common.Campaign
 	if method == "" {
 		method = receipt.PaymentMethod
 	}
+	// The web receipt keeps its full number. Only show it in email if it
+	// identifies the receipt independently of the order number.
+	number := receipt.Number
+	if receipt.TradeNo != "" && (number == receipt.TradeNo || number == "GRC-"+receipt.TradeNo) {
+		number = ""
+	}
 	paidAt := model.FormatBeijingDate(receipt.PaidAt)
 	mail := guardianEmail{
 		Heading: "付款收据",
 		Amount:  guardianEmailAmount(receipt.AmountCents),
 		Fields: []guardianEmailField{
-			{Label: "收据编号", Value: receipt.Number},
+			{Label: "收据编号", Value: number},
 			{Label: "订单号", Value: receipt.TradeNo},
 			{Label: "付款时间", Value: paidAt, Hint: "（北京时间）"},
 			{Label: "付款方式", Value: method},
@@ -124,15 +129,6 @@ func BuildGuardianReceiptMessage(receipt model.GuardianReceipt) (common.Campaign
 	}
 	if receipt.OrderKind == "renewal" {
 		mail.Heading = "续费付款收据"
-	}
-	if date, _, ok := strings.Cut(paidAt, " "); ok {
-		mail.PaymentSummary = date + " 付款"
-	}
-	if method != "" {
-		if mail.PaymentSummary != "" {
-			mail.PaymentSummary += " · "
-		}
-		mail.PaymentSummary += method
 	}
 	return mail.message(base, receipt.Email, fmt.Sprintf("guardian-%d-%d", receipt.OrderID, receipt.RequestedAt))
 }

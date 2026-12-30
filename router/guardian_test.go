@@ -2457,7 +2457,7 @@ func TestGuardianEmailTemplates(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, msg.Subject, receipt.TradeNo)
 	for _, body := range []string{msg.HTMLBody, msg.TextBody} {
-		assert.Contains(t, body, "499.05")
+		assert.Equal(t, 1, strings.Count(body, "499.05"))
 		assert.Contains(t, body, "2026-12-29 16:35")
 		assert.Equal(t, 1, strings.Count(body, receipt.TradeNo))
 		assert.Contains(t, body, "https://guardian.example.test/site/guardian/receipt?order=42")
@@ -2471,20 +2471,26 @@ func TestGuardianEmailTemplates(t *testing.T) {
 	assert.Contains(t, msg.HTMLBody, "/site/guardian/services?community=qq")
 	assert.Contains(t, msg.TextBody, "1048450370")
 
-	receipt.Number, receipt.PaymentMethod = "GRC-ORDER-42", "alipay"
+	receipt.Number, receipt.PaymentMethod = "GRC-"+receipt.TradeNo, "alipay"
 	receipt.IPOptionName, receipt.IPOptionPriceCents, receipt.IPBillingPeriod = "Home IP", 9000, "monthly"
 	detailed, err := service.BuildGuardianReceiptMessage(receipt)
 	require.NoError(t, err)
 	for _, body := range []string{detailed.HTMLBody, detailed.TextBody} {
-		for _, field := range []string{receipt.Number, "支付宝", "409.05", "90.00", "Home IP", "月付", "499.05"} {
-			assert.Contains(t, body, field)
+		assert.NotContains(t, body, "收据编号")
+		for _, field := range []string{"订单号", receipt.TradeNo, "支付宝", "2026-12-29", "409.05", "90.00", "Home IP", "月付", "499.05"} {
+			assert.Equal(t, 1, strings.Count(body, field), "receipt field %s", field)
 		}
 	}
+	receipt.Number = "GRC-LEGACY-100"
 	receipt.OrderKind = "renewal"
 	receipt.LineItems = model.GuardianReceiptLineItems{{Label: "Account", AmountCents: 49905, BillingPeriod: "monthly", ResourceRef: "private@example.test"}}
 	renewed, err := service.BuildGuardianReceiptMessage(receipt)
 	require.NoError(t, err)
 	assert.Contains(t, renewed.HTMLBody, "续费付款收据")
+	for _, body := range []string{renewed.HTMLBody, renewed.TextBody} {
+		assert.Equal(t, 1, strings.Count(body, receipt.Number))
+		assert.Equal(t, 1, strings.Count(body, receipt.TradeNo))
+	}
 	assert.Contains(t, renewed.HTMLBody, "Account")
 	assert.NotContains(t, renewed.HTMLBody+renewed.TextBody, "private@example.test")
 	assert.NotContains(t, renewed.HTMLBody, "Home IP")

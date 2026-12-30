@@ -31,7 +31,7 @@ type guardianPurchaseLine struct {
 type guardianEmail struct {
 	Heading, Intro                            string
 	Fields                                    []guardianEmailField
-	Amount, Yuan, Fraction, PaymentSummary    string
+	Amount                                    string
 	Purchases                                 []guardianPurchaseLine
 	Action, URL, Note, CommunityURL, TermsURL string
 	QQ                                        struct{ Second string }
@@ -54,7 +54,6 @@ func (mail guardianEmail) message(base *url.URL, receiver, id string) (common.Ca
 	}
 	mail.CommunityURL = base.JoinPath("guardian/services").String() + "?community=qq"
 	mail.TermsURL = base.JoinPath("user-agreement").String()
-	mail.Yuan, mail.Fraction, _ = strings.Cut(mail.Amount, ".")
 	var html, text strings.Builder
 	if err := guardianEmailTemplate.Execute(&html, mail); err != nil {
 		return common.CampaignEmailMessage{}, err
@@ -71,7 +70,14 @@ func (mail guardianEmail) message(base *url.URL, receiver, id string) (common.Ca
 	if mail.Amount != "" {
 		text.WriteString("\n购买内容\n")
 		for _, line := range mail.Purchases {
-			fmt.Fprintf(&text, "%s %s  ¥%s\n", line.Label, line.Period, line.Amount)
+			text.WriteString(line.Label)
+			if line.Period != "" {
+				fmt.Fprintf(&text, " %s", line.Period)
+			}
+			if len(mail.Purchases) > 1 {
+				fmt.Fprintf(&text, "  ¥%s", line.Amount)
+			}
+			text.WriteByte('\n')
 		}
 		fmt.Fprintf(&text, "已付金额：¥%s\n", mail.Amount)
 	}
