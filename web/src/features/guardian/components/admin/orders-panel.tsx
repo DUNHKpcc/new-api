@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { RotateCcw } from 'lucide-react'
+import { ChevronDown, FilePlus2, History, RotateCcw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -38,6 +38,13 @@ import {
 } from '@/components/order-filter-bar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   TableBody,
   TableCell,
@@ -71,8 +78,9 @@ export function GuardianOrdersPanel() {
   const queryClient = useQueryClient()
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 })
   const [status, setStatus] = useState<GuardianOrderStatus | ''>('')
-  const [batch, setBatch] = useState(false)
-  const [open, setOpen] = useState(false)
+  const [registration, setRegistration] = useState<
+    'menu' | 'new' | 'history' | null
+  >(null)
   const [channel, setChannel] = useState('')
   const [orderKind, setOrderKind] = useState('')
   const [discovery, setDiscovery] = useState('')
@@ -226,6 +234,21 @@ export function GuardianOrdersPanel() {
     [anomaliesOnly, t]
   )
 
+  const registrationOptions = [
+    {
+      mode: 'new',
+      icon: FilePlus2,
+      title: t('Record new order'),
+      description: t('Record or link a payment. Email on delivery.'),
+    },
+    {
+      mode: 'history',
+      icon: History,
+      title: t('Historical orders'),
+      description: t('Link an existing payment. No delivery email.'),
+    },
+  ] as const
+
   return (
     <TitledCard
       title={t('Service orders')}
@@ -233,14 +256,52 @@ export function GuardianOrdersPanel() {
         'Manage online and offsite payments, scheduling and delivery.'
       )}
       action={
-        <div className='flex flex-wrap gap-2'>
-          <Button size='sm' variant='outline' onClick={() => setBatch(true)}>
-            {t('Historical orders')}
-          </Button>
-          <Button size='sm' onClick={() => setOpen(true)}>
+        <DropdownMenu
+          modal={false}
+          open={registration === 'menu'}
+          onOpenChange={(open) => {
+            if (open) {
+              setRegistration('menu')
+            } else {
+              setRegistration((current) =>
+                current === 'menu' ? null : current
+              )
+            }
+          }}
+        >
+          <DropdownMenuTrigger render={<Button type='button' size='sm' />}>
             {t('Record offsite order')}
-          </Button>
-        </div>
+            <ChevronDown
+              aria-hidden='true'
+              data-icon='inline-end'
+              className='transition-transform group-aria-expanded/button:rotate-180'
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align='end'
+            className='w-64 max-w-[calc(100vw-2rem)]'
+          >
+            <DropdownMenuGroup>
+              {registrationOptions.map(
+                ({ mode, icon: Icon, title, description }) => (
+                  <DropdownMenuItem
+                    key={mode}
+                    className='items-start gap-2.5 px-2.5 py-2'
+                    onClick={() => setRegistration(mode)}
+                  >
+                    <Icon aria-hidden='true' className='mt-0.5' />
+                    <span className='grid min-w-0 gap-0.5'>
+                      <span className='font-medium'>{title}</span>
+                      <span className='text-muted-foreground text-xs'>
+                        {description}
+                      </span>
+                    </span>
+                  </DropdownMenuItem>
+                )
+              )}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
       }
       disableHoverEffect
     >
@@ -470,8 +531,12 @@ export function GuardianOrdersPanel() {
         {orders.isSuccess && <DataTablePagination table={table} compact />}
       </div>
 
-      {batch && <OffsiteBatchDialog onClose={() => setBatch(false)} />}
-      {open && <OffsiteOrderDialog onClose={() => setOpen(false)} />}
+      {registration === 'history' && (
+        <OffsiteBatchDialog onClose={() => setRegistration(null)} />
+      )}
+      {registration === 'new' && (
+        <OffsiteOrderDialog onClose={() => setRegistration(null)} />
+      )}
       {managing && (
         <GuardianOrderDialog
           order={managing}

@@ -30,6 +30,11 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { importOffsiteOrders } from '../../api'
 import type { HistoricalOrder } from '../../lib/offsite'
 import { formatCny, formatBeijingTimestamp } from '../../lib/price'
+import {
+  guardianDialogLayout,
+  guardianDialogLeft,
+  guardianDialogRight,
+} from './guardian-dialog-layout'
 import { OffsiteOrderDialog } from './offsite-order-dialog'
 
 export function OffsiteBatchDialog(props: { onClose: () => void }) {
@@ -74,6 +79,13 @@ export function OffsiteBatchDialog(props: { onClose: () => void }) {
       />
     )
   }
+  const summary = t('Orders: {{count}} · Linked receipts: {{amount}}', {
+    count: rows.length,
+    amount: formatCny(
+      rows.reduce((sum, row) => sum + row.amount, 0),
+      locale
+    ),
+  })
   return (
     <Dialog
       open
@@ -81,9 +93,7 @@ export function OffsiteBatchDialog(props: { onClose: () => void }) {
       onOpenChange={(open) => {
         if (!open) close()
       }}
-      description={t(
-        'Link up to 20 delivered purchases to existing receipts. Enter the original expiry dates. All rows are saved together.'
-      )}
+      {...guardianDialogLayout}
       footer={
         <>
           <Button variant='outline' onClick={close}>
@@ -98,7 +108,30 @@ export function OffsiteBatchDialog(props: { onClose: () => void }) {
         </>
       }
     >
-      <div className='space-y-3'>
+      <section aria-label={t('Batch summary')} className={guardianDialogLeft}>
+        <h3 className='font-medium'>{summary}</h3>
+        <p className='text-muted-foreground text-sm'>
+          {t(
+            'Link up to 20 delivered purchases to existing receipts. Enter the original expiry dates. All rows are saved together.'
+          )}
+        </p>
+        <Button
+          variant='outline'
+          disabled={rows.length >= 20}
+          onClick={() => setAdding(true)}
+        >
+          {t('Add historical order')}
+        </Button>
+      </section>
+      <section
+        aria-label={t('Historical orders')}
+        className={guardianDialogRight}
+      >
+        {rows.length === 0 && (
+          <p className='text-muted-foreground rounded-lg border border-dashed px-3 py-8 text-center text-sm'>
+            {t('No orders yet')}
+          </p>
+        )}
         {rows.map((row, i) => (
           <div
             key={row.input.request_id}
@@ -133,14 +166,7 @@ export function OffsiteBatchDialog(props: { onClose: () => void }) {
             </Button>
           </div>
         ))}
-        <Button
-          variant='outline'
-          disabled={rows.length >= 20}
-          onClick={() => setAdding(true)}
-        >
-          {t('Add historical order')}
-        </Button>
-      </div>
+      </section>
       <ConfirmDialog
         open={!!confirm}
         onOpenChange={(open) => {
@@ -149,13 +175,7 @@ export function OffsiteBatchDialog(props: { onClose: () => void }) {
         title={
           confirm === 'save' ? t('Review batch') : t('Discard unsaved orders?')
         }
-        desc={t('Orders: {{count}} · Linked receipts: {{amount}}', {
-          count: rows.length,
-          amount: formatCny(
-            rows.reduce((sum, row) => sum + row.amount, 0),
-            locale
-          ),
-        })}
+        desc={summary}
         confirmText={
           confirm === 'save' ? t('Payment verified, register') : t('Discard')
         }

@@ -31,20 +31,26 @@ export function PrivateDeliveryFields(props: {
   value: DeliveryDraft
   onChange: (draft: DeliveryDraft) => void
   editing?: boolean
+  historical?: boolean
   mac: boolean
   plan: string
 }) {
   const { t } = useTranslation()
   const { data, accountExpiry } = props.value
+  const expiryHint = props.historical
+    ? t(
+        'Only the customer and administrators can open these details. Enter the original expiry date for each item.'
+      )
+    : t(
+        'Only the customer and administrators can open these details. Leave expiry blank to start the purchased term on delivery.'
+      )
   return (
     <section className='space-y-3 rounded-lg border p-4'>
       <h3 className='text-sm font-medium'>{t('Private delivery')}</h3>
       <p className='text-muted-foreground text-xs'>
         {props.editing
           ? t('To change expiry dates, use the customer service record.')
-          : t(
-              'Only the customer and administrators can open these details. Leave expiry blank to start the purchased term on delivery.'
-            )}
+          : expiryHint}
       </p>
       {props.mac && (
         <MacDeliveryFields

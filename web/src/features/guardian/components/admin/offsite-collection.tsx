@@ -76,8 +76,9 @@ export function OffsiteCollection(props: {
     records.data?.data?.items.filter(
       (r) => !r.guardian_trade_no && r.currency === 'CNY'
     ) ?? []
+  const receiptReference = props.record?.external_order_no || props.record?.note
   return (
-    <section className='space-y-3 rounded-lg border p-4'>
+    <section className='@container space-y-3 rounded-lg border p-4'>
       <div className='flex flex-wrap items-center justify-between gap-2'>
         <h3 className='text-sm font-medium'>{t('Offsite payment')}</h3>
         <NativeSelect
@@ -110,7 +111,7 @@ export function OffsiteCollection(props: {
           )}
           <NativeSelect
             aria-label={t('External revenue')}
-            className='w-full'
+            className='w-full [&>select]:text-ellipsis'
             value={props.record?.id ?? ''}
             onChange={(e) =>
               props.select(choices.find((r) => r.id === Number(e.target.value)))
@@ -124,13 +125,25 @@ export function OffsiteCollection(props: {
             {choices.map((r) => (
               <Option key={r.id} value={r.id}>
                 #{r.id} · {r.source_label || labels[r.source]} ·{' '}
-                {formatMinorCurrency(r.amount_minor, r.currency)} ·{' '}
-                {formatBeijingTimestamp(r.occurred_at)} ·{' '}
-                {r.external_order_no || r.note}
+                {formatMinorCurrency(r.amount_minor, r.currency)}
+                {props.record?.id !== r.id && (
+                  <>
+                    {' · '}
+                    {formatBeijingTimestamp(r.occurred_at)}
+                    {(r.external_order_no || r.note) &&
+                      ` · ${r.external_order_no || r.note}`}
+                  </>
+                )}
               </Option>
             ))}
           </NativeSelect>
-          <div className='flex justify-end gap-2'>
+          <div className='flex flex-wrap items-center justify-end gap-2'>
+            {props.record && (
+              <div className='text-muted-foreground min-w-0 flex-1 basis-full text-xs wrap-anywhere @xs:basis-0'>
+                <p>{formatBeijingTimestamp(props.record.occurred_at)}</p>
+                {receiptReference && <p>{receiptReference}</p>}
+              </div>
+            )}
             {[-1, 1].map((step) => (
               <Button
                 type='button'
@@ -154,7 +167,7 @@ export function OffsiteCollection(props: {
         </>
       )}
       {!linked && (
-        <div className='grid gap-3 sm:grid-cols-2'>
+        <div className='grid grid-cols-1 gap-3 @min-[22rem]:grid-cols-2'>
           <Field>
             <FieldLabel htmlFor='offsite-channel'>
               {t('Payment channel')}
@@ -184,7 +197,7 @@ export function OffsiteCollection(props: {
             )}
           </Field>
           {watch('source') === 'other' && (
-            <Field>
+            <Field className='@max-md:col-span-full'>
               <FieldLabel htmlFor='offsite-label'>
                 {t('Source name')}
               </FieldLabel>
@@ -198,7 +211,7 @@ export function OffsiteCollection(props: {
               )}
             </Field>
           )}
-          <Field>
+          <Field className='@max-md:col-span-full'>
             <FieldLabel htmlFor='offsite-date'>
               {t('Received at (Beijing time)')}
             </FieldLabel>
@@ -213,7 +226,7 @@ export function OffsiteCollection(props: {
               </FieldError>
             )}
           </Field>
-          <Field>
+          <Field className='@max-md:col-span-full'>
             <FieldLabel htmlFor='offsite-trade'>
               {t('External order number')}
             </FieldLabel>

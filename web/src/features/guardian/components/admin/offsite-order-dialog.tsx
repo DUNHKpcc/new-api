@@ -74,6 +74,11 @@ import type {
 } from '../../types'
 import { GuardianPeriodSelector } from '../period-selector'
 import { RenewalTierSelect } from '../renewal-tier-select'
+import {
+  guardianDialogLayout,
+  guardianDialogLeft,
+  guardianDialogRight,
+} from './guardian-dialog-layout'
 import { OffsiteCollection } from './offsite-collection'
 import { OffsiteCustomer, type Buyer } from './offsite-customer'
 import { PrivateDeliveryFields } from './private-delivery-fields'
@@ -304,18 +309,37 @@ export function OffsiteOrderDialog(props: {
   const amount = Number(
     review?.revenue?.amount_minor ?? record?.amount_minor ?? 0
   )
+  let title = t('Record offsite order')
+  let description = t(
+    'Register a sale after receiving payment outside the platform.'
+  )
+  if (cs) {
+    title = t('Renewal quote and payment')
+    description = `${buyer?.username} #${cs.user_id} · ${cs.title} #${cs.id}`
+  } else if (props.onStage) {
+    title = t('Add historical order')
+    description = t('Link an existing payment. No delivery email.')
+  }
+  const internalNote = (
+    <Field>
+      <FieldLabel htmlFor='staff-note'>{t('Internal note')}</FieldLabel>
+      <Textarea
+        id='staff-note'
+        rows={2}
+        maxLength={500}
+        {...form.register('internal_note')}
+      />
+    </Field>
+  )
   return (
     <Dialog
       open
       onOpenChange={(open) => {
         if (!open && !save.isPending) props.onClose()
       }}
-      title={cs ? t('Renewal quote and payment') : t('Record offsite order')}
-      description={
-        cs
-          ? `${buyer?.username} #${cs.user_id} · ${cs.title} #${cs.id}`
-          : t('Register a sale after receiving payment outside the platform.')
-      }
+      title={title}
+      description={description}
+      {...guardianDialogLayout}
       footer={
         <>
           <Button
@@ -340,7 +364,10 @@ export function OffsiteOrderDialog(props: {
       }
     >
       <FormProvider {...form}>
-        <div className='space-y-5'>
+        <section
+          aria-label={cs ? t('Renewal quote') : t('Order information')}
+          className={guardianDialogLeft}
+        >
           {!cs && (
             <>
               <OffsiteCustomer
@@ -405,6 +432,7 @@ export function OffsiteOrderDialog(props: {
                   />
                   <NativeSelect
                     aria-label={t('Account add-on')}
+                    className='w-full'
                     value={plan}
                     onChange={(e) => {
                       const next = e.target.value
@@ -555,6 +583,12 @@ export function OffsiteOrderDialog(props: {
               )}
             </div>
           )}
+          {!cs && internalNote}
+        </section>
+        <section
+          aria-label={t('Payment and delivery')}
+          className={guardianDialogRight}
+        >
           <OffsiteCollection
             linkOnly={!!props.onStage}
             record={record}
@@ -571,15 +605,7 @@ export function OffsiteOrderDialog(props: {
               )}
             </label>
           )}
-          <Field>
-            <FieldLabel htmlFor='staff-note'>{t('Internal note')}</FieldLabel>
-            <Textarea
-              id='staff-note'
-              rows={2}
-              maxLength={500}
-              {...form.register('internal_note')}
-            />
-          </Field>
+          {cs && internalNote}
           <Field>
             <FieldLabel htmlFor='offsite-next'>{t('Fulfillment')}</FieldLabel>
             <NativeSelect
@@ -600,13 +626,14 @@ export function OffsiteOrderDialog(props: {
           </Field>
           {status === 'delivered' && !cs && product && (
             <PrivateDeliveryFields
+              historical={!!props.onStage}
               mac={mac}
               plan={plan}
               value={draft}
               onChange={setDraft}
             />
           )}
-        </div>
+        </section>
       </FormProvider>
       <ConfirmDialog
         open={!!review}

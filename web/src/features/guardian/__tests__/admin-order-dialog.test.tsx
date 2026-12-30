@@ -41,6 +41,7 @@ import { BackfillCustomerServiceDialog } from '../components/admin/backfill-cust
 import { OffsiteBatchDialog } from '../components/admin/offsite-batch-dialog'
 import { OffsiteOrderDialog } from '../components/admin/offsite-order-dialog'
 import { GuardianOrderDialog } from '../components/admin/order-dialog'
+import { GuardianOrdersPanel } from '../components/admin/orders-panel'
 import { PrivateDelivery } from '../components/private-delivery'
 import { EMPTY_MAC_DELIVERY } from '../lib/mac-delivery'
 import { deliveryPayload } from '../lib/offsite'
@@ -353,6 +354,11 @@ it('reviews a linked offsite renewal without adding revenue or extending an unse
       onClose={close}
     />
   )
+  const quote = screen.getByRole('region', { name: 'Renewal quote' })
+  expect(quote.parentElement).toHaveClass('lg:grid-cols-2')
+  expect(
+    screen.getByRole('region', { name: 'Payment and delivery' })
+  ).toHaveClass('lg:overflow-y-auto')
   const review = screen.getByRole('button', { name: 'Review payment' })
   expect(review).toBeDisabled()
   expect(
@@ -405,6 +411,70 @@ it('keeps delivery out of the customer page until requested and removes it on cl
   await waitFor(() => expect(screen.queryByText('private example')).toBeNull())
 })
 
+it('opens either registration flow from one menu and restores focus after Escape', async () => {
+  vi.spyOn(api, 'get').mockImplementation(async (url) => ({
+    data: {
+      success: true,
+      data: url.includes('admin/services') ? [] : { items: [], total: 0 },
+    },
+  }))
+  const user = userEvent.setup()
+  await renderDialog(<GuardianOrdersPanel />)
+  const trigger = screen.getByRole('button', { name: 'Record offsite order' })
+  expect(screen.queryByRole('button', { name: 'Historical orders' })).toBeNull()
+  trigger.focus()
+  await user.keyboard('{ArrowDown}')
+  const create = await screen.findByRole('menuitem', {
+    name: /Record new order/,
+  })
+  await waitFor(() => expect(create).toHaveFocus())
+  await user.keyboard('{Enter}')
+  expect(
+    await screen.findByRole('dialog', { name: 'Record offsite order' })
+  ).toBeVisible()
+  expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await waitFor(() => expect(trigger).toHaveFocus())
+  await user.click(trigger)
+  await user.click(
+    await screen.findByRole('menuitem', { name: /Historical orders/ })
+  )
+  expect(
+    await screen.findByRole('dialog', { name: 'Historical orders' })
+  ).toBeVisible()
+  expect(
+    screen.getByRole('region', { name: 'Batch summary' }).parentElement
+  ).toHaveClass('lg:grid-cols-2')
+  expect(screen.getByRole('button', { name: 'Review batch' })).toBeDisabled()
+  expect(
+    screen.getByRole('button', { name: 'Add historical order' })
+  ).toBeEnabled()
+})
+
+it('separates offsite customer and payment fields on desktop and stacks narrow inputs', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
+  await renderDialog(<OffsiteOrderDialog onClose={vi.fn()} />)
+  const info = screen.getByRole('region', { name: 'Order information' })
+  const payment = screen.getByRole('region', { name: 'Payment and delivery' })
+  expect(info.parentElement).toHaveClass('grid-cols-1', 'lg:grid-cols-2')
+  expect(info).toHaveClass('lg:overflow-y-auto')
+  expect(payment).toHaveClass('lg:overflow-y-auto')
+  const lookup = within(info).getByLabelText('Search by username, ID or email')
+  expect(lookup.parentElement).toHaveClass('grid-cols-1', '@lg:grid-cols-2')
+  expect(within(info).getByLabelText('Customer')).toBeDisabled()
+  expect(within(info).getByLabelText('Service')).toBeVisible()
+  expect(within(info).getByLabelText('Internal note')).toBeEnabled()
+  expect(within(payment).getByLabelText('Payment record')).toHaveValue('new')
+  const date = within(payment).getByLabelText('Received at (Beijing time)')
+  expect(date.closest('[role="group"]')).toHaveClass('@max-md:col-span-full')
+  expect(date.closest('[role="group"]')?.parentElement).toHaveClass(
+    'grid-cols-1'
+  )
+  expect(within(payment).getByLabelText('Fulfillment')).toHaveValue('paid')
+  expect(screen.getByRole('button', { name: 'Review payment' })).toBeDisabled()
+})
+
 it('stages historical purchases with their original expiry before linking existing receipts', async () => {
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
     let data: unknown = { items: [], total: 0 }
@@ -433,6 +503,7 @@ it('stages historical purchases with their original expiry before linking existi
             source: 'wechat',
             amount_minor: '19500',
             occurred_at: 1780100000,
+            external_order_no: 'HISTORY-RECEIPT-012345678901234567890',
           },
         ],
         total: 1,
@@ -448,6 +519,9 @@ it('stages historical purchases with their original expiry before linking existi
   const click = (name: string) =>
     userEvent.click(screen.getByRole('button', { name }))
   await click('Add historical order')
+  expect(
+    screen.getByRole('dialog', { name: 'Add historical order' })
+  ).toBeVisible()
   await userEvent.type(
     screen.getByLabelText('Search by username, ID or email'),
     'fixture'
@@ -459,10 +533,19 @@ it('stages historical purchases with their original expiry before linking existi
   await userEvent.type(screen.getByLabelText('Contact'), 'sample')
   await userEvent.selectOptions(screen.getByLabelText('Service'), '4')
   expect(screen.getByLabelText('Payment record')).toBeDisabled()
+  expect(screen.getByLabelText('Fulfillment')).toBeDisabled()
+  expect(screen.getByLabelText('Fulfillment')).toHaveValue('delivered')
+  expect(
+    screen.getByText(/Enter the original expiry date for each item/)
+  ).toBeVisible()
+  expect(screen.queryByText(/Leave expiry blank/)).toBeNull()
   await userEvent.selectOptions(
     screen.getByLabelText('External revenue'),
     await screen.findByRole('option', { name: /#10/ })
   )
+  expect(
+    screen.getByText('HISTORY-RECEIPT-012345678901234567890')
+  ).toBeVisible()
   await userEvent.type(screen.getByLabelText('Account'), 'example@test.local')
   await click('Add to batch')
   expect(post).not.toHaveBeenCalled()

@@ -68,8 +68,8 @@ export function OffsiteCustomer(props: {
       listAdminGuardianCustomerServices({ user_id: id, p: 1, page_size: 10 }),
   })
   return (
-    <div className='space-y-3'>
-      <div className='grid gap-3 sm:grid-cols-2'>
+    <div className='@container space-y-3'>
+      <div className='grid grid-cols-1 gap-3 @lg:grid-cols-2'>
         <Input
           aria-label={t('Search by username, ID or email')}
           placeholder={t('Search by username, ID or email')}
@@ -81,6 +81,7 @@ export function OffsiteCustomer(props: {
         />
         <NativeSelect
           aria-label={t('Customer')}
+          className='w-full min-w-0'
           disabled={keyword !== input.trim() || !users.data?.length}
           value={id ?? ''}
           onChange={(e) =>
