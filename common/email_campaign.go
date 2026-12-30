@@ -22,8 +22,8 @@ import (
 	"time"
 )
 
-// CampaignEmailMessage is an individual queue delivery, never a recipient list.
-// The queue supplies a stable MessageID for the lifetime of the delivery.
+// CampaignEmailMessage is an individual delivery, never a recipient list.
+// Queued deliveries supply a stable MessageID. Immediate notices may omit it.
 type CampaignEmailMessage struct {
 	Subject        string
 	Receiver       string
@@ -31,7 +31,7 @@ type CampaignEmailMessage struct {
 	TextBody       string
 	MessageID      string
 	UnsubscribeURL string
-	InlineLogoPNG  []byte // Optional notification logo referenced as cid:logo@notification.
+	InlineLogoPNG  []byte // Optional inline logo referenced as cid:logo@notification.
 }
 
 // CampaignEmailDeliveryError deliberately excludes the server response and the
@@ -112,6 +112,12 @@ func sendManagedEmail(ctx context.Context, message CampaignEmailMessage, campaig
 	if strings.TrimSpace(message.Subject) == "" || (message.HTMLBody == "" && message.TextBody == "") {
 		return &CampaignEmailDeliveryError{Phase: "content"}
 	}
+	if !campaign && message.MessageID == "" {
+		message.MessageID, err = generateMessageID(sender.Address)
+		if err != nil {
+			return &CampaignEmailDeliveryError{Phase: "message-id"}
+		}
+	}
 	if !strings.HasPrefix(message.MessageID, "<") || !strings.HasSuffix(message.MessageID, ">") || len(message.MessageID) > 254 {
 		return &CampaignEmailDeliveryError{Phase: "message-id"}
 	}
@@ -140,7 +146,7 @@ func sendManagedEmail(ctx context.Context, message CampaignEmailMessage, campaig
 		}
 		target := parts
 		var related bytes.Buffer
-		if part.kind == "html" && !campaign && len(message.InlineLogoPNG) > 0 {
+		if part.kind == "html" && len(message.InlineLogoPNG) > 0 {
 			target = multipart.NewWriter(&related)
 		}
 		writer, err := target.CreatePart(textproto.MIMEHeader{
