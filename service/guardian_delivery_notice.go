@@ -18,8 +18,8 @@ func BuildGuardianDeliveryMessage(delivery model.GuardianDeliveryEmail) (common.
 	link := base.JoinPath("guardian/orders")
 	link.RawQuery = url.Values{"order_number": {delivery.TradeNo}}.Encode()
 	mail := guardianEmail{
-		Heading: "服务已交付", TradeNo: delivery.TradeNo,
-		Intro: "你的订单已完成交付。请使用下单账号登录「我的订单」，查看本次交付的详细信息。",
+		Heading: "服务已交付",
+		Intro:   "请前往「我的订单」查看本次交付的详细信息。",
 		Fields: []guardianEmailField{
 			{Label: "订单号", Value: delivery.TradeNo},
 			{Label: "服务方案", Value: delivery.ServiceTitle},
@@ -30,7 +30,7 @@ func BuildGuardianDeliveryMessage(delivery model.GuardianDeliveryEmail) (common.
 	timeLabel := "交付时间"
 	if delivery.OrderKind == "renewal" {
 		mail.Heading = "续费已完成"
-		mail.Intro = "你的服务已续费成功。登录「我的服务与续费」即可查看各项服务新的到期时间。"
+		mail.Intro = "请前往「我的服务与续费」查看各项服务新的到期时间。"
 		timeLabel, mail.Action = "完成时间", "查看服务与到期时间"
 		link.RawQuery, link.Fragment = "", "services"
 		mail.Note = "如需核对续费项目或到期时间，请提供订单号联系客服。"

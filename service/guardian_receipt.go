@@ -110,7 +110,8 @@ func BuildGuardianReceiptMessage(receipt model.GuardianReceipt) (common.Campaign
 	}
 	paidAt := model.FormatBeijingDate(receipt.PaidAt)
 	mail := guardianEmail{
-		Heading: "付款收据", TradeNo: receipt.TradeNo, Amount: guardianEmailAmount(receipt.AmountCents),
+		Heading: "付款收据",
+		Amount:  guardianEmailAmount(receipt.AmountCents),
 		Fields: []guardianEmailField{
 			{Label: "收据编号", Value: receipt.Number},
 			{Label: "订单号", Value: receipt.TradeNo},
@@ -124,7 +125,6 @@ func BuildGuardianReceiptMessage(receipt model.GuardianReceipt) (common.Campaign
 	if receipt.OrderKind == "renewal" {
 		mail.Heading = "续费付款收据"
 	}
-	mail.Intro = "已付款 ¥" + mail.Amount + "，订单 " + receipt.TradeNo
 	if date, _, ok := strings.Cut(paidAt, " "); ok {
 		mail.PaymentSummary = date + " 付款"
 	}

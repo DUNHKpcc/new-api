@@ -29,7 +29,7 @@ type guardianPurchaseLine struct {
 // Only allowlisted fields go into the template. Never pass a full order or
 // private delivery payload to the renderer.
 type guardianEmail struct {
-	Heading, Intro, TradeNo                   string
+	Heading, Intro                            string
 	Fields                                    []guardianEmailField
 	Amount, Yuan, Fraction, PaymentSummary    string
 	Purchases                                 []guardianPurchaseLine
@@ -55,15 +55,14 @@ func (mail guardianEmail) message(base *url.URL, receiver, id string) (common.Ca
 	mail.CommunityURL = base.JoinPath("guardian/services").String() + "?community=qq"
 	mail.TermsURL = base.JoinPath("user-agreement").String()
 	mail.Yuan, mail.Fraction, _ = strings.Cut(mail.Amount, ".")
-	subject := mail.Heading + "：Claude Guardian"
-	if mail.TradeNo != "" {
-		subject += " 订单 " + mail.TradeNo
-	}
 	var html, text strings.Builder
 	if err := guardianEmailTemplate.Execute(&html, mail); err != nil {
 		return common.CampaignEmailMessage{}, err
 	}
-	fmt.Fprintf(&text, "%s\n%s\n", subject, mail.Intro)
+	fmt.Fprintln(&text, mail.Heading)
+	if mail.Intro != "" {
+		fmt.Fprintln(&text, mail.Intro)
+	}
 	for _, row := range mail.Fields {
 		if row.Value != "" {
 			fmt.Fprintf(&text, "%s：%s%s\n", row.Label, row.Value, row.Hint)
@@ -78,7 +77,7 @@ func (mail guardianEmail) message(base *url.URL, receiver, id string) (common.Ca
 	}
 	fmt.Fprintf(&text, "\n%s（请使用下单账号登录）\n%s\n%s\n\nClaude Guardian 团队\nQQ 交流群 · 2 群 %s\n%s\n服务条款 %s", mail.Action, mail.URL, mail.Note, mail.QQ.Second, mail.CommunityURL, mail.TermsURL)
 	return common.CampaignEmailMessage{
-		Subject: subject, Receiver: receiver, HTMLBody: html.String(), TextBody: text.String(),
+		Subject: mail.Heading + "：Claude Guardian", Receiver: receiver, HTMLBody: html.String(), TextBody: text.String(),
 		MessageID: fmt.Sprintf("<%s@%s>", id, base.Hostname()), InlineLogoPNG: web.GuardianLogoPNG,
 	}, nil
 }

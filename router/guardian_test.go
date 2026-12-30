@@ -2455,10 +2455,11 @@ func TestGuardianEmailTemplates(t *testing.T) {
 	receipt := model.GuardianReceipt{OrderID: 42, TradeNo: "ORDER-42", Email: "sample@example.test", ServiceTitle: "Pro <tag>", AmountCents: 49905, PaidAt: now, RequestedAt: now}
 	msg, err := service.BuildGuardianReceiptMessage(receipt)
 	require.NoError(t, err)
+	assert.NotContains(t, msg.Subject, receipt.TradeNo)
 	for _, body := range []string{msg.HTMLBody, msg.TextBody} {
 		assert.Contains(t, body, "499.05")
 		assert.Contains(t, body, "2026-12-29 16:35")
-		assert.Contains(t, body, "ORDER-42")
+		assert.Equal(t, 1, strings.Count(body, receipt.TradeNo))
 		assert.Contains(t, body, "https://guardian.example.test/site/guardian/receipt?order=42")
 		assert.Contains(t, body, "税务发票")
 	}
@@ -2492,20 +2493,36 @@ func TestGuardianEmailTemplates(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, summary.HTMLBody, "499.05")
 	assert.NotContains(t, summary.HTMLBody+summary.TextBody, "550.00")
+	const tradeNo = "SAMPLE123TESTx4yZ0123456789"
+	delivery, err := service.BuildGuardianDeliveryMessage(model.GuardianDeliveryEmail{TradeNo: tradeNo, ServiceTitle: "Pro", DeliveredAt: now})
+	require.NoError(t, err)
+	assert.NotContains(t, delivery.Subject, tradeNo)
+	for _, body := range []string{delivery.HTMLBody, delivery.TextBody} {
+		const orderLink = "https://guardian.example.test/site/guardian/orders?order_number=" + tradeNo
+		assert.Contains(t, body, orderLink)
+		assert.Equal(t, 1, strings.Count(strings.ReplaceAll(body, orderLink, ""), tradeNo))
+		assert.Equal(t, 1, strings.Count(body, "请使用下单账号登录"))
+	}
 	confirmation, err := service.BuildGuardianDeliveryMessage(model.GuardianDeliveryEmail{OrderKind: "renewal", TradeNo: "RENEW-42", ServiceTitle: "Pro", DeliveredAt: now})
 	require.NoError(t, err)
 	assert.Contains(t, confirmation.Subject, "续费已完成")
+	assert.NotContains(t, confirmation.Subject, "RENEW-42")
 	assert.Contains(t, confirmation.HTMLBody, "/site/guardian/orders#services")
 	assert.Contains(t, confirmation.HTMLBody, "1048450370")
+	for _, body := range []string{confirmation.HTMLBody, confirmation.TextBody} {
+		assert.Equal(t, 1, strings.Count(body, "RENEW-42"))
+	}
 
-	batch := model.GuardianReminderBatch{Email: receipt.Email, CustomerService: model.GuardianCustomerService{Title: "Pro"}, Items: []model.GuardianCustomerServiceItem{
+	batch := model.GuardianReminderBatch{Email: receipt.Email, CustomerService: model.GuardianCustomerService{Title: "Pro", InitialTradeNo: tradeNo}, Items: []model.GuardianCustomerServiceItem{
 		{Label: "Account", ResourceRef: "sample@example.test", ExpiresAt: now + 86400},
 		{Label: "IP", ResourceRef: "https://private.example.test/secret-ref", ExpiresAt: now + 3*86400},
 	}}
 	reminder, err := service.BuildGuardianRenewalReminderMessage(batch, now)
 	require.NoError(t, err)
 	assert.Contains(t, reminder.Subject, "1 天")
+	assert.NotContains(t, reminder.Subject, tradeNo)
 	for _, body := range []string{reminder.HTMLBody, reminder.TextBody} {
+		assert.Equal(t, 1, strings.Count(body, tradeNo))
 		assert.Contains(t, body, "s***@example.test")
 		assert.NotContains(t, body, "sample@example.test")
 		assert.NotContains(t, body, "secret-ref")
@@ -2513,6 +2530,10 @@ func TestGuardianEmailTemplates(t *testing.T) {
 		assert.Contains(t, body, "2027-01-01 16:35")
 		assert.Contains(t, body, "https://guardian.example.test/site/guardian/orders#services")
 	}
+	batch.CustomerService.InitialTradeNo = ""
+	withoutOrder, err := service.BuildGuardianRenewalReminderMessage(batch, now)
+	require.NoError(t, err)
+	assert.NotContains(t, withoutOrder.HTMLBody+withoutOrder.TextBody, "订单号")
 	for _, address := range []string{"http://example.test", "https://name@example.test", "https://example.test/?token=1", "https://example.test/#fragment"} {
 		system_setting.ServerAddress = address
 		_, err = service.BuildGuardianReceiptMessage(receipt)

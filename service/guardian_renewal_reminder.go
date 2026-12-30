@@ -52,8 +52,8 @@ func BuildGuardianRenewalReminderMessage(batch model.GuardianReminderBatch, now 
 	link.Fragment = "services"
 	cs := batch.CustomerService
 	mail := guardianEmail{
-		Heading: "服务即将到期", TradeNo: cs.InitialTradeNo,
-		Intro: "你的服务即将到期。如需继续使用，请提前在「我的服务与续费」中选择要续费的项目。",
+		Heading: "服务即将到期",
+		Intro:   "如需继续使用，请提前在「我的服务与续费」中选择要续费的项目。",
 		Fields: []guardianEmailField{
 			{Label: "订单号", Value: cs.InitialTradeNo},
 			{Label: "服务方案", Value: cs.Title},
