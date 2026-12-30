@@ -401,6 +401,54 @@ it.each([
   }
 )
 
+it('confirms the discounted service total with the server without applying it to renewals', async () => {
+  const post = vi
+    .spyOn(api, 'post')
+    .mockRejectedValue(new Error('Payment unavailable'))
+  const product = {
+    ...service,
+    offer_price_cents: 54901,
+    offer_label: 'New Year',
+  }
+  const view = renderDialog(
+    <CheckoutDialog
+      service={product}
+      payMethods={payMethods}
+      onClose={vi.fn()}
+    />
+  )
+  expect(screen.getByText('New Year · Save ¥49.99')).toBeVisible()
+  expect(screen.getByText('¥599').tagName).toBe('DEL')
+  await userEvent.selectOptions(
+    screen.getByLabelText('How did you hear about us?'),
+    'github'
+  )
+  await userEvent.type(screen.getByLabelText('Contact'), '@example')
+  await userEvent.click(
+    await screen.findByRole('checkbox', {
+      name: 'I have read and agree to the after-sales terms',
+    })
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Pay ¥549.01' }))
+  await waitFor(() => expect(post).toHaveBeenCalledOnce())
+  expect(post.mock.calls[0][1]).toMatchObject({
+    service_id: service.id,
+    expected_amount_cents: 54901,
+  })
+  expect(post.mock.calls[0][1]).not.toHaveProperty('offer_price_cents')
+  view.unmount()
+  renderDialog(
+    <CheckoutDialog
+      customerServiceId={42}
+      service={product}
+      payMethods={payMethods}
+      onClose={vi.fn()}
+    />
+  )
+  expect(screen.getByRole('button', { name: 'Pay ¥599' })).toBeVisible()
+  expect(screen.queryByText(/New Year/)).not.toBeInTheDocument()
+})
+
 it('submits the owned service and platform price after accepting after-sales terms', async () => {
   const post = vi
     .spyOn(api, 'post')

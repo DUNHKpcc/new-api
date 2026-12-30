@@ -39,9 +39,10 @@ import { toIntlLocale } from '@/i18n/languages'
 import { listAdminGuardianServices } from '../../api'
 import { GUARDIAN_QUERY_KEYS } from '../../constants'
 import { useGuardianLabels } from '../../hooks/use-guardian-labels'
-import { formatCny } from '../../lib/price'
+import { formatCny, guardianServiceOffer } from '../../lib/price'
 import { serviceCategory } from '../../lib/service-category'
 import type { GuardianService } from '../../types'
+import { ServiceOfferPrice } from '../service-offer'
 import { GuardianServiceDialog } from './service-dialog'
 
 export function GuardianServicesPanel() {
@@ -99,45 +100,59 @@ export function GuardianServicesPanel() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {services.data.map((service) => (
-              <TableRow key={service.id}>
-                <TableCell className='max-w-72 whitespace-normal'>
-                  <div className='font-medium break-words'>{service.title}</div>
-                  {service.subtitle && (
-                    <div className='text-muted-foreground mt-1 text-xs break-words'>
-                      {service.subtitle}
+            {services.data.map((service) => {
+              const offer = guardianServiceOffer(service)
+              return (
+                <TableRow key={service.id}>
+                  <TableCell className='max-w-72 whitespace-normal'>
+                    <div className='font-medium break-words'>
+                      {service.title}
                     </div>
-                  )}
-                </TableCell>
-                <TableCell>
-                  {service.route === 'mac_mini'
-                    ? labels.serviceRoute.mac_mini
-                    : labels.serviceCategory[serviceCategory(service)]}
-                </TableCell>
-                <TableCell>{formatCny(service.price_cents, locale)}</TableCell>
-                <TableCell>{labels.serviceRoute[service.route]}</TableCell>
-                <TableCell>
-                  {service.out_of_stock && (
-                    <Badge variant='outline'>
-                      {t('Temporarily out of stock')}
+                    {service.subtitle && (
+                      <div className='text-muted-foreground mt-1 text-xs break-words'>
+                        {service.subtitle}
+                      </div>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {service.route === 'mac_mini'
+                      ? labels.serviceRoute.mac_mini
+                      : labels.serviceCategory[serviceCategory(service)]}
+                  </TableCell>
+                  <TableCell>
+                    {offer ? (
+                      <ServiceOfferPrice
+                        offer={offer}
+                        className='font-semibold'
+                      />
+                    ) : (
+                      formatCny(service.price_cents, locale)
+                    )}
+                  </TableCell>
+                  <TableCell>{labels.serviceRoute[service.route]}</TableCell>
+                  <TableCell>
+                    {service.out_of_stock && (
+                      <Badge variant='outline'>
+                        {t('Temporarily out of stock')}
+                      </Badge>
+                    )}
+                    <Badge variant={service.enabled ? 'secondary' : 'outline'}>
+                      {service.enabled ? t('Listed') : t('Unlisted')}
                     </Badge>
-                  )}
-                  <Badge variant={service.enabled ? 'secondary' : 'outline'}>
-                    {service.enabled ? t('Listed') : t('Unlisted')}
-                  </Badge>
-                </TableCell>
-                <TableCell>{service.sort_order}</TableCell>
-                <TableCell>
-                  <Button
-                    variant='outline'
-                    size='sm'
-                    onClick={() => setEditor(service)}
-                  >
-                    {t('Edit')}
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
+                  </TableCell>
+                  <TableCell>{service.sort_order}</TableCell>
+                  <TableCell>
+                    <Button
+                      variant='outline'
+                      size='sm'
+                      onClick={() => setEditor(service)}
+                    >
+                      {t('Edit')}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
           </TableBody>
         </StaticDataTable>
       )}

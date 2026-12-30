@@ -410,6 +410,151 @@ it('edits the fixed Mac chip choices and clears the chip for environment service
   })
 })
 
+it('shows the saved offer and the original delivery note without a coupon step', async () => {
+  const original = catalog.services
+  const base = original[0]
+  catalog.services = [
+    {
+      ...base,
+      id: 1,
+      title: 'Setup',
+      tags: ['guardian:setup'],
+      price_cents: 29900,
+      offer_price_cents: 24900,
+      offer_label: '元旦特惠',
+      delivery_note: 'Ready tomorrow',
+      badge: 'Popular',
+    },
+    {
+      ...base,
+      id: 2,
+      title: 'Premium AI Pro',
+      price_cents: 79800,
+      offer_price_cents: 74850,
+    },
+    { ...base, id: 3, title: 'Claude Pro', price_cents: 49900 },
+    {
+      ...base,
+      id: 4,
+      title: 'No reduction',
+      price_cents: 29900,
+      offer_price_cents: 29900,
+    },
+  ]
+  try {
+    renderSection({})
+    const cards = await screen.findAllByRole('article')
+    expect(screen.getAllByText('Offer price')).toHaveLength(2)
+    expect(within(cards[0]).getByText('元旦特惠')).toBeVisible()
+    expect(within(cards[0]).getByText('−¥50')).toBeVisible()
+    expect(within(cards[0]).getByText('¥249')).toBeVisible()
+    expect(within(cards[0]).getByText('¥299').tagName).toBe('DEL')
+    expect(within(cards[0]).getByText('Ready tomorrow')).toBeVisible()
+    expect(within(cards[0]).getByText('Popular')).toBeVisible()
+    expect(within(cards[1]).getByText('Sale')).toBeVisible()
+    expect(within(cards[1]).getByText('−¥49.50')).toBeVisible()
+    expect(within(cards[1]).getByText('¥748.50')).toBeVisible()
+    expect(within(cards[2]).getByText('¥499')).toBeVisible()
+    expect(within(cards[3]).getByText('¥299')).toBeVisible()
+    await userEvent.click(
+      within(cards[1]).getByRole('button', { name: 'Book this service' })
+    )
+    expect(navigate).toHaveBeenCalledWith({
+      to: '/sign-in',
+      search: { redirect: '/guardian/services?service=2' },
+    })
+  } finally {
+    catalog.services = original
+  }
+})
+
+it('validates the offer and previews the saved difference without touching renewal pricing', async () => {
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true, data: {} } })
+  const client = new QueryClient()
+  const product = {
+    ...catalog.services[0],
+    delivery_note: 'Next day',
+    renewable_account_enabled: true,
+    account_renewal_price_cents: 47400,
+  }
+  const view = render(
+    <QueryClientProvider client={client}>
+      <GuardianServiceDialog
+        service={product}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  const price = screen.getByLabelText('Offer price (CNY)')
+  const label = screen.getByLabelText('Sticker text')
+  expect(label).toBeDisabled()
+  await userEvent.type(price, '0')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(
+    await screen.findByText('Enter a price between 0.01 and 100000 yuan')
+  ).toBeVisible()
+  await userEvent.clear(price)
+  await userEvent.type(price, '399')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(
+    await screen.findByText(
+      'The offer price must be lower than the regular price'
+    )
+  ).toBeVisible()
+  expect(put).not.toHaveBeenCalled()
+  await userEvent.clear(price)
+  await userEvent.type(price, '348.50')
+  await userEvent.type(label, ' 元旦特惠 ')
+  expect(screen.getByText('−¥50.50')).toBeVisible()
+  expect(screen.getByText('元旦特惠')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(put).toHaveBeenCalledOnce())
+  const saved = put.mock.calls[0][1] as GuardianService
+  expect(saved).toMatchObject({
+    price_cents: 39900,
+    offer_price_cents: 34850,
+    offer_label: '元旦特惠',
+    account_renewal_price_cents: 47400,
+    delivery_note: 'Next day',
+  })
+  view.unmount()
+  render(
+    <QueryClientProvider client={client}>
+      <GuardianServiceDialog
+        service={{ ...product, ...saved }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  expect(screen.getByLabelText('Offer price (CNY)')).toHaveValue('348.50')
+  expect(screen.getByLabelText('Sticker text')).toHaveValue('元旦特惠')
+  await userEvent.clear(screen.getByLabelText('Offer price (CNY)'))
+  expect(screen.queryByText('Customer preview')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+  expect(put.mock.calls[1][1]).toMatchObject({
+    price_cents: 39900,
+    offer_price_cents: 0,
+    offer_label: '',
+    account_renewal_price_cents: 47400,
+  })
+  await userEvent.type(screen.getByLabelText('Offer price (CNY)'), '0.001')
+  await userEvent.selectOptions(screen.getByLabelText('Route'), 'mac_mini')
+  expect(screen.queryByLabelText('Offer price (CNY)')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Sticker text')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(3))
+  expect(put.mock.calls[2][1]).toMatchObject({
+    route: 'mac_mini',
+    offer_price_cents: 0,
+    offer_label: '',
+  })
+})
+
 it('keeps an out-of-stock service visible but disables booking', async () => {
   catalog.services[0].out_of_stock = true
   catalog.services[0].stock_note = 'Restocking soon'

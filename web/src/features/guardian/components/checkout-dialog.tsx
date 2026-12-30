@@ -53,6 +53,7 @@ import { useGuardianLabels } from '../hooks/use-guardian-labels'
 import {
   formatCny,
   guardianPeriodPrice,
+  guardianServiceOffer,
   resolveGuardianIPMode,
 } from '../lib/price'
 import { guardianOrderSchema, type GuardianOrderForm } from '../lib/schema'
@@ -66,6 +67,7 @@ import { CheckoutTerms } from './checkout-terms'
 import { ClaudeSubscriptionAddon } from './claude-subscription-addon'
 import { GuardianContactFields } from './contact-fields'
 import { DiscoveryOptions } from './discovery-options'
+import { ServiceOfferPrice } from './service-offer'
 
 const FORM_ID = 'guardian-checkout'
 
@@ -157,18 +159,21 @@ export function CheckoutDialog(props: {
       form.setValue('discovery_channel', previous.data.discovery_channel)
     }
   }, [previous.data, form])
+  const offer = props.customerServiceId
+    ? null
+    : guardianServiceOffer(props.service)
   const hostingPrice =
     props.service.route === 'mac_mini'
       ? guardianPeriodPrice(props.service, props.billingPeriod ?? 'monthly')
           .total
-      : props.service.price_cents
+      : (offer?.price ?? props.service.price_cents)
   const totalPrice = hostingPrice + addonPrice + ultraPrice + proPrice + ipPrice
   const price = formatCny(totalPrice, locale)
   const checkout = useMutation({
     mutationFn: (values: GuardianOrderForm) =>
       createGuardianOrder({
         service_id: props.service.id,
-        ...(ipOption || props.customerServiceId
+        ...(ipOption || props.customerServiceId || offer
           ? { expected_amount_cents: totalPrice }
           : {}),
         ...(ipOption
@@ -245,6 +250,17 @@ export function CheckoutDialog(props: {
         })}
       >
         <div className='min-w-0 space-y-5 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:px-1 lg:pb-1'>
+          {offer && (
+            <div className='g-rule flex flex-wrap items-baseline justify-between gap-2 border-b pb-3 text-sm'>
+              <span className='font-medium text-[var(--g-accent)]'>
+                {offer.label || t('Sale')} ·{' '}
+                {t('Save {{amount}}', {
+                  amount: formatCny(offer.savings, locale),
+                })}
+              </span>
+              <ServiceOfferPrice offer={offer} className='g-display text-lg' />
+            </div>
+          )}
           {ipShown && (
             <Field>
               <FieldLabel id='guardian-ip-label'>{t('IP add-ons')}</FieldLabel>

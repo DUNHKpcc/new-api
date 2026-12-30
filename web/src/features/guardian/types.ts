@@ -79,6 +79,9 @@ export interface GuardianService {
   features: string[]
   /** CNY in fen (1/100 yuan). */
   price_cents: number
+  /** Optional new-purchase price. IP fees and renewals are independent. */
+  offer_price_cents?: number
+  offer_label?: string
   quarter_price_cents?: number
   annual_price_cents?: number
   delivery_note: string

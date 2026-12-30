@@ -37,6 +37,7 @@ import { useGuardianLabels } from '../hooks/use-guardian-labels'
 import {
   formatCny,
   guardianPeriodPrice,
+  guardianServiceOffer,
   resolveGuardianIPMode,
 } from '../lib/price'
 import {
@@ -50,6 +51,7 @@ import { CheckoutDialog } from './checkout-dialog'
 import { ClaudeSubscriptionAddon } from './claude-subscription-addon'
 import { MacChipIcon } from './mac-chip-icon'
 import { GuardianPeriodSelector } from './period-selector'
+import { ServiceOfferPrice, ServiceOfferSticker } from './service-offer'
 
 /**
  * Cards keep a fixed, compact width and sit in a centred row, so the group
@@ -184,6 +186,7 @@ function ServiceCard(props: {
   const pricing = guardianPeriodPrice(props.service, period)
   const macMini = props.service.route === 'mac_mini'
   const category = serviceCategory(props.service)
+  const offer = guardianServiceOffer(props.service)
   const displayTags = serviceDisplayTags(props.service)
   let variant: ServiceCardVariant = 'grid'
   if (macMini) {
@@ -228,8 +231,16 @@ function ServiceCard(props: {
       props.service.claude_ultra_out_of_stock) &&
     !!props.service.stock_note
 
+  const stickerSpace = offer && (isFeatured ? 'pr-16 lg:pr-0' : 'pr-16')
   const headerRow = (
-    <div className={cn('flex justify-between gap-2', styles.headerRow)}>
+    <div
+      className={cn(
+        'flex justify-between gap-2',
+        styles.headerRow,
+        offer && 'h-auto min-h-5 flex-wrap',
+        stickerSpace
+      )}
+    >
       <p
         className={cn(
           'g-mono text-xs text-[var(--g-ink-soft)]',
@@ -243,7 +254,8 @@ function ServiceCard(props: {
       <div
         className={cn(
           'flex justify-end',
-          isCompactGrid ? 'shrink-0 items-center gap-1' : 'flex-wrap gap-1.5'
+          isCompactGrid ? 'shrink-0 items-center gap-1' : 'flex-wrap gap-1.5',
+          offer && 'max-w-full flex-wrap justify-start'
         )}
       >
         {props.service.out_of_stock && (
@@ -269,7 +281,9 @@ function ServiceCard(props: {
           <Badge
             className={cn(
               'bg-[var(--g-accent-wash)] text-[var(--g-accent)]',
-              isCompactGrid && 'px-2 py-0 text-[11px]'
+              isCompactGrid && 'px-2 py-0 text-[11px]',
+              offer &&
+                'h-auto min-h-5 max-w-full wrap-anywhere whitespace-normal'
             )}
           >
             {props.service.badge}
@@ -283,6 +297,7 @@ function ServiceCard(props: {
     <div
       className={cn(
         'flex items-start justify-between gap-3',
+        stickerSpace,
         macMini ? 'mt-3' : 'mt-2'
       )}
     >
@@ -369,15 +384,28 @@ function ServiceCard(props: {
   )
 
   const priceRow = (
-    <div className={cn('flex items-baseline gap-y-1', styles.priceRow)}>
-      <p
-        className={cn(
-          'g-display leading-none whitespace-nowrap',
-          styles.priceText
-        )}
-      >
-        {formatCny(pricing.total, locale)}
-      </p>
+    <div
+      className={cn(
+        'flex items-baseline gap-y-1',
+        styles.priceRow,
+        offer && 'h-auto min-h-8 flex-wrap'
+      )}
+    >
+      {offer ? (
+        <ServiceOfferPrice
+          offer={offer}
+          className={cn('g-display text-[var(--g-accent)]', styles.priceText)}
+        />
+      ) : (
+        <p
+          className={cn(
+            'g-display leading-none whitespace-nowrap',
+            styles.priceText
+          )}
+        >
+          {formatCny(pricing.total, locale)}
+        </p>
+      )}
       {props.service.sold_count != null && (
         <p
           className={cn(
@@ -561,6 +589,12 @@ function ServiceCard(props: {
             )
       )}
     >
+      {offer && (
+        <ServiceOfferSticker
+          offer={offer}
+          className='absolute -top-4 -right-2.5 z-10'
+        />
+      )}
       {isFeatured ? (
         <div className='grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-center lg:gap-6'>
           <div className='flex min-w-0 flex-col'>
@@ -576,7 +610,12 @@ function ServiceCard(props: {
             </div>
           </div>
           {(featureItems || stockNoteEl) && (
-            <div className='g-rule border-t pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6'>
+            <div
+              className={cn(
+                'g-rule border-t pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6',
+                offer && 'lg:pr-16'
+              )}
+            >
               {featureItems}
               {stockNoteEl}
             </div>

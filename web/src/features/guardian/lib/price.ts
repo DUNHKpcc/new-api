@@ -58,6 +58,29 @@ export function centsToYuanInput(cents: number): string {
     : `${whole}.${String(fraction).padStart(2, '0')}`
 }
 
+export function guardianServiceOffer(
+  service: Pick<
+    GuardianService,
+    'route' | 'price_cents' | 'offer_price_cents' | 'offer_label'
+  >
+) {
+  const price = service.offer_price_cents ?? 0
+  if (
+    service.route === 'mac_mini' ||
+    !Number.isSafeInteger(price) ||
+    price < 1 ||
+    price >= service.price_cents
+  ) {
+    return null
+  }
+  return {
+    price,
+    original: service.price_cents,
+    savings: service.price_cents - price,
+    label: service.offer_label?.trim() ?? '',
+  }
+}
+
 export const GUARDIAN_PERIOD_MONTHS = {
   monthly: 1,
   quarterly: 3,

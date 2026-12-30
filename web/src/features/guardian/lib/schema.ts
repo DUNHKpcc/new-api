@@ -183,6 +183,8 @@ export const guardianServiceSchema = z
         'Each specification line must be at most 120 characters'
       ),
     price: requiredPrice,
+    offer_price: z.string().trim(),
+    offer_label: z.string().trim(),
     delivery_note: z
       .string()
       .trim()
@@ -198,6 +200,30 @@ export const guardianServiceSchema = z
       .max(9999),
   })
   .superRefine((value, ctx) => {
+    if (value.route !== 'mac_mini' && value.offer_price) {
+      const price = yuanToCents(value.price)
+      const offer = yuanToCents(value.offer_price)
+      if (offer === null || (price !== null && offer >= price)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['offer_price'],
+          message:
+            offer === null
+              ? 'Enter a price between 0.01 and 100000 yuan'
+              : 'The offer price must be lower than the regular price',
+        })
+      }
+      if (
+        [...value.offer_label].length > 8 ||
+        /[\r\n\t]/.test(value.offer_label)
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['offer_label'],
+          message: 'Use up to 8 characters on one line for the sticker',
+        })
+      }
+    }
     const config = serviceConfigTags(
       value.route,
       value.category,

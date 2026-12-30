@@ -41,10 +41,13 @@ import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 
+import '@/styles/guardian.css'
+
 import { saveGuardianService } from '../../api'
 import { useGuardianLabels } from '../../hooks/use-guardian-labels'
 import {
   centsToYuanInput,
+  guardianServiceOffer,
   resolveGuardianIPMode,
   yuanToCents,
 } from '../../lib/price'
@@ -67,6 +70,7 @@ import {
 } from '../../lib/service-category'
 import type { GuardianService } from '../../types'
 import { MacChipIcon } from '../mac-chip-icon'
+import { ServiceOfferPrice, ServiceOfferSticker } from '../service-offer'
 import {
   guardianDialogLayout,
   guardianDialogLeft,
@@ -99,6 +103,8 @@ function toFormValues(service?: GuardianService): GuardianServiceForm {
       checkout_fields: '',
       tags: [],
       price: '',
+      offer_price: '',
+      offer_label: '',
       claude_max_price: '',
       claude_pro_price: '',
       claude_ultra_price: '2500',
@@ -152,6 +158,10 @@ function toFormValues(service?: GuardianService): GuardianServiceForm {
     checkout_fields: service.tags?.find(isCheckoutFieldTag) ?? '',
     tags: serviceDisplayTags(service),
     price: centsToYuanInput(service.price_cents),
+    offer_price: service.offer_price_cents
+      ? centsToYuanInput(service.offer_price_cents)
+      : '',
+    offer_label: service.offer_label ?? '',
     claude_max_price: service.claude_max_price_cents
       ? centsToYuanInput(service.claude_max_price_cents)
       : '',
@@ -295,6 +305,14 @@ export function GuardianServiceDialog(props: {
               ? (yuanToCents(values.annual_price) ?? 0)
               : 0,
           price_cents: yuanToCents(values.price) ?? 0,
+          offer_price_cents:
+            values.route === 'mac_mini'
+              ? 0
+              : (yuanToCents(values.offer_price) ?? 0),
+          offer_label:
+            values.route !== 'mac_mini' && values.offer_price
+              ? values.offer_label
+              : '',
           delivery_note: values.delivery_note,
           badge: values.badge,
           route: values.route,
@@ -322,6 +340,13 @@ export function GuardianServiceDialog(props: {
     keyName: 'fieldKey',
   })
   const route = form.watch('route')
+  const offerPrice = form.watch('offer_price')
+  const offer = guardianServiceOffer({
+    route,
+    price_cents: yuanToCents(form.watch('price')) ?? 0,
+    offer_price_cents: yuanToCents(offerPrice) ?? 0,
+    offer_label: form.watch('offer_label'),
+  })
   const category = form.watch('category')
   const customFields = form.watch('checkout_fields')
   const maxDisplayTags =
@@ -381,6 +406,63 @@ export function GuardianServiceDialog(props: {
             {fieldError(errors.price?.message)}
           </Field>
         </div>
+
+        {route !== 'mac_mini' && (
+          <div className='space-y-2'>
+            <div className='grid gap-4 sm:grid-cols-2'>
+              <Field data-invalid={!!errors.offer_price}>
+                <FieldLabel htmlFor='guardian-service-offer-price'>
+                  {t('Offer price (CNY)')}
+                </FieldLabel>
+                <Input
+                  id='guardian-service-offer-price'
+                  inputMode='decimal'
+                  placeholder={t('No discount')}
+                  aria-invalid={!!errors.offer_price}
+                  aria-describedby='guardian-service-offer-help'
+                  {...form.register('offer_price')}
+                />
+                {fieldError(errors.offer_price?.message)}
+              </Field>
+              <Field data-invalid={!!errors.offer_label}>
+                <FieldLabel htmlFor='guardian-service-offer-label'>
+                  {t('Sticker text')}
+                </FieldLabel>
+                <Input
+                  id='guardian-service-offer-label'
+                  placeholder={t('Sale')}
+                  maxLength={8}
+                  disabled={!offerPrice.trim()}
+                  aria-invalid={!!errors.offer_label}
+                  {...form.register('offer_label')}
+                />
+                {fieldError(errors.offer_label?.message)}
+              </Field>
+            </div>
+            <FieldDescription id='guardian-service-offer-help'>
+              {t(
+                'Applies only to new online purchases. Clear the offer price to restore the regular price.'
+              )}
+            </FieldDescription>
+            {offer && (
+              <div
+                className='guardian-root flex items-center justify-between gap-2 rounded-lg border px-4 py-1'
+                aria-live='polite'
+              >
+                <div className='min-w-0 space-y-1'>
+                  <p className='text-xs text-[var(--g-ink-soft)]'>
+                    {t('Customer preview')}
+                  </p>
+                  <ServiceOfferPrice
+                    offer={offer}
+                    className='g-display text-2xl text-[var(--g-accent)]'
+                  />
+                </div>
+                <ServiceOfferSticker offer={offer} />
+              </div>
+            )}
+          </div>
+        )}
 
         {route !== 'mac_mini' && (
           <FieldGroup className='gap-4 sm:flex-row sm:flex-wrap'>
