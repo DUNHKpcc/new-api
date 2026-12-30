@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -245,15 +244,13 @@ func SendEmailVerification(c *gin.Context) {
 	}
 	code := common.GenerateVerificationCode(6)
 	common.RegisterVerificationCodeWithKey(email, code, common.EmailVerificationPurpose)
-	subject := fmt.Sprintf("%s邮箱验证邮件", common.SystemName)
-	logoURL := strings.TrimRight(system_setting.ServerAddress, "/") + "/pcc-agent-logo.png"
-	content := renderEmailVerificationContent(
-		common.SystemName,
-		code,
-		logoURL,
-		common.VerificationValidMinutes,
-	)
-	err = common.SendEmail(subject, email, content)
+	common.OptionMapRWMutex.RLock()
+	systemName := common.SystemName
+	common.OptionMapRWMutex.RUnlock()
+	message, err := service.BuildRegistrationVerificationEmail(systemName, email, code, common.VerificationValidMinutes)
+	if err == nil {
+		err = common.SendNotificationEmail(c.Request.Context(), message)
+	}
 	if err != nil {
 		common.ApiError(c, err)
 		return

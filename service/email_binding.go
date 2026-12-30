@@ -1,10 +1,10 @@
 package service
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"html"
 	"math/big"
 	"slices"
 	"strings"
@@ -178,16 +178,33 @@ func generateEmailBindingCodes(requireOld bool) (emailBindingCodes, error) {
 }
 
 func sendEmailBindingCodes(state model.EmailBindingState, codes emailBindingCodes) error {
+	common.OptionMapRWMutex.RLock()
 	subject := common.SystemName + " — Confirm your email address"
-	content := fmt.Sprintf("<p>Confirm linking this email address to your account.</p><p>Verification code: <strong>%s</strong></p><p>This code expires in 10 minutes. If you did not request this change, do not share this code.</p>", html.EscapeString(codes.New))
-	if err := common.SendEmail(subject, state.Email, content); err != nil {
+	common.OptionMapRWMutex.RUnlock()
+	mail := verificationEmail{
+		Binding: true, Language: "en", Title: "Confirm your email address",
+		Intro:   "Confirm linking this email address to your account.",
+		Warning: "If you did not request this change, do not share this code.",
+		Code:    codes.New, Minutes: int(model.EmailBindingTTL / time.Minute),
+	}
+	message, err := mail.message(state.Email, subject)
+	if err != nil {
 		return err
 	}
-	if codes.Old != "" {
-		content = fmt.Sprintf("<p>A change to your account email address was requested. Confirm replacing your current address.</p><p>Verification code: <strong>%s</strong></p><p>This code expires in 10 minutes. If you did not request this change, do not share this code and contact your administrator.</p>", html.EscapeString(codes.Old))
-		return common.SendEmail(subject, state.CurrentEmail, content)
+	if err := common.SendNotificationEmail(context.Background(), message); err != nil {
+		return err
 	}
-	return nil
+	if codes.Old == "" {
+		return nil
+	}
+	mail.Intro = "A change to your account email address was requested. Confirm replacing your current address."
+	mail.Warning = "If you did not request this change, do not share this code and contact your administrator."
+	mail.Code = codes.Old
+	message, err = mail.message(state.CurrentEmail, subject)
+	if err != nil {
+		return err
+	}
+	return common.SendNotificationEmail(context.Background(), message)
 }
 
 func emailBindingData(token string, flow *model.AuthFlow, state *model.EmailBindingState) *EmailBindingData {
