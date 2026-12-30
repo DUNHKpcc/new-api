@@ -942,6 +942,79 @@ it('puts the no-order exception under More and asks before duplicating a custome
   )
 })
 
+it.each(['paid', 'in_progress'] as const)(
+  'completes a %s renewal through one action and preserves the expiry override',
+  async (initial) => {
+    const post = vi
+      .spyOn(api, 'post')
+      .mockResolvedValue({ data: { success: true, data: order } })
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true, data: order } })
+    const user = userEvent.setup()
+    const close = vi.fn()
+    await renderDialog(
+      <GuardianOrderDialog
+        order={{
+          ...order,
+          status: initial,
+          order_kind: 'renewal',
+          renewal_items: [
+            {
+              id: 42,
+              order_id: 9,
+              customer_service_id: 7,
+              customer_service_item_id: 12,
+              item_type: 'mac_machine',
+              plan_code: '',
+              item_label: 'Machine',
+              resource_ref: '',
+              billing_period: 'monthly',
+              period_months: 1,
+              amount_cents: 59900,
+              before_expires_at: 1892188800,
+              applied_expires_at: 0,
+              created_at: 1,
+            },
+          ],
+        }}
+        onSaved={vi.fn()}
+        onClose={close}
+      />
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Confirm renewal & extend' })
+    ).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Adjust expiry' })).toBeNull()
+    await user.selectOptions(screen.getByLabelText('Status'), 'delivered')
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Adjust expiry' }))
+    await user.type(
+      screen.getByLabelText('Override new expiry (optional, Beijing time)'),
+      '2030-02-01 08:00'
+    )
+    await user.type(screen.getByLabelText('Message to the customer'), ' Done ')
+    await user.click(
+      screen.getByRole('button', { name: 'Confirm renewal & extend' })
+    )
+    await waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(put).not.toHaveBeenCalled()
+    expect(post).toHaveBeenCalledOnce()
+    expect(post).toHaveBeenCalledWith(
+      '/api/guardian/admin/orders/9/confirm-renewal',
+      {
+        admin_note: 'Done',
+        items: [
+          {
+            renewal_item_id: 42,
+            applied_expires_at: Date.UTC(2030, 1, 1) / 1000,
+          },
+        ],
+      }
+    )
+  }
+)
+
 it.each([false, true])(
   'only offers missing profiles for renewable orders and never adds an account to an IP-only order (IP %s)',
   async (hasIP) => {
@@ -1068,6 +1141,31 @@ it('inherits the original Mac account and labels when creating an order profile'
   expect(screen.getByLabelText('Claude tier')).toHaveValue('claude_pro')
   expect(screen.getAllByLabelText('Display label')[0]).toHaveValue('Mac A')
   expect(screen.getAllByLabelText('Display label')[1]).toHaveValue('Claude Pro')
+})
+
+it('keeps a legacy renewal without item snapshots on the original status path', async () => {
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true } })
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true, data: order } })
+  await renderDialog(
+    <GuardianOrderDialog
+      order={{ ...order, order_kind: 'renewal', customer_service_id: 7 }}
+      onClose={vi.fn()}
+      onSaved={vi.fn()}
+    />
+  )
+  await userEvent.selectOptions(screen.getByLabelText('Status'), 'delivered')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/api/guardian/admin/orders/9',
+      expect.objectContaining({ status: 'delivered' })
+    )
+  )
+  expect(post).not.toHaveBeenCalled()
 })
 
 it('checks all pages for an already-linked original order and prevents a second submission', async () => {

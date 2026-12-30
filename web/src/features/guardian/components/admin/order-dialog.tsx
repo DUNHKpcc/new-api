@@ -245,36 +245,36 @@ export function GuardianOrderDialog(props: {
     isMacOrder && !secure
       ? serializedMacNote.length > MAX_ADMIN_NOTE
       : adminNote.length > MAX_ADMIN_NOTE
-  const confirmRenewal = useMutation({
-    mutationFn: () => {
-      const items = (order.renewal_items ?? []).map((ri) => {
-        const raw = renewalExpiryInputs[ri.id] ?? ''
-        const parsed = parseBeijingTimestampInput(raw)
-        if (parsed === null) {
-          throw new Error(
-            t(
-              'Invalid Beijing date format. Use YYYY-MM-DD or YYYY-MM-DD HH:mm.'
-            )
-          )
-        }
-        return { renewal_item_id: ri.id, applied_expires_at: parsed }
-      })
-      return confirmAdminGuardianRenewalOrder(order.id, {
-        admin_note: adminNote.trim(),
-        items,
-      })
-    },
-    onSuccess: () => {
-      toast.success(t('Renewal confirmed and expiry extended'))
-      props.onSaved()
-      props.onClose()
-    },
-    onError: (error) =>
-      handleServerError(error, t('Failed to confirm renewal')),
-  })
+  const completingRenewal =
+    isRenewal &&
+    status === 'delivered' &&
+    (order.status === 'paid' || order.status === 'in_progress') &&
+    !!order.renewal_items?.length
+  const saveLabel = completingRenewal
+    ? t('Confirm renewal & extend')
+    : t('Save')
   const save = useMutation({
     gcTime: 0,
+    retry: false,
     mutationFn: async () => {
+      if (completingRenewal) {
+        const items = (order.renewal_items ?? []).map((ri) => {
+          const raw = renewalExpiryInputs[ri.id] ?? ''
+          const parsed = parseBeijingTimestampInput(raw)
+          if (parsed === null) {
+            throw new Error(
+              t(
+                'Invalid Beijing date format. Use YYYY-MM-DD or YYYY-MM-DD HH:mm.'
+              )
+            )
+          }
+          return { renewal_item_id: ri.id, applied_expires_at: parsed }
+        })
+        return confirmAdminGuardianRenewalOrder(order.id, {
+          admin_note: adminNote.trim(),
+          items,
+        })
+      }
       let delivery = {}
       if (
         secure &&
@@ -301,11 +301,21 @@ export function GuardianOrderDialog(props: {
       })
     },
     onSuccess: () => {
-      toast.success(t('Order updated'))
+      toast.success(
+        completingRenewal
+          ? t('Renewal confirmed and expiry extended')
+          : t('Order updated')
+      )
       props.onSaved()
       props.onClose()
     },
-    onError: (error) => handleServerError(error, t('Failed to update order')),
+    onError: (error) =>
+      handleServerError(
+        error,
+        completingRenewal
+          ? t('Failed to confirm renewal')
+          : t('Failed to update order')
+      ),
   })
   const details = [
     { label: t('Order number'), value: order.trade_no, highlight: true },
@@ -390,7 +400,7 @@ export function GuardianOrderDialog(props: {
             onClick={() => save.mutate()}
             disabled={save.isPending || noteTooLong}
           >
-            {save.isPending ? t('Saving...') : t('Save')}
+            {save.isPending ? t('Saving...') : saveLabel}
           </Button>
         </>
       }
@@ -436,22 +446,39 @@ export function GuardianOrderDialog(props: {
         )}
       </section>
       <section aria-label={t('Order actions')} className={guardianDialogRight}>
+        <Field>
+          <FieldLabel htmlFor='guardian-order-status'>{t('Status')}</FieldLabel>
+          <NativeSelect
+            id='guardian-order-status'
+            value={status}
+            disabled={statusOptions.length === 1}
+            onChange={(event) =>
+              setStatus(event.target.value as GuardianOrderStatus)
+            }
+          >
+            {statusOptions.map((option) => (
+              <NativeSelectOption key={option} value={option}>
+                {labels.status[option]}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          {status === 'delivered' && order.status !== 'delivered' && (
+            <FieldDescription>
+              {t(
+                'Saving delivery notifies the account email without including private details.'
+              )}
+            </FieldDescription>
+          )}
+          {statusOptions.length === 1 && (
+            <FieldDescription>
+              {t('This order is closed and its status can no longer change.')}
+            </FieldDescription>
+          )}
+        </Field>
+
         {isRenewal && order.renewal_items && order.renewal_items.length > 0 && (
           <section className='space-y-3 rounded-lg border p-3.5'>
-            <div className='flex flex-wrap items-center justify-between gap-2'>
-              <h3 className='text-sm font-medium'>{t('Renewal items')}</h3>
-              {(order.status === 'paid' || order.status === 'in_progress') && (
-                <Button
-                  size='sm'
-                  disabled={confirmRenewal.isPending || noteTooLong}
-                  onClick={() => confirmRenewal.mutate()}
-                >
-                  {confirmRenewal.isPending
-                    ? t('Saving...')
-                    : t('Confirm renewal & extend')}
-                </Button>
-              )}
-            </div>
+            <h3 className='text-sm font-medium'>{t('Renewal items')}</h3>
             <div className='space-y-2.5 text-xs'>
               {order.renewal_items.map((item) => (
                 <div key={item.id} className='space-y-2 rounded border p-2.5'>
@@ -473,8 +500,7 @@ export function GuardianOrderDialog(props: {
                     {item.applied_expires_at > 0 &&
                       ` → ${formatBeijingTimestamp(item.applied_expires_at)}`}
                   </p>
-                  {(order.status === 'paid' ||
-                    order.status === 'in_progress') && (
+                  {completingRenewal && (
                     <>
                       <p className='text-xs font-medium text-[var(--g-accent)]'>
                         {t('Auto-extend target: {{date}} (Beijing time)', {
@@ -486,7 +512,7 @@ export function GuardianOrderDialog(props: {
                           ),
                         })}
                       </p>
-                      <Collapsible>
+                      <Collapsible defaultOpen={!!renewalExpiryInputs[item.id]}>
                         <CollapsibleTrigger
                           render={
                             <Button type='button' size='sm' variant='ghost' />
@@ -555,36 +581,6 @@ export function GuardianOrderDialog(props: {
             </Button>
           </div>
         )}
-
-        <Field>
-          <FieldLabel htmlFor='guardian-order-status'>{t('Status')}</FieldLabel>
-          <NativeSelect
-            id='guardian-order-status'
-            value={status}
-            disabled={statusOptions.length === 1}
-            onChange={(event) =>
-              setStatus(event.target.value as GuardianOrderStatus)
-            }
-          >
-            {statusOptions.map((option) => (
-              <NativeSelectOption key={option} value={option}>
-                {labels.status[option]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          {status === 'delivered' && order.status !== 'delivered' && (
-            <FieldDescription>
-              {t(
-                'Saving delivery notifies the account email without including private details.'
-              )}
-            </FieldDescription>
-          )}
-          {statusOptions.length === 1 && (
-            <FieldDescription>
-              {t('This order is closed and its status can no longer change.')}
-            </FieldDescription>
-          )}
-        </Field>
 
         {status === 'refunded' && order.status !== 'refunded' && (
           <Alert variant='destructive'>
