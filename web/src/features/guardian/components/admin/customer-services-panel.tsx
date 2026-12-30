@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, RotateCcw } from 'lucide-react'
+import { ChevronDown, FolderPlus, RotateCcw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -37,6 +37,13 @@ import {
 } from '@/components/order-filter-bar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Switch } from '@/components/ui/switch'
 import {
   TableBody,
@@ -80,7 +87,7 @@ export function GuardianCustomerServicesPanel() {
   const [status, setStatus] = useState('')
   const [managingId, setManagingId] = useState<number | null>(null)
   const [renewing, setRenewing] = useState<GuardianCustomerService>()
-  const [backfillOpen, setBackfillOpen] = useState(false)
+  const [creation, setCreation] = useState<'menu' | 'profile' | null>(null)
 
   const servicesQuery = useQuery({
     queryKey: [
@@ -213,9 +220,9 @@ export function GuardianCustomerServicesPanel() {
 
   return (
     <TitledCard
-      title={t('Customer services and renewals')}
+      title={t('Service profiles')}
       description={t(
-        'Track expiry dates across finished accounts, IP plans, and overseas Mac machines/accounts, backfill existing customers, and control reminder emails.'
+        'Manage existing services, renewals and expiry reminders. Record offsite purchases under Orders.'
       )}
       disableHoverEffect
       action={
@@ -228,10 +235,46 @@ export function GuardianCustomerServicesPanel() {
             />
             <span>{t('Expiry reminder emails (7/3/1d)')}</span>
           </label>
-          <Button size='sm' onClick={() => setBackfillOpen(true)}>
-            <Plus className='size-3.5' />
-            {t('Backfill service')}
-          </Button>
+          <DropdownMenu
+            modal={false}
+            open={creation === 'menu'}
+            onOpenChange={(open) =>
+              setCreation((current) => {
+                if (open) return 'menu'
+                return current === 'menu' ? null : current
+              })
+            }
+          >
+            <DropdownMenuTrigger
+              render={<Button type='button' variant='outline' size='sm' />}
+            >
+              {t('More')}
+              <ChevronDown aria-hidden='true' data-icon='inline-end' />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align='end'
+              className='w-64 max-w-[calc(100vw-2rem)]'
+            >
+              <DropdownMenuGroup>
+                <DropdownMenuItem
+                  className='items-start gap-2.5 px-2.5 py-2'
+                  onClick={() => setCreation('profile')}
+                >
+                  <FolderPlus aria-hidden='true' className='mt-0.5' />
+                  <span className='grid min-w-0 gap-0.5'>
+                    <span className='font-medium'>
+                      {t('Create profile without order')}
+                    </span>
+                    <span className='text-muted-foreground text-xs'>
+                      {t(
+                        'For existing services with no order or payment to record.'
+                      )}
+                    </span>
+                  </span>
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       }
     >
@@ -300,7 +343,7 @@ export function GuardianCustomerServicesPanel() {
           }
         }}
         searchPlaceholder={t('Username, asset ID, item label or order number')}
-        searchAriaLabel={t('Search customer services')}
+        searchAriaLabel={t('Search service profiles')}
         selectFilters={selectFilters}
         hasActiveFilters={hasActiveFilters}
         onResetFilters={handleResetFilters}
@@ -310,13 +353,13 @@ export function GuardianCustomerServicesPanel() {
         {servicesQuery.isPending && <LoadingState />}
         {servicesQuery.isError && (
           <ErrorState
-            title={t('Failed to load customer services')}
+            title={t('Failed to load service profiles')}
             onRetry={() => void servicesQuery.refetch()}
           />
         )}
         {servicesQuery.isSuccess && servicesQuery.data.items.length === 0 && (
           <EmptyState
-            title={t('No customer services found')}
+            title={t('No service profiles found')}
             action={
               hasActiveFilters ? (
                 <Button
@@ -339,7 +382,7 @@ export function GuardianCustomerServicesPanel() {
                 <TableHead>{t('Service')}</TableHead>
                 <TableHead>{t('User')}</TableHead>
                 <TableHead>{t('Renewable items')}</TableHead>
-                <TableHead>{t('Status')}</TableHead>
+                <TableHead>{t('Profile status')}</TableHead>
                 <TableHead>{t('Actions')}</TableHead>
               </TableRow>
             </TableHeader>
@@ -353,8 +396,16 @@ export function GuardianCustomerServicesPanel() {
                     <div className='text-muted-foreground text-xs'>
                       #{cs.id}
                       {cs.asset_label && ` · ${cs.asset_label}`}
-                      {cs.source === 'backfill' && ` · ${t('Backfilled')}`}
+                      {!cs.initial_order_id && ` · ${t('No linked order')}`}
+                      {!!cs.initial_order_id &&
+                        cs.source === 'backfill' &&
+                        ` · ${t('Backfilled')}`}
                     </div>
+                    {cs.initial_trade_no && (
+                      <TruncatedCell className='text-muted-foreground max-w-48 font-mono text-xs'>
+                        {cs.initial_trade_no}
+                      </TruncatedCell>
+                    )}
                   </TableCell>
                   <TableCell>
                     <div>{cs.username || '-'}</div>
@@ -377,6 +428,13 @@ export function GuardianCustomerServicesPanel() {
                             item={item}
                             unsetLabel={t('Not set')}
                           />
+                          {!!item.pending_order_id && (
+                            <Badge variant='secondary' className='text-[11px]'>
+                              {item.pending_order_status === 'pending_payment'
+                                ? t('Renewal awaiting payment')
+                                : t('Renewal in progress')}
+                            </Badge>
+                          )}
                           {item.expires_at > 0 && (
                             <span className='text-muted-foreground font-mono'>
                               {formatBeijingTimestamp(item.expires_at)}
@@ -390,6 +448,12 @@ export function GuardianCustomerServicesPanel() {
                     <Badge variant='outline'>
                       {labels.serviceStatus[cs.status] ?? cs.status}
                     </Badge>
+                    {cs.status === 'active' &&
+                      !cs.items?.some((item) => item.status === 'active') && (
+                        <p className='text-muted-foreground mt-1 text-xs'>
+                          {t('No active items')}
+                        </p>
+                      )}
                   </TableCell>
                   <TableCell>
                     <Button
@@ -400,14 +464,19 @@ export function GuardianCustomerServicesPanel() {
                       {t('Manage')}
                     </Button>
                     {cs.status === 'active' &&
-                      cs.items?.some((i) => i.item_type !== 'ip') && (
+                      cs.items?.some(
+                        (item) =>
+                          item.item_type !== 'ip' &&
+                          item.status === 'active' &&
+                          !item.pending_order_id
+                      ) && (
                         <Button
                           className='ms-1'
                           size='sm'
                           variant='secondary'
                           onClick={() => setRenewing(cs)}
                         >
-                          {t('Record renewal')}
+                          {t('Renew')}
                         </Button>
                       )}
                   </TableCell>
@@ -435,9 +504,9 @@ export function GuardianCustomerServicesPanel() {
           onSaved={refresh}
         />
       )}
-      {backfillOpen && (
+      {creation === 'profile' && (
         <BackfillCustomerServiceDialog
-          onClose={() => setBackfillOpen(false)}
+          onClose={() => setCreation(null)}
           onSaved={refresh}
         />
       )}

@@ -86,7 +86,6 @@ import { PrivateDeliveryFields } from './private-delivery-fields'
 export function OffsiteOrderDialog(props: {
   onStage?: (row: import('../../lib/offsite').HistoricalOrder) => void
   service?: GuardianCustomerService
-  initialItemId?: number
   onClose: () => void
 }) {
   const { t, i18n } = useTranslation()
@@ -152,10 +151,12 @@ export function OffsiteOrderDialog(props: {
   const entries =
     quote.data?.map((entry) => withRenewalTier(entry, plans[entry.item.id])) ??
     []
-  let single = entries.length === 1 ? entries[0] : undefined
-  if (props.initialItemId) {
-    single = entries.find((entry) => entry.item.id === props.initialItemId)
-  }
+  const single =
+    entries.length === 1 &&
+    entries[0].renewable &&
+    entries[0].item.item_type !== 'ip'
+      ? entries[0]
+      : undefined
   const periods =
     chosenPeriods ??
     (single ? { [single.item.id]: single.periods[0]?.billing_period } : {})

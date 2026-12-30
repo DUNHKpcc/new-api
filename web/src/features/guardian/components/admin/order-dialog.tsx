@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Dialog } from '@/components/dialog'
+import { ErrorState } from '@/components/error-state'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -81,6 +82,11 @@ import {
   BackfillCustomerServiceDialog,
   type DraftProvisionItem,
 } from './backfill-customer-service-dialog'
+import {
+  guardianDialogLayout,
+  guardianDialogLeft,
+  guardianDialogRight,
+} from './guardian-dialog-layout'
 import { MacDeliveryFields } from './mac-delivery-fields'
 import { OffsiteRefund } from './offsite-refund'
 import { GuardianOrderEmailsPanel } from './order-emails'
@@ -108,17 +114,28 @@ export function GuardianOrderDialog(props: {
     !external &&
     status === 'delivered' &&
     order.status !== 'delivered'
+  const missingProfile =
+    !isRenewal && order.status === 'delivered' && !order.customer_service_id
+  const checkProfile =
+    missingProfile && !isMacOrder && !external && !order.account_plan
   const catalog = useQuery({
     queryKey: GUARDIAN_QUERY_KEYS.adminServices,
     queryFn: listAdminGuardianServices,
-    enabled: checkAccount,
+    enabled: checkAccount || checkProfile,
   })
-  const canAddPrivate =
-    checkAccount &&
-    catalog.data?.some(
-      (product) =>
-        product.id === order.service_id && product.renewable_account_enabled
-    )
+  const renewableAccount = catalog.data?.some(
+    (product) =>
+      product.id === order.service_id && product.renewable_account_enabled
+  )
+  const canAddPrivate = checkAccount && renewableAccount
+  const profileHasAccount =
+    !isMacOrder && (external || !!order.account_plan || renewableAccount)
+  const canCreateProfile =
+    missingProfile &&
+    status === 'delivered' &&
+    (isMacOrder ||
+      profileHasAccount ||
+      (order.ip_option_id && catalog.isSuccess))
   const canEditPrivate =
     !isRenewal &&
     status === 'delivered' &&
@@ -187,16 +204,17 @@ export function GuardianOrderDialog(props: {
       }
       return list
     }
-    const list: DraftProvisionItem[] = [
-      {
+    const list: DraftProvisionItem[] = []
+    if (profileHasAccount) {
+      list.push({
         key: crypto.randomUUID(),
         item_type: 'finished_account',
         plan_code: '',
         label: order.service_title,
         resource_ref: '',
         expires_at_input: '',
-      },
-    ]
+      })
+    }
     if (order.ip_option_id) {
       list.push({
         key: crypto.randomUUID(),
@@ -357,10 +375,8 @@ export function GuardianOrderDialog(props: {
       }}
       title={order.service_title}
       description={<OrderStatusBadge status={order.status} order={order} />}
-      contentClassName='sm:max-w-xl lg:max-h-[min(86dvh,56rem)] lg:max-w-[60rem] lg:overflow-hidden lg:[&>div:has(dl)]:grid lg:[&>div:has(dl)]:overflow-hidden'
+      {...guardianDialogLayout}
       headerClassName='flex-row flex-wrap items-center gap-3 pr-6'
-      titleClassName='min-w-0 text-lg wrap-anywhere'
-      bodyClassName='grid min-h-0 gap-6 lg:grid-cols-2 lg:gap-8'
       footer={
         <>
           <Button
@@ -381,7 +397,7 @@ export function GuardianOrderDialog(props: {
     >
       <section
         aria-label={t('Order information')}
-        className='min-w-0 space-y-4 wrap-anywhere lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pr-1'
+        className={guardianDialogLeft}
       >
         <dl className='grid gap-y-2.5 text-sm'>
           {details.map((detail) => (
@@ -419,10 +435,7 @@ export function GuardianOrderDialog(props: {
           </div>
         )}
       </section>
-      <section
-        aria-label={t('Order actions')}
-        className='min-w-0 space-y-5 wrap-anywhere lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:border-l lg:pr-1 lg:pb-1 lg:pl-8'
-      >
+      <section aria-label={t('Order actions')} className={guardianDialogRight}>
         {isRenewal && order.renewal_items && order.renewal_items.length > 0 && (
           <section className='space-y-3 rounded-lg border p-3.5'>
             <div className='flex flex-wrap items-center justify-between gap-2'>
@@ -525,22 +538,23 @@ export function GuardianOrderDialog(props: {
           </Alert>
         )}
 
-        {!isRenewal &&
-          order.status === 'delivered' &&
-          !order.customer_service_id && (
-            <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm'>
-              <span className='text-muted-foreground text-xs'>
-                {t('No renewable service profile linked to this order yet.')}
-              </span>
-              <Button
-                size='sm'
-                variant='outline'
-                onClick={() => setBackfillOpen(true)}
-              >
-                {t('Create renewal profile')}
-              </Button>
-            </div>
-          )}
+        {checkProfile && catalog.isError && (
+          <ErrorState onRetry={() => void catalog.refetch()} />
+        )}
+        {canCreateProfile && (
+          <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm'>
+            <span className='text-muted-foreground text-xs'>
+              {t('No renewable service profile linked to this order yet.')}
+            </span>
+            <Button
+              size='sm'
+              variant='outline'
+              onClick={() => setBackfillOpen(true)}
+            >
+              {t('Create missing profile')}
+            </Button>
+          </div>
+        )}
 
         <Field>
           <FieldLabel htmlFor='guardian-order-status'>{t('Status')}</FieldLabel>
@@ -670,18 +684,15 @@ export function GuardianOrderDialog(props: {
       </section>
       {backfillOpen && (
         <BackfillCustomerServiceDialog
-          initialOrderId={order.id}
-          initialUserId={order.user_id}
-          initialServiceId={order.service_id}
-          initialTitle={order.service_title}
+          order={order}
           initialAssetLabel={
             order.route === 'mac_mini' ? macDelivery.machineId : undefined
           }
           initialItems={buildBackfillItems()}
           onClose={() => setBackfillOpen(false)}
           onSaved={() => {
-            setBackfillOpen(false)
             props.onSaved()
+            props.onClose()
           }}
         />
       )}

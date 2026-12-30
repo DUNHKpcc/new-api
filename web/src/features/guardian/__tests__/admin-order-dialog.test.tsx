@@ -38,6 +38,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { api } from '@/lib/api'
 
 import { BackfillCustomerServiceDialog } from '../components/admin/backfill-customer-service-dialog'
+import { GuardianCustomerServicesPanel } from '../components/admin/customer-services-panel'
 import { OffsiteBatchDialog } from '../components/admin/offsite-batch-dialog'
 import { OffsiteOrderDialog } from '../components/admin/offsite-order-dialog'
 import { GuardianOrderDialog } from '../components/admin/order-dialog'
@@ -640,13 +641,13 @@ it('limits stale offsite account quotes to monthly and keeps IP unavailable', as
         created_at: 1,
         updated_at: 1,
       }}
-      initialItemId={42}
       onClose={vi.fn()}
     />
   )
   expect(
     await screen.findByRole('checkbox', { name: 'Home IP' })
   ).toHaveAttribute('aria-disabled', 'true')
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Claude Pro' }))
   expect(
     screen.queryByRole('combobox', { name: 'Claude Pro' })
   ).not.toBeInTheDocument()
@@ -755,13 +756,245 @@ it('quotes the original account by default, clearing the old amount when switchi
   )
 })
 
+it('keeps one renewal entry per eligible profile, separate from item maintenance and history', async () => {
+  const machine = {
+    id: 11,
+    item_type: 'mac_machine',
+    label: 'Machine A',
+    resource_ref: 'asset-A',
+    status: 'active',
+    expires_at: 1892188800,
+  }
+  const profile = {
+    id: 7,
+    user_id: 3,
+    username: 'alice',
+    service_id: 4,
+    kind: 'mac_mini',
+    title: 'Studio',
+    initial_trade_no: 'ORDER-7',
+    initial_order_id: 9,
+    asset_label: 'asset-A',
+    status: 'active',
+    items: [machine],
+  }
+  const profiles = [
+    profile,
+    { ...profile, id: 8, status: 'paused' },
+    { ...profile, id: 9, items: [{ ...machine, status: 'terminated' }] },
+    { ...profile, id: 10, items: [{ ...machine, pending_order_id: 91 }] },
+    { ...profile, id: 11, items: [{ ...machine, item_type: 'ip' }] },
+  ]
+  const get = vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    let data: unknown = { items: profiles, total: profiles.length }
+    if (url.endsWith('/events')) {
+      data = { orders: [], reminders: [], events: [] }
+    }
+    if (url.endsWith('/services')) data = []
+    if (url.endsWith('/renewal-reminder-setting')) data = { enabled: false }
+    if (url.endsWith('/offsite-quote')) {
+      data = [{ item: machine, periods: [], renewable: false }]
+    }
+    return { data: { success: true, data } }
+  })
+  const user = userEvent.setup()
+  await renderDialog(<GuardianCustomerServicesPanel />)
+  const renew = await screen.findByRole('button', { name: 'Renew' })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true, data: { id: 12 } } })
+  expect(screen.getByText('Service profiles')).toBeVisible()
+  expect(
+    screen.getByRole('columnheader', { name: 'Profile status' })
+  ).toBeVisible()
+  expect(screen.getByText('No active items')).toBeVisible()
+  expect(screen.getByText('Renewal in progress')).toBeVisible()
+  const row = screen.getByRole('row', { name: /Renew$/ })
+  expect(within(row).getByText('ORDER-7')).toBeVisible()
+  await user.click(within(row).getByRole('button', { name: 'Manage' }))
+  const info = await screen.findByRole('region', { name: 'Service profile' })
+  const items = screen.getByRole('region', { name: 'Renewable items' })
+  expect(info.parentElement).toHaveClass('lg:grid-cols-2')
+  expect(items).toHaveClass('lg:overflow-y-auto')
+  expect(screen.queryByRole('button', { name: 'Quote and renew' })).toBeNull()
+  await user.click(
+    within(info).getByRole('button', { name: 'History & reminders' })
+  )
+  expect(await screen.findByText('No orders yet')).toBeVisible()
+  await user.click(within(items).getByRole('button', { name: 'Edit' }))
+  expect(within(items).getByLabelText('Resource identifier')).toHaveValue(
+    'asset-A'
+  )
+  expect(
+    within(items).queryByRole('button', { name: 'Add renewable item' })
+  ).toBeNull()
+  await user.click(within(items).getByRole('button', { name: 'Cancel' }))
+  await user.click(
+    within(items).getByRole('button', { name: 'Add renewable item' })
+  )
+  expect(within(items).getByLabelText('Item type')).toHaveValue('mac_account')
+  await user.selectOptions(
+    within(items).getByLabelText('Item type'),
+    'mac_machine'
+  )
+  await user.type(
+    within(items).getByLabelText('Resource identifier'),
+    'asset-A'
+  )
+  const saveItem = within(items).getByRole('button', { name: 'Save item' })
+  expect(saveItem).toBeDisabled()
+  await user.click(
+    within(items).getByRole('checkbox', { name: /separate resource/ })
+  )
+  expect(saveItem).toBeEnabled()
+  await user.type(within(items).getByLabelText('Resource identifier'), '-2')
+  expect(within(items).queryByRole('checkbox')).toBeNull()
+  expect(post).not.toHaveBeenCalled()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await user.click(renew)
+  expect(
+    await screen.findByRole('dialog', { name: 'Renewal quote and payment' })
+  ).toBeVisible()
+  expect(get).toHaveBeenCalledWith(
+    '/api/guardian/admin/customer-services/7/offsite-quote'
+  )
+})
+
+it('puts the no-order exception under More and asks before duplicating a customer product', async () => {
+  const get = vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+    let data: unknown = { items: [], total: 0 }
+    if (url.endsWith('/services')) {
+      data = [{ id: 4, route: 'mac_mini', title: 'Studio' }]
+    }
+    if (url.endsWith('/renewal-reminder-setting')) data = { enabled: false }
+    if (config?.params?.user_id === 3) {
+      data = {
+        items: [
+          {
+            id: 7,
+            user_id: 3,
+            service_id: 4,
+            title: 'Original Studio',
+            asset_label: 'mac-7',
+            status: 'active',
+          },
+        ],
+        total: 1,
+      }
+    }
+    return { data: { success: true, data } }
+  })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true, data: { id: 8 } } })
+  const user = userEvent.setup()
+  await renderDialog(<GuardianCustomerServicesPanel />)
+  expect(screen.queryByRole('button', { name: 'Backfill service' })).toBeNull()
+  const more = screen.getByRole('button', { name: 'More' })
+  more.focus()
+  await user.keyboard('{ArrowDown}')
+  const create = await screen.findByRole('menuitem', {
+    name: /Create profile without order/,
+  })
+  await waitFor(() => expect(create).toHaveFocus())
+  await user.keyboard('{Enter}')
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Create profile without order',
+  })
+  expect(more).toHaveAttribute('aria-expanded', 'false')
+  expect(
+    within(dialog).getByRole('region', { name: 'Service profile' })
+      .parentElement
+  ).toHaveClass('lg:grid-cols-2')
+  expect(
+    within(dialog).getByRole('region', { name: 'Renewable items' })
+  ).toHaveClass('lg:overflow-y-auto')
+  const save = within(dialog).getByRole('button', { name: 'Create profile' })
+  expect(save).toBeDisabled()
+  await user.type(within(dialog).getByLabelText('User ID'), '3')
+  await user.selectOptions(
+    within(dialog).getByLabelText('Service catalog item'),
+    '4'
+  )
+  await waitFor(() => expect(save).toBeEnabled())
+  await user.click(save)
+  const warning = await screen.findByRole('alertdialog')
+  expect(warning).toHaveTextContent('Original Studio')
+  expect(get).toHaveBeenCalledWith(
+    '/api/guardian/admin/customer-services',
+    expect.objectContaining({ params: expect.objectContaining({ user_id: 3 }) })
+  )
+  expect(post).not.toHaveBeenCalled()
+  await user.click(within(warning).getByRole('button', { name: 'Cancel' }))
+  await user.click(save)
+  await user.click(
+    await screen.findByRole('button', { name: 'Create separate profile' })
+  )
+  await waitFor(() => expect(post).toHaveBeenCalledOnce())
+  expect(post).toHaveBeenCalledWith(
+    '/api/guardian/admin/customer-services',
+    expect.objectContaining({
+      user_id: 3,
+      service_id: 4,
+      initial_order_id: null,
+    })
+  )
+})
+
+it.each([false, true])(
+  'only offers missing profiles for renewable orders and never adds an account to an IP-only order (IP %s)',
+  async (hasIP) => {
+    vi.spyOn(api, 'get').mockImplementation(async (url) => ({
+      data: {
+        success: true,
+        data: url.endsWith('/services')
+          ? [{ id: 4, title: 'Setup', renewable_account_enabled: false }]
+          : { items: [], total: 0 },
+      },
+    }))
+    const user = userEvent.setup()
+    await renderDialog(
+      <GuardianOrderDialog
+        order={{
+          ...order,
+          status: 'delivered',
+          ip_option_id: hasIP ? 'residential' : '',
+          ip_option_name: hasIP ? 'Home IP' : '',
+        }}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />
+    )
+    if (!hasIP) {
+      await waitFor(() => expect(clients[0].isFetching()).toBe(0))
+      expect(
+        screen.queryByText(
+          'No renewable service profile linked to this order yet.'
+        )
+      ).toBeNull()
+      return
+    }
+    await user.click(
+      await screen.findByRole('button', { name: 'Create missing profile' })
+    )
+    const items = screen.getByRole('region', { name: 'Renewable items' })
+    expect(within(items).getByText('Home IP')).toBeVisible()
+    expect(
+      within(items).getAllByLabelText('Expires at (Beijing time)')
+    ).toHaveLength(1)
+  }
+)
+
 it('lets admins backfill a customer and catalog item without a reseller assignment', async () => {
-  vi.spyOn(api, 'get').mockResolvedValue({
+  vi.spyOn(api, 'get').mockImplementation(async (url) => ({
     data: {
       success: true,
-      data: [{ id: 4, title: 'Seoul Mac', route: 'mac_mini' }],
+      data: url.endsWith('/services')
+        ? [{ id: 4, title: 'Seoul Mac', route: 'mac_mini' }]
+        : { items: [], total: 0 },
     },
-  })
+  }))
   await renderDialog(
     <BackfillCustomerServiceDialog onClose={vi.fn()} onSaved={vi.fn()} />
   )
@@ -774,11 +1007,33 @@ it('lets admins backfill a customer and catalog item without a reseller assignme
   )
   expect(customer).toHaveValue(19)
   expect(service).toHaveValue('4')
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true } })
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Add renewable item' })
+  )
+  await userEvent.selectOptions(
+    screen.getAllByLabelText('Item type')[1],
+    'mac_machine'
+  )
+  const create = screen.getByRole('button', { name: 'Create profile' })
+  await waitFor(() => expect(create).toBeEnabled())
+  await userEvent.click(create)
+  const review = await screen.findByRole('alertdialog')
+  expect(review).toHaveTextContent('Check similar items')
+  expect(post).not.toHaveBeenCalled()
+  await userEvent.click(within(review).getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByLabelText('Reseller user ID')).not.toBeInTheDocument()
 })
 
 it('inherits the original Mac account and labels when creating an order profile', async () => {
-  vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: [] } })
+  vi.spyOn(api, 'get').mockImplementation(async (url) => ({
+    data: {
+      success: true,
+      data: url.endsWith('/services') ? [] : { items: [], total: 0 },
+    },
+  }))
   await renderDialog(
     <GuardianOrderDialog
       order={{
@@ -792,10 +1047,20 @@ it('inherits the original Mac account and labels when creating an order profile'
       onSaved={vi.fn()}
     />
   )
+  await userEvent.selectOptions(screen.getByLabelText('Status'), 'refunded')
+  expect(
+    screen.queryByRole('button', { name: 'Create missing profile' })
+  ).toBeNull()
+  await userEvent.selectOptions(screen.getByLabelText('Status'), 'delivered')
   await userEvent.click(
-    screen.getByRole('button', { name: 'Create renewal profile' })
+    screen.getByRole('button', { name: 'Create missing profile' })
   )
   expect(screen.queryByLabelText('Display label')).toBeNull()
+  expect(
+    within(screen.getByRole('region', { name: 'Service profile' })).getByText(
+      order.trade_no
+    )
+  ).toBeVisible()
   expect(screen.getByText('Claude Pro')).toBeVisible()
   await userEvent.click(
     screen.getByRole('button', { name: 'Edit inherited details' })
@@ -803,6 +1068,86 @@ it('inherits the original Mac account and labels when creating an order profile'
   expect(screen.getByLabelText('Claude tier')).toHaveValue('claude_pro')
   expect(screen.getAllByLabelText('Display label')[0]).toHaveValue('Mac A')
   expect(screen.getAllByLabelText('Display label')[1]).toHaveValue('Claude Pro')
+})
+
+it('checks all pages for an already-linked original order and prevents a second submission', async () => {
+  const get = vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+    if (url.endsWith('/services')) {
+      return { data: { success: true, data: [{ id: 4, route: 'mac_mini' }] } }
+    }
+    const linked = config?.params?.p === 2
+    const items = linked
+      ? [{ id: 80, user_id: 3, service_id: 4, initial_order_id: 9 }]
+      : Array.from({ length: 50 }, (_, i) => ({
+          id: i + 100,
+          user_id: 3,
+          service_id: 3,
+          initial_order_id: i + 51,
+        }))
+    return { data: { success: true, data: { items, total: 51 } } }
+  })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true } })
+  await renderDialog(
+    <GuardianOrderDialog
+      order={{ ...order, route: 'mac_mini', status: 'delivered' }}
+      onClose={vi.fn()}
+      onSaved={vi.fn()}
+    />
+  )
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Create missing profile' })
+  )
+  expect(
+    await screen.findByText('This order already has a service profile.')
+  ).toBeVisible()
+  expect(get).toHaveBeenCalledWith('/api/guardian/admin/customer-services', {
+    params: { user_id: 3, p: 2, page_size: 50 },
+  })
+  expect(screen.getByRole('button', { name: 'Create profile' })).toBeDisabled()
+  expect(post).not.toHaveBeenCalled()
+})
+
+it('creates a missing profile against its original purchase and closes the stale order after success', async () => {
+  vi.spyOn(api, 'get').mockImplementation(async (url) => ({
+    data: {
+      success: true,
+      data: url.endsWith('/services')
+        ? [{ id: 4, route: 'any', renewable_account_enabled: true }]
+        : { items: [], total: 0 },
+    },
+  }))
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true, data: { id: 12 } } })
+  const close = vi.fn()
+  const saved = vi.fn()
+  await renderDialog(
+    <GuardianOrderDialog
+      order={{ ...order, status: 'delivered' }}
+      onClose={close}
+      onSaved={saved}
+    />
+  )
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Create missing profile' })
+  )
+  const create = screen.getByRole('button', { name: 'Create profile' })
+  await waitFor(() => expect(create).toBeEnabled())
+  await userEvent.click(create)
+  await waitFor(() => expect(close).toHaveBeenCalledOnce())
+  expect(saved).toHaveBeenCalledOnce()
+  expect(post).toHaveBeenCalledOnce()
+  expect(post).toHaveBeenCalledWith(
+    '/api/guardian/admin/customer-services',
+    expect.objectContaining({
+      initial_order_id: 9,
+      user_id: undefined,
+      service_id: undefined,
+      items: [expect.objectContaining({ item_type: 'finished_account' })],
+    })
+  )
 })
 
 it('requires substantive private details and keeps the original catalog tier on the order', () => {
@@ -822,16 +1167,18 @@ it('requires substantive private details and keeps the original catalog tier on 
 })
 
 it('confirms each email separately using the saved order and masked account address', async () => {
-  const get = vi.spyOn(api, 'get').mockResolvedValue({
+  const get = vi.spyOn(api, 'get').mockImplementation(async (url) => ({
     data: {
       success: true,
-      data: {
-        recipient: 'b***@example.test',
-        receipt: { email_status: 'sent', retry_after: 0 },
-        delivery: { email_status: 'uncertain', retry_after: 0 },
-      },
+      data: url.endsWith('/services')
+        ? []
+        : {
+            recipient: 'b***@example.test',
+            receipt: { email_status: 'sent', retry_after: 0 },
+            delivery: { email_status: 'uncertain', retry_after: 0 },
+          },
     },
-  })
+  }))
   const post = vi
     .spyOn(api, 'post')
     .mockResolvedValue({ data: { success: true } })

@@ -55,7 +55,7 @@ export function GuardianAdmin() {
           <TabsList>
             <TabsTrigger value='orders'>{t('Order')}</TabsTrigger>
             <TabsTrigger value='customer-services'>
-              {t('Customer services')}
+              {t('Service profiles')}
             </TabsTrigger>
             <TabsTrigger value='queue'>{t('Queue')}</TabsTrigger>
             <TabsTrigger value='after-sales-terms'>
