@@ -67,6 +67,11 @@ import {
 } from '../../lib/service-category'
 import type { GuardianService } from '../../types'
 import { MacChipIcon } from '../mac-chip-icon'
+import {
+  guardianDialogLayout,
+  guardianDialogLeft,
+  guardianDialogRight,
+} from './guardian-dialog-layout'
 
 const FORM_ID = 'guardian-service'
 
@@ -336,39 +341,18 @@ export function GuardianServiceDialog(props: {
   const fieldError = (message?: string) =>
     message ? <FieldError>{t(message)}</FieldError> : null
 
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !save.isPending) props.onClose()
-      }}
-      title={props.service ? t('Edit service') : t('New service')}
-      description={t(
-        'Changes apply to new orders only. Existing orders keep the name and price they were placed with.'
-      )}
-      contentClassName='sm:max-w-2xl'
-      footer={
-        <>
-          <Button
-            variant='outline'
-            onClick={props.onClose}
-            disabled={save.isPending}
-          >
-            {t('Cancel')}
-          </Button>
-          <Button type='submit' form={FORM_ID} disabled={save.isPending}>
-            {save.isPending ? t('Saving...') : t('Save')}
-          </Button>
-        </>
-      }
+  const serviceForm = (
+    <form
+      id={FORM_ID}
+      className={guardianDialogLayout.bodyClassName}
+      noValidate
+      onSubmit={form.handleSubmit((values) => save.mutate(values))}
     >
-      <form
-        id={FORM_ID}
-        className='space-y-4'
-        noValidate
-        onSubmit={form.handleSubmit((values) => save.mutate(values))}
+      <section
+        aria-label={t('Basic Information')}
+        className={guardianDialogLeft}
       >
-        <div className='grid gap-4 sm:grid-cols-[1fr_10rem]'>
+        <div className='grid gap-4 sm:grid-cols-[minmax(0,1fr)_9rem]'>
           <Field data-invalid={!!errors.title}>
             <FieldLabel htmlFor='guardian-service-title'>
               {t('Service name')}
@@ -399,8 +383,8 @@ export function GuardianServiceDialog(props: {
         </div>
 
         {route !== 'mac_mini' && (
-          <FieldGroup className='grid gap-4 sm:grid-cols-2'>
-            <Field>
+          <FieldGroup className='gap-4 sm:flex-row sm:flex-wrap'>
+            <Field className='sm:w-auto sm:flex-auto'>
               <FieldLabel htmlFor='guardian-service-category'>
                 {t('Claude Suite category')}
               </FieldLabel>
@@ -420,7 +404,10 @@ export function GuardianServiceDialog(props: {
                 ))}
               </NativeSelect>
             </Field>
-            <Field data-invalid={!!errors.checkout_fields}>
+            <Field
+              className='sm:w-auto sm:flex-auto'
+              data-invalid={!!errors.checkout_fields}
+            >
               <FieldLabel htmlFor='guardian-checkout-fields'>
                 {t('Environment fields at checkout')}
               </FieldLabel>
@@ -457,440 +444,132 @@ export function GuardianServiceDialog(props: {
           </FieldGroup>
         )}
 
+        <div className='grid gap-4 sm:grid-cols-[minmax(0,1fr)_9rem]'>
+          <Field data-invalid={!!errors.delivery_note}>
+            <FieldLabel htmlFor='guardian-service-delivery'>
+              {t('Delivery time')}
+            </FieldLabel>
+            <Input
+              id='guardian-service-delivery'
+              maxLength={128}
+              aria-invalid={!!errors.delivery_note}
+              {...form.register('delivery_note')}
+            />
+            {fieldError(errors.delivery_note?.message)}
+          </Field>
+          <Field>
+            <FieldLabel htmlFor='guardian-service-route'>
+              {t('Route')}
+            </FieldLabel>
+            <NativeSelect
+              id='guardian-service-route'
+              {...form.register('route')}
+            >
+              {Object.entries(labels.serviceRoute).map(([value, label]) => (
+                <NativeSelectOption key={value} value={value}>
+                  {label}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+        </div>
+
+        {route === 'mac_mini' && (
+          <Field>
+            <FieldLabel id='guardian-chip-label'>{t('Mac chip')}</FieldLabel>
+            <Controller
+              control={form.control}
+              name='chip'
+              render={({ field }) => (
+                <RadioGroup
+                  aria-labelledby='guardian-chip-label'
+                  value={field.value}
+                  onValueChange={field.onChange}
+                  className='grid-cols-2'
+                >
+                  {(['m4', 'm6'] as const).map((chip) => (
+                    <label
+                      key={chip}
+                      className='border-input has-data-checked:border-primary has-data-checked:bg-muted flex cursor-pointer items-center justify-center gap-3 rounded-lg border p-3'
+                    >
+                      <RadioGroupItem
+                        value={chip}
+                        aria-label={`Apple ${chip.toUpperCase()}`}
+                      />
+                      <span aria-hidden='true'>
+                        <MacChipIcon chip={chip} />
+                      </span>
+                    </label>
+                  ))}
+                </RadioGroup>
+              )}
+            />
+          </Field>
+        )}
+
         {route === 'mac_mini' && (
           <div className='grid gap-4 sm:grid-cols-2'>
-            {(['quarter_price', 'annual_price'] as const).map((field) => (
-              <Field key={field} data-invalid={!!errors[field]}>
-                <FieldLabel htmlFor={`guardian-service-${field}`}>
-                  {field === 'quarter_price'
-                    ? t('Quarterly total (CNY)')
-                    : t('Yearly total (CNY)')}
-                </FieldLabel>
-                <Input
-                  id={`guardian-service-${field}`}
-                  inputMode='decimal'
-                  {...form.register(field)}
-                  aria-invalid={!!errors[field]}
-                />
-                <FieldDescription>
-                  {t('Leave blank to disable this period.')}
-                </FieldDescription>
-                {fieldError(errors[field]?.message)}
-              </Field>
-            ))}
+            <Field>
+              <FieldLabel htmlFor='guardian-service-region'>
+                {t('Hosting region')}
+              </FieldLabel>
+              <NativeSelect
+                id='guardian-service-region'
+                {...form.register('region')}
+              >
+                <NativeSelectOption value=''>{t('Not set')}</NativeSelectOption>
+                {Object.entries(labels.macRegion).map(([value, label]) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor='guardian-service-config'>
+                {t('Hardware configuration')}
+              </FieldLabel>
+              <NativeSelect
+                id='guardian-service-config'
+                {...form.register('hardware_config')}
+              >
+                <NativeSelectOption value=''>{t('Not set')}</NativeSelectOption>
+                {Object.entries(labels.macConfig).map(([value, label]) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
           </div>
         )}
 
-        {route === 'mac_mini' &&
-          (
-            [
-              {
-                field: 'claude_pro_price',
-                label: 'Claude Pro add-on price (CNY)',
-              },
-              {
-                field: 'claude_max_price',
-                label: 'Claude MAX add-on price (CNY)',
-              },
-              {
-                field: 'claude_ultra_price',
-                label: 'Claude Ultra add-on price (CNY)',
-              },
-            ] as const
-          ).map(({ field, label }) => (
-            <Field key={field} data-invalid={!!errors[field]}>
-              <FieldLabel htmlFor={`guardian-service-${field}`}>
-                {t(label)}
-              </FieldLabel>
-              <Input
-                id={`guardian-service-${field}`}
-                inputMode='decimal'
-                {...form.register(field)}
-                aria-invalid={!!errors[field]}
-              />
-              <FieldDescription>
-                {t(
-                  'Charged once with the hosting order. Leave blank to disable. Later subscription renewals are separate.'
-                )}
-              </FieldDescription>
-              {fieldError(errors[field]?.message)}
-            </Field>
-          ))}
-        {route !== 'mac_mini' && (
-          <fieldset className='space-y-3 rounded-lg border p-4'>
-            <legend className='px-1 text-sm font-medium'>
-              {t('Renewable finished account')}
-            </legend>
-            <FieldDescription>
-              {t(
-                'Enable when this product delivers a renewable Claude account. Renewal prices are separate from the initial purchase price.'
-              )}
-            </FieldDescription>
-            <Field orientation='horizontal'>
-              <Controller
-                control={form.control}
-                name='renewable_account_enabled'
-                render={({ field }) => (
-                  <Switch
-                    id='guardian-renewable-account-enabled'
-                    checked={!!field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                )}
-              />
-              <FieldLabel htmlFor='guardian-renewable-account-enabled'>
-                {t('Includes renewable finished account')}
-              </FieldLabel>
-            </Field>
-            {renewableAccountEnabled && (
-              <>
-                <Field>
-                  <FieldLabel htmlFor='catalog-tier'>
-                    {t('Original Claude tier (optional)')}
-                  </FieldLabel>
-                  <NativeSelect
-                    id='catalog-tier'
-                    {...form.register('finished_account_plan')}
-                  >
-                    <NativeSelectOption value=''>
-                      {t('Keep existing renewal prices')}
-                    </NativeSelectOption>
-                    <NativeSelectOption value='claude_pro'>
-                      Claude Pro
-                    </NativeSelectOption>
-                    <NativeSelectOption value='claude_max'>
-                      Claude MAX
-                    </NativeSelectOption>
-                    <NativeSelectOption value='claude_ultra'>
-                      Claude Ultra
-                    </NativeSelectOption>
-                  </NativeSelect>
-                  <FieldDescription>
-                    {t(
-                      'For existing accounts without a saved tier, this is the original tier. Tier changes are available on monthly renewals.'
-                    )}
-                  </FieldDescription>
-                </Field>
-                <Field data-invalid={!!errors.account_renewal_price}>
-                  <FieldLabel htmlFor='guardian-service-account_renewal_price'>
-                    {t('Monthly renewal price (CNY)')}
-                  </FieldLabel>
-                  <Input
-                    id='guardian-service-account_renewal_price'
-                    inputMode='decimal'
-                    {...form.register('account_renewal_price')}
-                    aria-invalid={!!errors.account_renewal_price}
-                  />
-                  {fieldError(errors.account_renewal_price?.message)}
-                </Field>
-              </>
-            )}
-          </fieldset>
-        )}
-        {(route === 'mac_mini' ||
-          (renewableAccountEnabled && finishedPlan)) && (
-          <fieldset className='space-y-3 rounded-lg border p-4'>
-            <legend className='px-1 text-sm font-medium'>
-              {t('Claude account renewal prices')}
-            </legend>
-            <FieldDescription>
-              {route !== 'mac_mini'
-                ? t(
-                    'The original tier uses the prices above. Set monthly prices only for available alternative tiers. Leave unavailable tiers blank.'
-                  )
-                : t(
-                    'Optional monthly renewal price override for accounts bound to this Mac. Leave blank to reuse the first-month add-on price.'
-                  )}
-            </FieldDescription>
-            <div className='grid gap-4 sm:grid-cols-3'>
-              {(
-                [
-                  {
-                    field: 'claude_pro_renewal_price',
-                    label: 'Claude Pro renewal (CNY/mo)',
-                  },
-                  {
-                    field: 'claude_max_renewal_price',
-                    label: 'Claude MAX renewal (CNY/mo)',
-                  },
-                  {
-                    field: 'claude_ultra_renewal_price',
-                    label: 'Claude Ultra renewal (CNY/mo)',
-                  },
-                ] as const
-              )
-                .filter(
-                  ({ field }) =>
-                    route === 'mac_mini' ||
-                    field !== `${finishedPlan}_renewal_price`
-                )
-                .map(({ field, label }) => (
-                  <Field key={field} data-invalid={!!errors[field]}>
-                    <FieldLabel htmlFor={`guardian-service-${field}`}>
-                      {t(label)}
-                    </FieldLabel>
-                    <Input
-                      id={`guardian-service-${field}`}
-                      inputMode='decimal'
-                      {...form.register(field)}
-                      aria-invalid={!!errors[field]}
-                    />
-                    {fieldError(errors[field]?.message)}
-                  </Field>
-                ))}
-            </div>
-          </fieldset>
-        )}
-        {route !== 'mac_mini' && (
-          <fieldset className='space-y-3 rounded-lg border p-4'>
-            <legend className='px-1 text-sm font-medium'>
-              {t('IP add-ons')}
-            </legend>
-            <FieldDescription>
-              {t(
-                'Choose whether customers cannot add an IP, may optionally add an IP, or must select an IP.'
-              )}
-            </FieldDescription>
-            <Field>
-              <FieldLabel htmlFor='guardian-ip-mode'>
-                {t('IP add-on mode')}
-              </FieldLabel>
-              <Controller
-                control={form.control}
-                name='ip_mode'
-                render={({ field }) => (
-                  <NativeSelect
-                    id='guardian-ip-mode'
-                    value={field.value ?? 'off'}
-                    onChange={(event) => {
-                      const nextMode = event.target.value as
-                        | 'off'
-                        | 'optional'
-                        | 'required'
-                      field.onChange(nextMode)
-                      form.setValue('ip_enabled', nextMode === 'required')
-                    }}
-                  >
-                    <NativeSelectOption value='off'>
-                      {labels.ipMode.off}
-                    </NativeSelectOption>
-                    <NativeSelectOption value='optional'>
-                      {labels.ipMode.optional}
-                    </NativeSelectOption>
-                    <NativeSelectOption value='required'>
-                      {labels.ipMode.required}
-                    </NativeSelectOption>
-                  </NativeSelect>
-                )}
-              />
-            </Field>
-            {ipOptions.fields.map((option, index) => (
-              <div
-                key={option.fieldKey}
-                className='space-y-3 rounded-lg border p-3'
-              >
-                <Field>
-                  <FieldLabel htmlFor={`ip-name-${index}`}>
-                    {t('Name')}
-                  </FieldLabel>
-                  <Input
-                    id={`ip-name-${index}`}
-                    maxLength={128}
-                    {...form.register(`ip_options.${index}.name`)}
-                  />
-                  {fieldError(errors.ip_options?.[index]?.name?.message)}
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor={`ip-description-${index}`}>
-                    {t('Description')}
-                  </FieldLabel>
-                  <Textarea
-                    id={`ip-description-${index}`}
-                    maxLength={1000}
-                    {...form.register(`ip_options.${index}.description`)}
-                  />
-                  {fieldError(errors.ip_options?.[index]?.description?.message)}
-                </Field>
-                <Field data-invalid={!!errors.ip_options?.[index]?.price}>
-                  <FieldLabel htmlFor={`ip-price-${index}`}>
-                    {t('Monthly price (CNY)')}
-                  </FieldLabel>
-                  <Input
-                    id={`ip-price-${index}`}
-                    inputMode='decimal'
-                    {...form.register(`ip_options.${index}.price`)}
-                    aria-invalid={!!errors.ip_options?.[index]?.price}
-                  />
-                  {fieldError(errors.ip_options?.[index]?.price?.message)}
-                </Field>
-                <Field orientation='horizontal'>
-                  <Controller
-                    control={form.control}
-                    name={`ip_options.${index}.enabled`}
-                    render={({ field }) => (
-                      <Switch
-                        id={`ip-enabled-${index}`}
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    )}
-                  />
-                  <FieldLabel htmlFor={`ip-enabled-${index}`}>
-                    {t('List this IP option')}
-                  </FieldLabel>
-                  <Controller
-                    control={form.control}
-                    name={`ip_options.${index}.renewal_enabled`}
-                    render={({ field }) => (
-                      <Switch
-                        id={`ip-renewal-enabled-${index}`}
-                        checked={field.value ?? true}
-                        onCheckedChange={field.onChange}
-                      />
-                    )}
-                  />
-                  <FieldLabel htmlFor={`ip-renewal-enabled-${index}`}>
-                    {t('Allow renewal')}
-                  </FieldLabel>
-                  <Button
-                    type='button'
-                    variant='outline'
-                    onClick={() => ipOptions.remove(index)}
-                  >
-                    {t('Remove')}
-                  </Button>
-                </Field>
-              </div>
-            ))}
-            <Button
-              type='button'
-              variant='outline'
-              disabled={ipOptions.fields.length >= 12}
-              onClick={() =>
-                ipOptions.append({
-                  id: crypto.randomUUID(),
-                  name: '',
-                  description: '',
-                  price: '',
-                  enabled: true,
-                  renewal_enabled: true,
-                })
-              }
-            >
-              {t('Add IP option')}
-            </Button>
-          </fieldset>
-        )}
-        <fieldset className='space-y-3 rounded-lg border p-4'>
-          <legend className='px-1 text-sm font-medium'>
-            {t('Availability')}
-          </legend>
-          {(
-            [
-              { name: 'out_of_stock', label: t('Service out of stock') },
-              ...(route === 'mac_mini'
-                ? ([
-                    {
-                      name: 'claude_pro_out_of_stock',
-                      label: t('Claude Pro out of stock'),
-                    },
-                    {
-                      name: 'claude_max_out_of_stock',
-                      label: t('Claude MAX out of stock'),
-                    },
-                    {
-                      name: 'claude_ultra_out_of_stock',
-                      label: t('Claude Ultra out of stock'),
-                    },
-                  ] as const)
-                : []),
-            ] as const
-          ).map(({ name, label }) => (
-            <Field key={name} orientation='horizontal'>
-              <Controller
-                control={form.control}
-                name={name}
-                render={({ field }) => (
-                  <Switch
-                    id={`guardian-${name}`}
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                )}
-              />
-              <FieldLabel htmlFor={`guardian-${name}`}>{label}</FieldLabel>
-            </Field>
-          ))}
-          <Field data-invalid={!!errors.stock_note}>
-            <FieldLabel htmlFor='guardian-stock-note'>
-              {t('Stock notice')}
+        <div className='grid gap-4 sm:grid-cols-[minmax(0,1fr)_9rem]'>
+          <Field data-invalid={!!errors.subtitle}>
+            <FieldLabel htmlFor='guardian-service-subtitle'>
+              {t('Subtitle')}
             </FieldLabel>
-            <Textarea
-              id='guardian-stock-note'
+            <Input
+              id='guardian-service-subtitle'
               maxLength={255}
-              {...form.register('stock_note')}
-              aria-invalid={!!errors.stock_note}
+              aria-invalid={!!errors.subtitle}
+              {...form.register('subtitle')}
             />
-            <FieldDescription>
-              {t(
-                'Optional. Shown when the service or an add-on is out of stock.'
-              )}
-            </FieldDescription>
-            {fieldError(errors.stock_note?.message)}
+            {fieldError(errors.subtitle?.message)}
           </Field>
-        </fieldset>
-        <Field data-invalid={!!errors.base_sales}>
-          <FieldLabel htmlFor='guardian-service-base-sales'>
-            {t('Base sales')}
-          </FieldLabel>
-          <Input
-            id='guardian-service-base-sales'
-            type='number'
-            min={0}
-            max={1000000000}
-            step={1}
-            aria-invalid={!!errors.base_sales}
-            {...form.register('base_sales', { valueAsNumber: true })}
-          />
-          <FieldDescription>
-            {t('Added to valid paid orders for display only.')}
-          </FieldDescription>
-          {errors.base_sales && (
-            <FieldError>
-              {t('Enter a whole number from 0 to 1,000,000,000')}
-            </FieldError>
-          )}
-          <p className='text-muted-foreground text-sm'>
-            {t('Actual sales: {{total}}', {
-              total: formatNumber(actualSales, locale),
-            })}
-            {' · '}
-            {t('Displayed sales: {{total}}', {
-              total: formatNumber(
-                actualSales == null ||
-                  !Number.isInteger(baseSales) ||
-                  baseSales < 0 ||
-                  baseSales > 1000000000
-                  ? undefined
-                  : actualSales + baseSales,
-                locale
-              ),
-            })}
-          </p>
-        </Field>
-
-        <Field data-invalid={!!errors.subtitle}>
-          <FieldLabel htmlFor='guardian-service-subtitle'>
-            {t('Subtitle')}
-          </FieldLabel>
-          <Input
-            id='guardian-service-subtitle'
-            maxLength={255}
-            aria-invalid={!!errors.subtitle}
-            {...form.register('subtitle')}
-          />
-          {fieldError(errors.subtitle?.message)}
-        </Field>
+          <Field data-invalid={!!errors.badge}>
+            <FieldLabel htmlFor='guardian-service-badge'>
+              {t('Badge')}
+            </FieldLabel>
+            <Input
+              id='guardian-service-badge'
+              maxLength={32}
+              aria-invalid={!!errors.badge}
+              {...form.register('badge')}
+            />
+            {fieldError(errors.badge?.message)}
+          </Field>
+        </div>
 
         <Field data-invalid={!!errors.tags}>
           <FieldLabel htmlFor='guardian-service-tags'>
@@ -988,119 +667,47 @@ export function GuardianServiceDialog(props: {
           {fieldError(errors.description?.message)}
         </Field>
 
-        <div className='grid gap-4 sm:grid-cols-3'>
-          <Field data-invalid={!!errors.delivery_note}>
-            <FieldLabel htmlFor='guardian-service-delivery'>
-              {t('Delivery time')}
+        <div className='grid gap-4 sm:grid-cols-[minmax(0,1fr)_9rem]'>
+          <Field data-invalid={!!errors.base_sales}>
+            <FieldLabel htmlFor='guardian-service-base-sales'>
+              {t('Base sales')}
             </FieldLabel>
             <Input
-              id='guardian-service-delivery'
-              maxLength={128}
-              aria-invalid={!!errors.delivery_note}
-              {...form.register('delivery_note')}
+              id='guardian-service-base-sales'
+              type='number'
+              min={0}
+              max={1000000000}
+              step={1}
+              aria-invalid={!!errors.base_sales}
+              {...form.register('base_sales', { valueAsNumber: true })}
             />
-            {fieldError(errors.delivery_note?.message)}
+            <FieldDescription>
+              {t('Added to valid paid orders for display only.')}
+            </FieldDescription>
+            {errors.base_sales && (
+              <FieldError>
+                {t('Enter a whole number from 0 to 1,000,000,000')}
+              </FieldError>
+            )}
+            <p className='text-muted-foreground text-sm'>
+              {t('Actual sales: {{total}}', {
+                total: formatNumber(actualSales, locale),
+              })}
+              {' · '}
+              {t('Displayed sales: {{total}}', {
+                total: formatNumber(
+                  actualSales == null ||
+                    !Number.isInteger(baseSales) ||
+                    baseSales < 0 ||
+                    baseSales > 1000000000
+                    ? undefined
+                    : actualSales + baseSales,
+                  locale
+                ),
+              })}
+            </p>
           </Field>
-          <Field data-invalid={!!errors.badge}>
-            <FieldLabel htmlFor='guardian-service-badge'>
-              {t('Badge')}
-            </FieldLabel>
-            <Input
-              id='guardian-service-badge'
-              maxLength={32}
-              aria-invalid={!!errors.badge}
-              {...form.register('badge')}
-            />
-            {fieldError(errors.badge?.message)}
-          </Field>
-          <Field>
-            <FieldLabel htmlFor='guardian-service-route'>
-              {t('Route')}
-            </FieldLabel>
-            <NativeSelect
-              id='guardian-service-route'
-              {...form.register('route')}
-            >
-              {Object.entries(labels.serviceRoute).map(([value, label]) => (
-                <NativeSelectOption key={value} value={value}>
-                  {label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-        </div>
 
-        {route === 'mac_mini' && (
-          <Field>
-            <FieldLabel id='guardian-chip-label'>{t('Mac chip')}</FieldLabel>
-            <Controller
-              control={form.control}
-              name='chip'
-              render={({ field }) => (
-                <RadioGroup
-                  aria-labelledby='guardian-chip-label'
-                  value={field.value}
-                  onValueChange={field.onChange}
-                  className='grid-cols-2'
-                >
-                  {(['m4', 'm6'] as const).map((chip) => (
-                    <label
-                      key={chip}
-                      className='border-input has-data-checked:border-primary has-data-checked:bg-muted flex cursor-pointer items-center justify-center gap-3 rounded-lg border p-3'
-                    >
-                      <RadioGroupItem
-                        value={chip}
-                        aria-label={`Apple ${chip.toUpperCase()}`}
-                      />
-                      <span aria-hidden='true'>
-                        <MacChipIcon chip={chip} />
-                      </span>
-                    </label>
-                  ))}
-                </RadioGroup>
-              )}
-            />
-          </Field>
-        )}
-
-        {route === 'mac_mini' && (
-          <div className='grid gap-4 sm:grid-cols-2'>
-            <Field>
-              <FieldLabel htmlFor='guardian-service-region'>
-                {t('Hosting region')}
-              </FieldLabel>
-              <NativeSelect
-                id='guardian-service-region'
-                {...form.register('region')}
-              >
-                <NativeSelectOption value=''>{t('Not set')}</NativeSelectOption>
-                {Object.entries(labels.macRegion).map(([value, label]) => (
-                  <NativeSelectOption key={value} value={value}>
-                    {label}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor='guardian-service-config'>
-                {t('Hardware configuration')}
-              </FieldLabel>
-              <NativeSelect
-                id='guardian-service-config'
-                {...form.register('hardware_config')}
-              >
-                <NativeSelectOption value=''>{t('Not set')}</NativeSelectOption>
-                {Object.entries(labels.macConfig).map(([value, label]) => (
-                  <NativeSelectOption key={value} value={value}>
-                    {label}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </Field>
-          </div>
-        )}
-
-        <div className='grid items-end gap-4 sm:grid-cols-2'>
           <Field data-invalid={!!errors.sort_order}>
             <FieldLabel htmlFor='guardian-service-sort'>
               {t('Sort order')}
@@ -1114,6 +721,8 @@ export function GuardianServiceDialog(props: {
             />
             {fieldError(errors.sort_order?.message)}
           </Field>
+        </div>
+        <div className='grid items-center gap-4 sm:grid-cols-2'>
           <Field orientation='horizontal'>
             <Controller
               control={form.control}
@@ -1147,7 +756,432 @@ export function GuardianServiceDialog(props: {
             </FieldLabel>
           </Field>
         </div>
-      </form>
+      </section>
+      <section aria-label={t('Configuration')} className={guardianDialogRight}>
+        {route === 'mac_mini' && (
+          <div className='grid gap-4 sm:grid-cols-2'>
+            {(['quarter_price', 'annual_price'] as const).map((field) => (
+              <Field key={field} data-invalid={!!errors[field]}>
+                <FieldLabel htmlFor={`guardian-service-${field}`}>
+                  {field === 'quarter_price'
+                    ? t('Quarterly total (CNY)')
+                    : t('Yearly total (CNY)')}
+                </FieldLabel>
+                <Input
+                  id={`guardian-service-${field}`}
+                  inputMode='decimal'
+                  {...form.register(field)}
+                  aria-invalid={!!errors[field]}
+                />
+                <FieldDescription>
+                  {t('Leave blank to disable this period.')}
+                </FieldDescription>
+                {fieldError(errors[field]?.message)}
+              </Field>
+            ))}
+          </div>
+        )}
+
+        {route === 'mac_mini' &&
+          (
+            [
+              {
+                field: 'claude_pro_price',
+                label: 'Claude Pro add-on price (CNY)',
+              },
+              {
+                field: 'claude_max_price',
+                label: 'Claude MAX add-on price (CNY)',
+              },
+              {
+                field: 'claude_ultra_price',
+                label: 'Claude Ultra add-on price (CNY)',
+              },
+            ] as const
+          ).map(({ field, label }) => (
+            <Field key={field} data-invalid={!!errors[field]}>
+              <FieldLabel htmlFor={`guardian-service-${field}`}>
+                {t(label)}
+              </FieldLabel>
+              <Input
+                id={`guardian-service-${field}`}
+                inputMode='decimal'
+                {...form.register(field)}
+                aria-invalid={!!errors[field]}
+              />
+              <FieldDescription>
+                {t(
+                  'Charged once with the hosting order. Leave blank to disable. Later subscription renewals are separate.'
+                )}
+              </FieldDescription>
+              {fieldError(errors[field]?.message)}
+            </Field>
+          ))}
+        {route !== 'mac_mini' && (
+          <fieldset className='min-w-0 space-y-3 rounded-lg border p-4'>
+            <legend className='px-1 text-sm font-medium'>
+              {t('Renewable finished account')}
+            </legend>
+            <FieldDescription>
+              {t(
+                'Enable when this product delivers a renewable Claude account. Renewal prices are separate from the initial purchase price.'
+              )}
+            </FieldDescription>
+            <Field orientation='horizontal'>
+              <Controller
+                control={form.control}
+                name='renewable_account_enabled'
+                render={({ field }) => (
+                  <Switch
+                    id='guardian-renewable-account-enabled'
+                    checked={!!field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                )}
+              />
+              <FieldLabel htmlFor='guardian-renewable-account-enabled'>
+                {t('Includes renewable finished account')}
+              </FieldLabel>
+            </Field>
+            {renewableAccountEnabled && (
+              <>
+                <Field>
+                  <FieldLabel htmlFor='catalog-tier'>
+                    {t('Original Claude tier (optional)')}
+                  </FieldLabel>
+                  <NativeSelect
+                    id='catalog-tier'
+                    {...form.register('finished_account_plan')}
+                  >
+                    <NativeSelectOption value=''>
+                      {t('Keep existing renewal prices')}
+                    </NativeSelectOption>
+                    <NativeSelectOption value='claude_pro'>
+                      Claude Pro
+                    </NativeSelectOption>
+                    <NativeSelectOption value='claude_max'>
+                      Claude MAX
+                    </NativeSelectOption>
+                    <NativeSelectOption value='claude_ultra'>
+                      Claude Ultra
+                    </NativeSelectOption>
+                  </NativeSelect>
+                  <FieldDescription>
+                    {t(
+                      'For existing accounts without a saved tier, this is the original tier. Tier changes are available on monthly renewals.'
+                    )}
+                  </FieldDescription>
+                </Field>
+                <Field data-invalid={!!errors.account_renewal_price}>
+                  <FieldLabel htmlFor='guardian-service-account_renewal_price'>
+                    {t('Monthly renewal price (CNY)')}
+                  </FieldLabel>
+                  <Input
+                    id='guardian-service-account_renewal_price'
+                    inputMode='decimal'
+                    {...form.register('account_renewal_price')}
+                    aria-invalid={!!errors.account_renewal_price}
+                  />
+                  {fieldError(errors.account_renewal_price?.message)}
+                </Field>
+              </>
+            )}
+          </fieldset>
+        )}
+        {(route === 'mac_mini' ||
+          (renewableAccountEnabled && finishedPlan)) && (
+          <fieldset className='min-w-0 space-y-3 rounded-lg border p-4'>
+            <legend className='px-1 text-sm font-medium'>
+              {t('Claude account renewal prices')}
+            </legend>
+            <FieldDescription>
+              {route !== 'mac_mini'
+                ? t(
+                    'The original tier uses the prices above. Set monthly prices only for available alternative tiers. Leave unavailable tiers blank.'
+                  )
+                : t(
+                    'Optional monthly renewal price override for accounts bound to this Mac. Leave blank to reuse the first-month add-on price.'
+                  )}
+            </FieldDescription>
+            <div className='grid gap-4 sm:auto-cols-fr sm:grid-flow-col'>
+              {(
+                [
+                  {
+                    field: 'claude_pro_renewal_price',
+                    label: 'Claude Pro renewal (CNY/mo)',
+                  },
+                  {
+                    field: 'claude_max_renewal_price',
+                    label: 'Claude MAX renewal (CNY/mo)',
+                  },
+                  {
+                    field: 'claude_ultra_renewal_price',
+                    label: 'Claude Ultra renewal (CNY/mo)',
+                  },
+                ] as const
+              )
+                .filter(
+                  ({ field }) =>
+                    route === 'mac_mini' ||
+                    field !== `${finishedPlan}_renewal_price`
+                )
+                .map(({ field, label }) => (
+                  <Field key={field} data-invalid={!!errors[field]}>
+                    <FieldLabel
+                      htmlFor={`guardian-service-${field}`}
+                      className='text-balance'
+                    >
+                      {t(label)}
+                    </FieldLabel>
+                    <Input
+                      id={`guardian-service-${field}`}
+                      inputMode='decimal'
+                      {...form.register(field)}
+                      aria-invalid={!!errors[field]}
+                    />
+                    {fieldError(errors[field]?.message)}
+                  </Field>
+                ))}
+            </div>
+          </fieldset>
+        )}
+        {route !== 'mac_mini' && (
+          <fieldset className='min-w-0 space-y-3 rounded-lg border p-4'>
+            <legend className='px-1 text-sm font-medium'>
+              {t('IP add-ons')}
+            </legend>
+            <FieldDescription>
+              {t(
+                'Choose whether customers cannot add an IP, may optionally add an IP, or must select an IP.'
+              )}
+            </FieldDescription>
+            <Field>
+              <FieldLabel htmlFor='guardian-ip-mode'>
+                {t('IP add-on mode')}
+              </FieldLabel>
+              <Controller
+                control={form.control}
+                name='ip_mode'
+                render={({ field }) => (
+                  <NativeSelect
+                    id='guardian-ip-mode'
+                    value={field.value ?? 'off'}
+                    onChange={(event) => {
+                      const nextMode = event.target.value as
+                        | 'off'
+                        | 'optional'
+                        | 'required'
+                      field.onChange(nextMode)
+                      form.setValue('ip_enabled', nextMode === 'required')
+                    }}
+                  >
+                    <NativeSelectOption value='off'>
+                      {labels.ipMode.off}
+                    </NativeSelectOption>
+                    <NativeSelectOption value='optional'>
+                      {labels.ipMode.optional}
+                    </NativeSelectOption>
+                    <NativeSelectOption value='required'>
+                      {labels.ipMode.required}
+                    </NativeSelectOption>
+                  </NativeSelect>
+                )}
+              />
+            </Field>
+            {ipOptions.fields.map((option, index) => (
+              <div
+                key={option.fieldKey}
+                className='space-y-3 rounded-lg border p-3'
+              >
+                <div className='grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]'>
+                  <Field>
+                    <FieldLabel htmlFor={`ip-name-${index}`}>
+                      {t('Name')}
+                    </FieldLabel>
+                    <Input
+                      id={`ip-name-${index}`}
+                      maxLength={128}
+                      {...form.register(`ip_options.${index}.name`)}
+                    />
+                    {fieldError(errors.ip_options?.[index]?.name?.message)}
+                  </Field>
+                  <Field data-invalid={!!errors.ip_options?.[index]?.price}>
+                    <FieldLabel htmlFor={`ip-price-${index}`}>
+                      {t('Monthly price (CNY)')}
+                    </FieldLabel>
+                    <Input
+                      id={`ip-price-${index}`}
+                      inputMode='decimal'
+                      {...form.register(`ip_options.${index}.price`)}
+                      aria-invalid={!!errors.ip_options?.[index]?.price}
+                    />
+                    {fieldError(errors.ip_options?.[index]?.price?.message)}
+                  </Field>
+                </div>
+                <Field>
+                  <FieldLabel htmlFor={`ip-description-${index}`}>
+                    {t('Description')}
+                  </FieldLabel>
+                  <Textarea
+                    id={`ip-description-${index}`}
+                    maxLength={1000}
+                    {...form.register(`ip_options.${index}.description`)}
+                  />
+                  {fieldError(errors.ip_options?.[index]?.description?.message)}
+                </Field>
+                <div className='flex flex-wrap items-center gap-3'>
+                  <Field orientation='horizontal' className='w-auto'>
+                    <Controller
+                      control={form.control}
+                      name={`ip_options.${index}.enabled`}
+                      render={({ field }) => (
+                        <Switch
+                          id={`ip-enabled-${index}`}
+                          checked={field.value}
+                          onCheckedChange={field.onChange}
+                        />
+                      )}
+                    />
+                    <FieldLabel htmlFor={`ip-enabled-${index}`}>
+                      {t('List this IP option')}
+                    </FieldLabel>
+                  </Field>
+                  <Field orientation='horizontal' className='w-auto'>
+                    <Controller
+                      control={form.control}
+                      name={`ip_options.${index}.renewal_enabled`}
+                      render={({ field }) => (
+                        <Switch
+                          id={`ip-renewal-enabled-${index}`}
+                          checked={field.value ?? true}
+                          onCheckedChange={field.onChange}
+                        />
+                      )}
+                    />
+                    <FieldLabel htmlFor={`ip-renewal-enabled-${index}`}>
+                      {t('Allow renewal')}
+                    </FieldLabel>
+                  </Field>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    className='ms-auto'
+                    onClick={() => ipOptions.remove(index)}
+                  >
+                    {t('Remove')}
+                  </Button>
+                </div>
+              </div>
+            ))}
+            <Button
+              type='button'
+              variant='outline'
+              disabled={ipOptions.fields.length >= 12}
+              onClick={() =>
+                ipOptions.append({
+                  id: crypto.randomUUID(),
+                  name: '',
+                  description: '',
+                  price: '',
+                  enabled: true,
+                  renewal_enabled: true,
+                })
+              }
+            >
+              {t('Add IP option')}
+            </Button>
+          </fieldset>
+        )}
+        <fieldset className='min-w-0 space-y-3 rounded-lg border p-4'>
+          <legend className='px-1 text-sm font-medium'>
+            {t('Availability')}
+          </legend>
+          {(
+            [
+              { name: 'out_of_stock', label: t('Service out of stock') },
+              ...(route === 'mac_mini'
+                ? ([
+                    {
+                      name: 'claude_pro_out_of_stock',
+                      label: t('Claude Pro out of stock'),
+                    },
+                    {
+                      name: 'claude_max_out_of_stock',
+                      label: t('Claude MAX out of stock'),
+                    },
+                    {
+                      name: 'claude_ultra_out_of_stock',
+                      label: t('Claude Ultra out of stock'),
+                    },
+                  ] as const)
+                : []),
+            ] as const
+          ).map(({ name, label }) => (
+            <Field key={name} orientation='horizontal'>
+              <Controller
+                control={form.control}
+                name={name}
+                render={({ field }) => (
+                  <Switch
+                    id={`guardian-${name}`}
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                )}
+              />
+              <FieldLabel htmlFor={`guardian-${name}`}>{label}</FieldLabel>
+            </Field>
+          ))}
+          <Field data-invalid={!!errors.stock_note}>
+            <FieldLabel htmlFor='guardian-stock-note'>
+              {t('Stock notice')}
+            </FieldLabel>
+            <Textarea
+              id='guardian-stock-note'
+              maxLength={255}
+              {...form.register('stock_note')}
+              aria-invalid={!!errors.stock_note}
+            />
+            <FieldDescription>
+              {t(
+                'Optional. Shown when the service or an add-on is out of stock.'
+              )}
+            </FieldDescription>
+            {fieldError(errors.stock_note?.message)}
+          </Field>
+        </fieldset>
+      </section>
+    </form>
+  )
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !save.isPending) props.onClose()
+      }}
+      title={props.service ? t('Edit service') : t('New service')}
+      description={t(
+        'Changes apply to new orders only. Existing orders keep the name and price they were placed with.'
+      )}
+      {...guardianDialogLayout}
+      bodyClassName='lg:grid lg:min-h-0'
+      footer={
+        <>
+          <Button
+            variant='outline'
+            onClick={props.onClose}
+            disabled={save.isPending}
+          >
+            {t('Cancel')}
+          </Button>
+          <Button type='submit' form={FORM_ID} disabled={save.isPending}>
+            {save.isPending ? t('Saving...') : t('Save')}
+          </Button>
+        </>
+      }
+    >
+      {serviceForm}
     </Dialog>
   )
 }

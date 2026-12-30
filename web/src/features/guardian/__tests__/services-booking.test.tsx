@@ -144,6 +144,51 @@ it('shows sales to guests, including zero, and hides an unavailable count', asyn
   expect(screen.queryByText(/^Sold:/)).not.toBeInTheDocument()
 })
 
+it('keeps long IP options in a separate desktop column with one shared service form and footer', () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <GuardianServiceDialog
+        service={{
+          ...catalog.services[0],
+          ip_mode: 'optional',
+          ip_options: ['Residential', 'Datacenter'].map((name) => ({
+            id: name,
+            name,
+            description: '',
+            price_cents: 5000,
+            quarter_price_cents: 0,
+            annual_price_cents: 0,
+            enabled: true,
+          })),
+        }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+
+  const dialog = screen.getByRole('dialog', { name: 'Edit service' })
+  expect(dialog).toHaveClass('lg:max-h-[min(86dvh,56rem)]', 'lg:max-w-[60rem]')
+  const info = within(dialog).getByRole('region', { name: 'Basic Information' })
+  const settings = within(dialog).getByRole('region', { name: 'Configuration' })
+  const form = within(info).getByLabelText('Service name').closest('form')
+  expect(form).toHaveClass('grid-cols-1', 'lg:grid-cols-2')
+  for (const column of [info, settings]) {
+    expect(form).toContainElement(column)
+    expect(column).toHaveClass('lg:min-h-0', 'lg:overflow-y-auto')
+    expect(column).not.toHaveClass('overflow-y-auto')
+  }
+  expect(within(info).getByLabelText('Specifications')).toBeVisible()
+  expect(within(settings).getByLabelText('IP add-on mode')).toBeVisible()
+  expect(within(settings).getAllByLabelText('Name')).toHaveLength(2)
+  expect(
+    within(settings).getByRole('switch', { name: 'Service out of stock' })
+  ).toBeVisible()
+  const save = within(dialog).getByRole('button', { name: 'Save' })
+  expect(form).not.toContainElement(save)
+  expect(save).toHaveProperty('form', form)
+})
+
 it('previews the base sales adjustment and saves zero without submitting derived totals', async () => {
   const put = vi
     .spyOn(api, 'put')

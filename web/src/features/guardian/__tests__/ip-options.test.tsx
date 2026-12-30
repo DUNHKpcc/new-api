@@ -160,22 +160,11 @@ it('lets administrators add, edit, disable and remove IP options', async () => {
       />
     </QueryClientProvider>
   )
-  await userEvent.click(screen.getByRole('button', { name: 'Add IP option' }))
-  await userEvent.type(
-    screen.getByLabelText('Name', { exact: true }),
-    'Residential IP'
-  )
-  await userEvent.type(
-    screen.getAllByLabelText('Description', { exact: true })[0],
-    'One month'
-  )
-  await userEvent.type(
-    within(screen.getByRole('group', { name: 'IP add-ons' })).getByLabelText(
-      'Monthly price (CNY)',
-      { exact: true }
-    ),
-    '50.25'
-  )
+  const addOns = within(screen.getByRole('group', { name: 'IP add-ons' }))
+  await userEvent.click(addOns.getByRole('button', { name: 'Add IP option' }))
+  await userEvent.type(addOns.getByLabelText('Name'), 'Residential IP')
+  await userEvent.type(addOns.getByLabelText('Description'), 'One month')
+  await userEvent.type(addOns.getByLabelText('Monthly price (CNY)'), '50.25')
   expect(
     screen.queryByLabelText('Quarterly price (CNY)')
   ).not.toBeInTheDocument()
@@ -187,6 +176,7 @@ it('lets administrators add, edit, disable and remove IP options', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(saved).toHaveBeenCalledOnce())
   const payload = put.mock.calls[0][1] as GuardianService
+  expect(payload.description).toBe(product.description)
   expect(payload.ip_mode).toBe('required')
   expect(payload.ip_enabled).toBe(true)
   expect(payload.ip_options).toEqual([
