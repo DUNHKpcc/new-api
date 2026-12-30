@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"html/template"
@@ -13,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/QuantumNous/new-api/web"
 	"github.com/microcosm-cc/bluemonday"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -69,20 +71,22 @@ func BuildEmailCampaignMessage(job *model.EmailSendJob) (common.CampaignEmailMes
 	// A fragment keeps the manual-link capability out of page access logs and
 	// referrers. The standalone API URL remains available for mail-client POSTs.
 	pageURL.Fragment = url.Values{"token": {job.UnsubscribeToken}}.Encode()
-	logoURL := *base
-	logoURL.Path = strings.TrimRight(base.Path, "/") + "/pcc-agent-logo.png"
-	htmlBody, textBody, err := renderCampaignEmail(&job.Campaign, systemName, logoURL.String(), pageURL.String())
+	htmlBody, textBody, err := renderCampaignEmail(&job.Campaign, systemName, "cid:logo@notification", pageURL.String())
 	if err != nil {
 		return common.CampaignEmailMessage{}, err
 	}
-	return common.CampaignEmailMessage{
+	message := common.CampaignEmailMessage{
 		Subject:        job.Campaign.Subject,
 		Receiver:       job.Delivery.Email,
 		HTMLBody:       htmlBody,
 		TextBody:       textBody,
 		MessageID:      job.Delivery.MessageID,
 		UnsubscribeURL: apiURL.String(),
-	}, nil
+	}
+	if job.Campaign.BodyFormat != model.EmailFormatHTML {
+		message.InlineLogoPNG = web.GuardianLogoPNG
+	}
+	return message, nil
 }
 
 // Preview uses the same rendering path without creating a recipient or a usable unsubscribe token.
@@ -90,19 +94,25 @@ func PreviewCampaignEmail(campaign *model.EmailCampaign) (string, error) {
 	common.OptionMapRWMutex.RLock()
 	systemName := common.SystemName
 	common.OptionMapRWMutex.RUnlock()
-	body, _, err := renderCampaignEmail(campaign, systemName, "/pcc-agent-logo.png", "#unsubscribe")
+	// Browser previews have no MIME parts. Use only the bundled image here.
+	var logo template.URL
+	if campaign.BodyFormat != model.EmailFormatHTML {
+		logo = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(web.GuardianLogoPNG))
+	}
+	body, _, err := renderCampaignEmail(campaign, systemName, logo, "#unsubscribe")
 	return body, err
 }
 
-func renderCampaignEmail(campaign *model.EmailCampaign, systemName, logoURL, unsubscribeURL string) (string, string, error) {
+func renderCampaignEmail(campaign *model.EmailCampaign, systemName string, logoURL template.URL, unsubscribeURL string) (string, string, error) {
 	category := "平台信息 / Platform updates"
 	if campaign.Category == model.EmailCategoryPromotion {
 		category = "促销信息 / Promotions"
 	}
 	data := struct {
-		SystemName, Category, Subject, UnsubscribeURL, LogoURL string
-		Paragraphs                                             []string
-		HTML                                                   template.HTML
+		SystemName, Category, Subject, UnsubscribeURL string
+		LogoURL                                       template.URL
+		Paragraphs                                    []string
+		HTML                                          template.HTML
 	}{SystemName: systemName, Category: category, Subject: campaign.Subject, UnsubscribeURL: unsubscribeURL, LogoURL: logoURL}
 	plain := campaign.Body
 	if campaign.BodyFormat == model.EmailFormatHTML {

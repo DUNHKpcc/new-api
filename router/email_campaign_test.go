@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"mime"
@@ -24,6 +25,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/QuantumNous/new-api/web"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -100,10 +102,31 @@ func readCampaignMIME(t *testing.T, message string) (*url.URL, string, string) {
 			break
 		}
 		require.NoError(t, err)
+		kind, params, err := mime.ParseMediaType(part.Header.Get("Content-Type"))
+		require.NoError(t, err)
+		if kind == "multipart/related" {
+			children := multipart.NewReader(part, params["boundary"])
+			body, err := children.NextPart()
+			require.NoError(t, err)
+			require.True(t, strings.HasPrefix(body.Header.Get("Content-Type"), "text/html"))
+			data, err := io.ReadAll(body)
+			require.NoError(t, err)
+			htmlBody = strings.TrimSpace(strings.ReplaceAll(string(data), "\r\n", "\n"))
+			assert.Contains(t, htmlBody, `src="cid:logo@notification"`)
+			logo, err := children.NextPart()
+			require.NoError(t, err)
+			assert.Equal(t, "<logo@notification>", logo.Header.Get("Content-ID"))
+			assert.Equal(t, "inline", logo.Header.Get("Content-Disposition"))
+			png, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, logo))
+			require.NoError(t, err)
+			assert.True(t, bytes.Equal(web.GuardianLogoPNG, png))
+			continue
+		}
 		content, err := io.ReadAll(part)
 		require.NoError(t, err)
 		if strings.HasPrefix(part.Header.Get("Content-Type"), "text/html") {
 			htmlBody = strings.TrimSpace(strings.ReplaceAll(string(content), "\r\n", "\n"))
+			assert.NotContains(t, htmlBody, "cid:logo@notification", "CID requires its image in a related MIME part")
 		} else if strings.HasPrefix(part.Header.Get("Content-Type"), "text/plain") {
 			textBody = string(content)
 		}
@@ -203,6 +226,9 @@ func TestEmailCampaignAPIAndDispatch(t *testing.T) {
 	response = request("GET", path+"/preview", tokens[0], "", "")
 	require.Equal(t, 200, response.Code, response.Body.String())
 	assert.Contains(t, response.Body.String(), `"eligible":1`)
+	assert.Contains(t, response.Body.String(), "data:image/png;base64,")
+	assert.NotContains(t, response.Body.String(), "cid:logo@notification")
+	assert.NotContains(t, response.Body.String(), "/pcc-agent-logo.png")
 	for range 2 {
 		response = request("POST", path+"/queue", tokens[0], "application/json", `{}`)
 		require.Equal(t, 200, response.Code, response.Body.String())
@@ -212,6 +238,8 @@ func TestEmailCampaignAPIAndDispatch(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, processed, "repeat queue request must not duplicate email")
 	unsubscribeURL, htmlBody, _ := readCampaignMIME(t, <-messages)
+	assert.Contains(t, htmlBody, `src="cid:logo@notification"`)
+	assert.NotContains(t, htmlBody, `src="http`)
 	assert.Contains(t, htmlBody, "&lt;script&gt;alert(1)&lt;/script&gt;")
 	assert.Contains(t, htmlBody, "/email/unsubscribe#token=")
 	response = request("GET", path+"/deliveries", tokens[0], "", "")
