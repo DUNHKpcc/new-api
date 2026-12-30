@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Calcium-Ion/go-epay/epay"
@@ -19,6 +20,19 @@ import (
 type SubscriptionEpayPayRequest struct {
 	PlanId        int    `json:"plan_id"`
 	PaymentMethod string `json:"payment_method"`
+}
+
+func subscriptionEpayProductName(method, title string) string {
+	name := "SUB:" + title
+	if method != "alipay" {
+		return name
+	}
+
+	// Normalize line breaks before signing, since HTML forms serialize them as CRLF.
+	name = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(name)
+	// Legacy EPay can truncate the entire name at 127 bytes, even inside a UTF-8 character.
+	const maxNameBytes = 127
+	return strings.ToValidUTF8(name[:min(len(name), maxNameBytes)], "")
 }
 
 func SubscriptionRequestEpay(c *gin.Context) {
@@ -101,7 +115,7 @@ func SubscriptionRequestEpay(c *gin.Context) {
 	uri, params, err := client.Purchase(&epay.PurchaseArgs{
 		Type:           req.PaymentMethod,
 		ServiceTradeNo: tradeNo,
-		Name:           fmt.Sprintf("SUB:%s", plan.Title),
+		Name:           subscriptionEpayProductName(req.PaymentMethod, plan.Title),
 		Money:          strconv.FormatFloat(plan.PriceAmount, 'f', 2, 64),
 		Device:         epay.PC,
 		NotifyUrl:      notifyUrl,

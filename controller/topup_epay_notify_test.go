@@ -133,6 +133,68 @@ func setupEpayNotifyFixture(t *testing.T) epayNotifyFixture {
 	return epayNotifyFixture{db: db, user: user, topUp: topUp, secret: operation_setting.EpayKey}
 }
 
+func TestSubscriptionEpaySignedProductName(t *testing.T) {
+	fixture := setupEpayNotifyFixture(t)
+	require.NoError(t, fixture.db.AutoMigrate(&model.SubscriptionPlan{}, &model.SubscriptionOrder{}))
+	operation_setting.PayMethods = append(operation_setting.PayMethods, map[string]string{"type": "wxpay"})
+	client := GetEpayClient()
+	require.NotNil(t, client)
+	boundary := strings.Repeat("中", 41)
+	for i, tc := range []struct {
+		name, method, title, want string
+	}{
+		{"Chinese and reserved characters", "alipay", "团队版 Pro & Plus + 10% / 月 🚀", "SUB:团队版 Pro & Plus + 10% / 月 🚀"},
+		{"exactly 127 bytes", "alipay", boundary, "SUB:" + boundary},
+		{"split Chinese character", "alipay", "A" + boundary, "SUB:A" + strings.Repeat("中", 40)},
+		{"split emoji", "alipay", strings.Repeat("中", 40) + "🚀", "SUB:" + strings.Repeat("中", 40)},
+		{"line endings before signing", "alipay", "团队\r\n月卡\n加量", "SUB:团队 月卡 加量"},
+		{"other payment method", "wxpay", "A" + boundary, "SUB:A" + boundary},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := model.SubscriptionPlan{Id: 9701 + i, Title: tc.title, PriceAmount: 19.9, Enabled: true}
+			require.NoError(t, fixture.db.Create(&plan).Error)
+			model.InvalidateSubscriptionPlanCache(plan.Id)
+			t.Cleanup(func() { model.InvalidateSubscriptionPlanCache(plan.Id) })
+			body, err := common.Marshal(SubscriptionEpayPayRequest{PlanId: plan.Id, PaymentMethod: tc.method})
+			require.NoError(t, err)
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Set("id", fixture.user.Id)
+			c.Request = httptest.NewRequest(http.MethodPost, "/api/subscription/epay/pay", bytes.NewReader(body))
+			c.Request.Header.Set("Content-Type", "application/json")
+			SubscriptionRequestEpay(c)
+			require.Equal(t, http.StatusOK, rec.Code)
+			var response struct {
+				Message string            `json:"message"`
+				Data    map[string]string `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &response))
+			require.Equal(t, "success", response.Message)
+			form := url.Values{}
+			for key, value := range response.Data {
+				form.Set(key, value)
+			}
+			fields, err := url.ParseQuery(form.Encode())
+			require.NoError(t, err)
+			signed := make(map[string]string, len(fields))
+			for key := range fields {
+				signed[key] = fields.Get(key)
+			}
+			verified, err := client.Verify(signed)
+			require.NoError(t, err)
+			require.True(t, verified.VerifyStatus)
+			assert.Equal(t, tc.want, verified.Name)
+			assert.Equal(t, "19.90", verified.Money)
+			assert.Equal(t, tc.method, verified.Type)
+			var order model.SubscriptionOrder
+			require.NoError(t, fixture.db.Where("trade_no = ?", verified.ServiceTradeNo).First(&order).Error)
+			assert.Equal(t, plan.Id, order.PlanId)
+			assert.Equal(t, plan.PriceAmount, order.Money)
+			assert.Equal(t, common.TopUpStatusPending, order.Status)
+		})
+	}
+}
+
 func performEpayNotify(t *testing.T, fixture epayNotifyFixture, params map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 	params = epay.GenerateParams(params, fixture.secret)

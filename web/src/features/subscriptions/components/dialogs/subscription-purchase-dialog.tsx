@@ -28,6 +28,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
 import { Separator } from '@/components/ui/separator'
+import { PAYMENT_TYPES } from '@/features/wallet/constants'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { formatQuota } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -184,6 +185,9 @@ export function SubscriptionPurchaseDialog(props: Props) {
         const form = document.createElement('form')
         form.action = res.url
         form.method = 'POST'
+        if (selectedEpayMethod === PAYMENT_TYPES.ALIPAY) {
+          form.acceptCharset = 'UTF-8'
+        }
         if (!isSafari) {
           form.target = '_blank'
         }
