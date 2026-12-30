@@ -64,9 +64,9 @@ test('shows GitHub clone and view totals without the snapshot caption', async ()
   expect(stars).toHaveClass('font-semibold', 'border')
   expect(
     screen.getByText('GitHub clones').nextElementSibling
-  ).toHaveTextContent('3,477')
+  ).toHaveTextContent('3,093')
   expect(screen.getByText('GitHub views').nextElementSibling).toHaveTextContent(
-    '4,846'
+    '2,841'
   )
   expect(screen.queryByText(/GitHub traffic snapshot/)).not.toBeInTheDocument()
 })

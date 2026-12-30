@@ -32,8 +32,8 @@ import { GUARDIAN_LINKS } from '../constants'
 import { useGithubStars } from '../hooks/use-github-stars'
 import { TierChip, type GuardianTier } from './tier-chip'
 
-// Claude-Guardian/Claude-Guardian GitHub Traffic API, 2026-11-30 – 2026-12-13 UTC.
-const githubTraffic = { clones: 3477, views: 4846 }
+// Claude-Guardian/Claude-Guardian GitHub Traffic API, 2026-12-16 – 2026-12-29 UTC.
+const githubTraffic = { clones: 3093, views: 2841 }
 
 function ClaudeMascot() {
   const anchor = useRef<HTMLSpanElement>(null)
