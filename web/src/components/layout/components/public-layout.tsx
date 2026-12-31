@@ -16,7 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useNewYearStage } from '@/components/new-year/new-year'
 import { APP_GLASS_CONTEXT_CLASS_NAME } from '@/components/ui/surface'
+import { cn } from '@/lib/utils'
 
 import type { TopNavLink } from '../types'
 import { PublicHeader, type PublicHeaderProps } from './public-header'
@@ -35,9 +37,15 @@ type PublicLayoutProps = {
 }
 
 export function PublicLayout(props: PublicLayoutProps) {
+  const stage = useNewYearStage()
   return (
     <div
-      className={`${APP_GLASS_CONTEXT_CLASS_NAME} bg-background text-foreground relative min-h-svh overflow-x-clip`}
+      ref={stage}
+      className={cn(
+        APP_GLASS_CONTEXT_CLASS_NAME,
+        'bg-background text-foreground relative min-h-svh overflow-x-clip',
+        stage && 'isolate [&>.bg-background.min-h-dvh]:bg-transparent'
+      )}
     >
       <PublicHeader
         navContent={props.navContent}

@@ -22,6 +22,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { AnimateInView } from '@/components/animate-in-view'
+import { BrandWordmark } from '@/components/new-year/BrandWordmark'
 import { Button } from '@/components/ui/button'
 import {
   Carousel,
@@ -110,7 +111,9 @@ export function PccAgent() {
                 <p className='text-muted-foreground text-xs font-medium tracking-widest uppercase'>
                   {t('Official Agent')}
                 </p>
-                <p className='text-lg font-bold'>PccAgent</p>
+                <p className='text-lg font-bold'>
+                  <BrandWordmark>PccAgent</BrandWordmark>
+                </p>
               </div>
             </div>
 

@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
+import { BrandWordmark } from '@/components/new-year/BrandWordmark'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   APP_GLASS_CONTEXT_CLASS_NAME,
@@ -60,7 +61,9 @@ export function AuthLayout({ children }: AuthLayoutProps) {
         {loading ? (
           <Skeleton className='h-6 w-24' />
         ) : (
-          <h1 className='text-xl font-medium'>{systemName}</h1>
+          <h1 className='text-xl font-medium'>
+            <BrandWordmark>{systemName}</BrandWordmark>
+          </h1>
         )}
       </Link>
       <div className='container flex items-center pt-16 sm:pt-0'>

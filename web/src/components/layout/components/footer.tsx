@@ -20,6 +20,7 @@ import { Link } from '@tanstack/react-router'
 import { Fragment, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { BrandWordmark } from '@/components/new-year/BrandWordmark'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { cn } from '@/lib/utils'
@@ -261,7 +262,7 @@ export function Footer(props: FooterProps) {
                 className='size-7 rounded-lg object-contain'
               />
               <span className='text-sm font-semibold tracking-tight'>
-                {displayName}
+                <BrandWordmark>{displayName}</BrandWordmark>
               </span>
             </Link>
             <p className='text-muted-foreground/60 mt-3 max-w-[200px] text-xs leading-relaxed'>

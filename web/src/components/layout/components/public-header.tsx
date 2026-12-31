@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
 import { LanguageSwitcher } from '@/components/language-switcher'
+import { BrandWordmark } from '@/components/new-year/BrandWordmark'
 import { NotificationPopover } from '@/components/notification-popover'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { ThemeSwitch } from '@/components/theme-switch'
@@ -304,7 +305,7 @@ export function PublicHeader(props: PublicHeaderProps) {
                     {loading ? (
                       <Skeleton className='h-5 w-20' />
                     ) : (
-                      displaySiteName
+                      <BrandWordmark>{displaySiteName}</BrandWordmark>
                     )}
                   </span>
                 </Link>
@@ -410,7 +411,9 @@ export function PublicHeader(props: PublicHeaderProps) {
               <span className='flex size-8 shrink-0 items-center justify-center'>
                 {logoContent}
               </span>
-              <span className='min-w-0 truncate'>{displaySiteName}</span>
+              <span className='min-w-0 truncate'>
+                <BrandWordmark>{displaySiteName}</BrandWordmark>
+              </span>
             </SheetTitle>
             <SheetDescription className='sr-only'>
               {t('Toggle navigation menu')}

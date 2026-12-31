@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { Download, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { BrandWordmark } from '@/components/new-year/BrandWordmark'
 import {
   Tooltip,
   TooltipContent,
@@ -133,7 +134,9 @@ export function HeroProductShowcase() {
                       height={16}
                       className='size-3.5 shrink-0'
                     />
-                    <span>PccAgent</span>
+                    <span>
+                      <BrandWordmark>PccAgent</BrandWordmark>
+                    </span>
                     <Download
                       aria-hidden='true'
                       className='size-3.5 shrink-0'

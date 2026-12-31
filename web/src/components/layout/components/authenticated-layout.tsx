@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useNewYearStage } from '@/components/new-year/new-year'
 import { AnimatedOutlet } from '@/components/page-transition'
 import { SkipToMain } from '@/components/skip-to-main'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
@@ -34,6 +35,7 @@ type AuthenticatedLayoutProps = {
 }
 
 export function AuthenticatedLayout(props: AuthenticatedLayoutProps) {
+  const stage = useNewYearStage()
   const defaultOpen = getCookie('sidebar_state') !== 'false'
 
   return (
@@ -46,8 +48,10 @@ export function AuthenticatedLayout(props: AuthenticatedLayoutProps) {
             <div className='flex min-h-0 w-full flex-1'>
               <AppSidebar />
               <SidebarInset
+                ref={stage}
                 className={cn(
                   APP_GLASS_CONTEXT_CLASS_NAME,
+                  stage && 'isolate',
                   '@container/content',
                   'h-[calc(100svh-var(--app-header-height,0px))]',
                   'min-h-0 overflow-hidden',

@@ -21,6 +21,8 @@ import { ArrowUpRight, Menu, UserRound } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { BrandWordmark } from '@/components/new-year/BrandWordmark'
+import { useNewYearStage } from '@/components/new-year/new-year'
 import { NotificationPopover } from '@/components/notification-popover'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { Button } from '@/components/ui/button'
@@ -78,7 +80,7 @@ function GuardianHeader(props: { openCommunity?: boolean }) {
         >
           <PccAgentLogo className='size-8 transition-transform duration-200 group-hover:scale-105 motion-reduce:transition-none dark:invert' />
           <span className='g-heading text-[1.0625rem] font-semibold! tracking-tight max-[550px]:group-has-data-[notification-entry]/header:sr-only max-[480px]:sr-only'>
-            Claude-Guardian
+            <BrandWordmark>Claude-Guardian</BrandWordmark>
           </span>
         </Link>
 
@@ -211,7 +213,7 @@ function GuardianFooter() {
           <div className='flex items-center gap-2.5'>
             <PccAgentLogo className='size-7 dark:invert' />
             <span className='g-heading text-lg font-semibold! tracking-tight'>
-              Claude-Guardian
+              <BrandWordmark>Claude-Guardian</BrandWordmark>
             </span>
           </div>
           <p className='max-w-md text-sm leading-6 text-[var(--g-ink-soft)]'>
@@ -263,8 +265,12 @@ export function GuardianShell(props: {
   children: ReactNode
   openCommunity?: boolean
 }) {
+  const stage = useNewYearStage()
   return (
-    <div className='guardian-root relative isolate flex min-h-svh flex-col pt-16'>
+    <div
+      ref={stage}
+      className='guardian-root relative isolate flex min-h-svh flex-col pt-16'
+    >
       <PixelField />
       <GuardianHeader openCommunity={props.openCommunity} />
       <main id='main-content' className='relative z-10 flex-1'>

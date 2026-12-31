@@ -23,6 +23,7 @@ import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SiGithub } from 'react-icons/si'
 
+import { BrandWordmark } from '@/components/new-year/BrandWordmark'
 import { Button } from '@/components/ui/button'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
@@ -285,7 +286,11 @@ export function GuardianHero() {
             {t('An open-source Skill for agents')}
           </p>
           <h1 className='g-display mt-6 text-[2.5rem] sm:text-[3.5rem] lg:text-[3.75rem] 2xl:text-[4.25rem]'>
-            <span className='block'>{t('Set up Claude right.')}</span>
+            <span className='block'>
+              <BrandWordmark brand='Claude'>
+                {t('Set up Claude right.')}
+              </BrandWordmark>
+            </span>
             <span className='g-fade-text block'>{t('You make the call.')}</span>
           </h1>
           <p className='mt-6 max-w-xl text-[1.125rem] leading-[1.625] tracking-[-0.01em] text-pretty'>

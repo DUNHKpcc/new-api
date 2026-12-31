@@ -29,6 +29,7 @@ import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { useEffect } from 'react'
 
 import { NavigationProgress } from '@/components/navigation-progress'
+import { NewYearTheme } from '@/components/new-year/NewYearTheme'
 import { GlobalNotificationCenter } from '@/components/notifications/global-notification-center'
 import { Toaster } from '@/components/ui/sonner'
 import { ThemeCustomizationProvider } from '@/context/theme-customization-provider'
@@ -104,7 +105,9 @@ function RootComponent() {
   return (
     <ThemeCustomizationProvider>
       <NavigationProgress />
-      <Outlet />
+      <NewYearTheme pathname={pathname}>
+        <Outlet />
+      </NewYearTheme>
       <GlobalNotificationCenter
         key={notificationSite}
         site={notificationSite}

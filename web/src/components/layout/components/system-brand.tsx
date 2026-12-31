@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
+import { BrandWordmark } from '@/components/new-year/BrandWordmark'
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -83,7 +84,11 @@ export function SystemBrand(props: SystemBrandProps) {
           )}
         </div>
         <span className={appHeaderLayoutClasses.brand.name}>
-          {loading ? <Skeleton className='h-5 w-20' /> : name}
+          {loading ? (
+            <Skeleton className='h-5 w-20' />
+          ) : (
+            <BrandWordmark>{name}</BrandWordmark>
+          )}
         </span>
       </Link>
     )
@@ -105,7 +110,9 @@ export function SystemBrand(props: SystemBrandProps) {
             />
           </div>
           <div className='grid flex-1 text-start text-sm leading-tight group-data-[collapsible=icon]:hidden'>
-            <span className='truncate font-semibold'>{name}</span>
+            <span className='truncate font-semibold'>
+              <BrandWordmark>{name}</BrandWordmark>
+            </span>
             <span className='truncate text-xs'>{version}</span>
           </div>
         </SidebarMenuButton>

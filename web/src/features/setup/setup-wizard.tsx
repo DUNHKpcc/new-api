@@ -26,6 +26,7 @@ import { toast } from 'sonner'
 import { ErrorState } from '@/components/error-state'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { LoadingState } from '@/components/loading-state'
+import { BrandWordmark } from '@/components/new-year/BrandWordmark'
 import {
   Card,
   CardContent,
@@ -304,7 +305,7 @@ export function SetupWizard() {
             <Skeleton className='h-7 w-40' />
           ) : (
             <h1 className='text-2xl font-semibold tracking-tight'>
-              {t('Initialize')} {systemName}
+              {t('Initialize')} <BrandWordmark>{systemName}</BrandWordmark>
             </h1>
           )}
           <p className='text-muted-foreground text-center text-sm sm:text-base'>

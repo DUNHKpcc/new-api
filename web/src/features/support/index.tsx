@@ -27,6 +27,7 @@ import qqSupportQr from '@/assets/contact/qq-support.png'
 import telegramDevelopersQr from '@/assets/contact/telegram-developers.png'
 import telegramIcon from '@/assets/contact/tg-icon.png'
 import { PublicLayout } from '@/components/layout'
+import { BrandWordmark } from '@/components/new-year/BrandWordmark'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -179,7 +180,7 @@ export function Support() {
                     Bilibili
                   </p>
                   <h3 className='text-base font-semibold sm:text-lg'>
-                    DPCC API
+                    <BrandWordmark>DPCC API</BrandWordmark>
                   </h3>
                 </div>
               </div>
@@ -224,7 +225,7 @@ export function Support() {
                     Douyin
                   </p>
                   <h3 className='text-base font-semibold sm:text-lg'>
-                    DPCC API
+                    <BrandWordmark>DPCC API</BrandWordmark>
                   </h3>
                 </div>
               </div>

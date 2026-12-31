@@ -20,6 +20,8 @@ import { Link } from '@tanstack/react-router'
 import { ArrowRight, BookOpen, Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { BrandWordmark } from '@/components/new-year/BrandWordmark'
+import { useNewYearStage } from '@/components/new-year/new-year'
 import { Button } from '@/components/ui/button'
 import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
 import { cn } from '@/lib/utils'
@@ -34,6 +36,7 @@ interface HeroProps {
 
 export function Hero(props: HeroProps) {
   const { t } = useTranslation()
+  const stage = useNewYearStage()
   const showResourceDownloads = useIsSidebarModuleVisible('/resource-downloads')
   const renderDocsButton = () => {
     return (
@@ -51,7 +54,8 @@ export function Hero(props: HeroProps) {
   return (
     <section
       className={cn(
-        'bg-background relative z-10 flex flex-col overflow-hidden px-6 pt-24 pb-16 min-[700px]:pb-0',
+        !stage && 'bg-background',
+        'relative z-10 flex flex-col overflow-hidden px-6 pt-24 pb-16 min-[700px]:pb-0',
         props.className
       )}
     >
@@ -62,7 +66,7 @@ export function Hero(props: HeroProps) {
           className='landing-animate-fade-up text-3xl leading-[1.08] font-bold opacity-0 sm:text-5xl lg:text-6xl'
           style={{ animationDelay: '0ms' }}
         >
-          {t('DPCC API for')}
+          <BrandWordmark brand='DPCC API'>{t('DPCC API for')}</BrandWordmark>
           <br />
           <span className='text-primary'>{t('Vast Range of AI Models')}</span>
         </h1>
