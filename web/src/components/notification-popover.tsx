@@ -29,7 +29,11 @@ import { useTranslation } from 'react-i18next'
 
 import { ConsoleOnboardingPanel } from '@/components/layout/components/console-onboarding'
 import { useConsoleOnboarding } from '@/components/layout/components/console-onboarding-context'
-import type { NotificationFeedItem } from '@/components/notifications/notification-feed'
+import { NotificationContent } from '@/components/notifications/notification-content'
+import type {
+  NotificationFeedItem,
+  NotificationSite,
+} from '@/components/notifications/notification-feed'
 import { partitionNotificationItems } from '@/components/notifications/notification-sections'
 import { RichContent } from '@/components/rich-content'
 import { Button } from '@/components/ui/button'
@@ -47,7 +51,10 @@ import { useNotifications } from '@/hooks/use-notifications'
 import { getAnnouncementColorClass } from '@/lib/colors'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import { useNotificationStore } from '@/stores/notification-store'
+import {
+  useHiddenNotificationKeys,
+  useNotificationStore,
+} from '@/stores/notification-store'
 
 import { getNotificationImageClass } from './notifications/image-layout'
 
@@ -186,7 +193,7 @@ function NotificationList(props: NotificationListProps) {
                 />
               ) : null}
               <div className='text-sm leading-6 break-words'>
-                <RichContent breaks content={item.content} />
+                <NotificationContent item={item} />
               </div>
               {item.extra ? (
                 <div className='text-muted-foreground mt-2 text-xs'>
@@ -209,24 +216,30 @@ function NotificationList(props: NotificationListProps) {
 }
 
 type NotificationPopoverProps = {
+  site?: NotificationSite
   className?: string
 }
 
 export function NotificationPopover(props: NotificationPopoverProps) {
   const { t } = useTranslation()
   const lotteryOnboarding = useConsoleOnboarding('lottery')
-  const notifications = useNotifications()
-  const hidden = useNotificationStore(
-    (state) => state.hiddenFloatingKeys !== null
-  )
+  const site = props.site ?? 'main'
+  const guardian = site === 'guardian'
+  const notifications = useNotifications(site)
+  const hidden = useHiddenNotificationKeys(site) !== null
   const setHiddenKeys = useNotificationStore(
     (state) => state.setHiddenFloatingKeys
   )
   const [open, setOpen] = useState(false)
   const [activeTab, setActiveTab] = useState('notice')
   const sections = partitionNotificationItems(notifications.items)
+  if (guardian && !sections.global.length) return null
+  const label = guardian
+    ? t('Guardian notifications')
+    : t('System Announcements')
   const hasLottery = !notifications.loading && sections.lottery.length > 0
-  const showLotteryTrigger = hasLottery || lotteryOnboarding.isActive
+  const showLotteryGuide = !guardian && lotteryOnboarding.isActive
+  const showLotteryTrigger = hasLottery || showLotteryGuide
   const unreadLotteryCount = hasLottery
     ? sections.lottery.filter((item) => item.unread).length
     : 0
@@ -234,11 +247,20 @@ export function NotificationPopover(props: NotificationPopoverProps) {
     (item) => item.source !== 'lottery'
   )
 
+  const globalList = (
+    <NotificationList
+      items={sections.global}
+      loading={notifications.loading}
+      emptyMessage={t('No global notifications')}
+      onMarkRead={notifications.markAsRead}
+    />
+  )
+
   return (
     <Popover
-      open={lotteryOnboarding.isActive || open}
+      open={showLotteryGuide || open}
       onOpenChange={(nextOpen) => {
-        if (lotteryOnboarding.isActive && !nextOpen) {
+        if (showLotteryGuide && !nextOpen) {
           lotteryOnboarding.complete()
           setOpen(false)
           return
@@ -259,7 +281,7 @@ export function NotificationPopover(props: NotificationPopoverProps) {
               showLotteryTrigger && 'h-9 w-auto min-w-9 gap-1.5 px-2.5',
               props.className
             )}
-            aria-label={t('System Announcements')}
+            aria-label={label}
             data-notification-entry='header'
             data-notification-unread={
               hasUnreadNotifications ? 'true' : undefined
@@ -302,12 +324,12 @@ export function NotificationPopover(props: NotificationPopoverProps) {
         align='end'
         sideOffset={8}
         className={
-          lotteryOnboarding.isActive
+          showLotteryGuide
             ? 'border-foreground w-[min(18rem,calc(100vw-1.5rem))] border-2'
             : 'w-[min(26rem,calc(100vw-1rem))] gap-3 p-3'
         }
       >
-        {lotteryOnboarding.isActive ? (
+        {showLotteryGuide ? (
           <ConsoleOnboardingPanel
             icon={Gift}
             title={t('Lottery')}
@@ -329,76 +351,77 @@ export function NotificationPopover(props: NotificationPopoverProps) {
         ) : (
           <>
             <PopoverHeader className='gap-1 px-1'>
-              <PopoverTitle>{t('System Announcements')}</PopoverTitle>
-              <p className='text-muted-foreground text-xs'>
-                {t('Latest platform updates and notices')}
-              </p>
+              <PopoverTitle>{label}</PopoverTitle>
+              {!guardian && (
+                <p className='text-muted-foreground text-xs'>
+                  {t('Latest platform updates and notices')}
+                </p>
+              )}
             </PopoverHeader>
 
-            <Tabs value={activeTab} onValueChange={setActiveTab}>
-              <TabsList className='grid w-full grid-cols-4'>
-                <TabsTrigger value='notice' className='gap-1.5'>
-                  <Bell className='size-3.5' aria-hidden='true' />
-                  {t('Notice')}
-                </TabsTrigger>
-                <TabsTrigger value='timeline' className='gap-1.5'>
-                  <Megaphone className='size-3.5' aria-hidden='true' />
-                  {t('Timeline')}
-                </TabsTrigger>
-                <TabsTrigger value='global' className='gap-1.5'>
-                  <Bell className='size-3.5' aria-hidden='true' />
-                  {t('Global')}
-                </TabsTrigger>
-                <TabsTrigger value='lottery' className='gap-1.5'>
-                  <Gift className='size-3.5' aria-hidden='true' />
-                  {t('Lottery')}
-                </TabsTrigger>
-              </TabsList>
+            {guardian ? (
+              globalList
+            ) : (
+              <Tabs value={activeTab} onValueChange={setActiveTab}>
+                <TabsList className='grid w-full grid-cols-4'>
+                  <TabsTrigger value='notice' className='gap-1.5'>
+                    <Bell className='size-3.5' aria-hidden='true' />
+                    {t('Notice')}
+                  </TabsTrigger>
+                  <TabsTrigger value='timeline' className='gap-1.5'>
+                    <Megaphone className='size-3.5' aria-hidden='true' />
+                    {t('Timeline')}
+                  </TabsTrigger>
+                  <TabsTrigger value='global' className='gap-1.5'>
+                    <Bell className='size-3.5' aria-hidden='true' />
+                    {t('Global')}
+                  </TabsTrigger>
+                  <TabsTrigger value='lottery' className='gap-1.5'>
+                    <Gift className='size-3.5' aria-hidden='true' />
+                    {t('Lottery')}
+                  </TabsTrigger>
+                </TabsList>
 
-              <TabsContent value='notice' className='mt-2'>
-                <NotificationList
-                  items={sections.notice}
-                  loading={notifications.loading}
-                  emptyMessage={t('No announcements at this time')}
-                  onMarkRead={notifications.markAsRead}
-                />
-              </TabsContent>
+                <TabsContent value='notice' className='mt-2'>
+                  <NotificationList
+                    items={sections.notice}
+                    loading={notifications.loading}
+                    emptyMessage={t('No announcements at this time')}
+                    onMarkRead={notifications.markAsRead}
+                  />
+                </TabsContent>
 
-              <TabsContent value='timeline' className='mt-2'>
-                <NotificationList
-                  items={sections.timeline}
-                  loading={notifications.loading}
-                  emptyMessage={t('No system announcements')}
-                  onMarkRead={notifications.markAsRead}
-                />
-              </TabsContent>
+                <TabsContent value='timeline' className='mt-2'>
+                  <NotificationList
+                    items={sections.timeline}
+                    loading={notifications.loading}
+                    emptyMessage={t('No system announcements')}
+                    onMarkRead={notifications.markAsRead}
+                  />
+                </TabsContent>
 
-              <TabsContent value='global' className='mt-2'>
-                <NotificationList
-                  items={sections.global}
-                  loading={notifications.loading}
-                  emptyMessage={t('No global notifications')}
-                  onMarkRead={notifications.markAsRead}
-                />
-              </TabsContent>
+                <TabsContent value='global' className='mt-2'>
+                  {globalList}
+                </TabsContent>
 
-              <TabsContent value='lottery' className='mt-2'>
-                <NotificationList
-                  items={sections.lottery}
-                  loading={notifications.loading}
-                  emptyMessage={t('No lottery content at this time')}
-                  emptyIcon={<Gift className='size-5' aria-hidden='true' />}
-                  onMarkRead={notifications.markAsRead}
-                />
-              </TabsContent>
-            </Tabs>
+                <TabsContent value='lottery' className='mt-2'>
+                  <NotificationList
+                    items={sections.lottery}
+                    loading={notifications.loading}
+                    emptyMessage={t('No lottery content at this time')}
+                    emptyIcon={<Gift className='size-5' aria-hidden='true' />}
+                    onMarkRead={notifications.markAsRead}
+                  />
+                </TabsContent>
+              </Tabs>
+            )}
 
             {hidden && (
               <Button
                 variant='outline'
                 size='sm'
                 className='w-full'
-                onClick={() => setHiddenKeys(null)}
+                onClick={() => setHiddenKeys(null, site)}
               >
                 {t('Show floating notifications')}
               </Button>

@@ -21,6 +21,7 @@ import { ArrowUpRight, Menu, UserRound } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { NotificationPopover } from '@/components/notification-popover'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup, ButtonGroupSeparator } from '@/components/ui/button-group'
@@ -43,7 +44,7 @@ import { GuardianConnectDialog } from './connect-dialog'
 import { PixelField } from './pixel-field'
 
 const accountLinkClassName =
-  'flex items-center px-2.5 transition-colors outline-none hover:bg-[var(--g-paper-sunk)] focus-visible:inset-ring-2 focus-visible:inset-ring-[var(--g-accent)] sm:px-3'
+  'flex items-center px-2.5 max-[380px]:group-has-data-[notification-entry]/header:px-1.5 transition-colors outline-none hover:bg-[var(--g-paper-sunk)] focus-visible:inset-ring-2 focus-visible:inset-ring-[var(--g-accent)] sm:px-3'
 
 function useSectionLinks() {
   const { t } = useTranslation()
@@ -70,13 +71,13 @@ function GuardianHeader(props: { openCommunity?: boolean }) {
 
   return (
     <header className='g-rule fixed inset-x-0 top-0 z-40 border-b bg-[color-mix(in_srgb,var(--g-paper)_88%,transparent)] backdrop-blur-md'>
-      <div className='mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:gap-4 sm:px-6 2xl:max-w-7xl'>
+      <div className='group/header mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 max-[380px]:has-data-[notification-entry]:px-2 sm:gap-4 sm:px-6 xl:has-data-[notification-entry]:max-w-7xl 2xl:max-w-7xl'>
         <Link
           to='/guardian'
           className='group flex shrink-0 items-center gap-2.5 rounded-lg py-1 pr-1.5 text-[var(--g-ink)] transition-opacity outline-none hover:opacity-85 focus-visible:ring-3 focus-visible:ring-[var(--g-accent)]/40'
         >
           <PccAgentLogo className='size-8 transition-transform duration-200 group-hover:scale-105 motion-reduce:transition-none dark:invert' />
-          <span className='g-heading text-[1.0625rem] font-semibold! tracking-tight max-[480px]:sr-only'>
+          <span className='g-heading text-[1.0625rem] font-semibold! tracking-tight max-[550px]:group-has-data-[notification-entry]/header:sr-only max-[480px]:sr-only'>
             Claude-Guardian
           </span>
         </Link>
@@ -106,13 +107,14 @@ function GuardianHeader(props: { openCommunity?: boolean }) {
           </button>
         </nav>
 
-        <div className='ml-auto flex min-w-0 items-center gap-1 sm:gap-2'>
+        <div className='ml-auto flex min-w-0 items-center gap-1 max-[380px]:has-data-[notification-entry]:gap-0 sm:gap-2'>
           <Link
             to='/'
-            className='hidden shrink-0 rounded-md px-1.5 py-1.5 text-sm text-[var(--g-ink-soft)] transition-colors hover:text-[var(--g-ink)] sm:inline-flex md:px-3'
+            className='hidden shrink-0 rounded-md px-1.5 py-1.5 text-sm text-[var(--g-ink-soft)] transition-colors hover:text-[var(--g-ink)] sm:inline-flex sm:max-md:group-has-data-[notification-entry]/header:hidden md:px-3'
           >
             {t('Back to main site')}
           </Link>
+          <NotificationPopover site='guardian' />
           <ThemeSwitch />
           {user ? (
             <ButtonGroup
@@ -126,7 +128,7 @@ function GuardianHeader(props: { openCommunity?: boolean }) {
               >
                 <UserRound
                   aria-hidden
-                  className='size-4 shrink-0 text-[var(--g-ink-soft)] max-[360px]:hidden'
+                  className='size-4 shrink-0 text-[var(--g-ink-soft)] max-[400px]:group-has-data-[notification-entry]/header:hidden max-[360px]:hidden'
                 />
                 <span className='truncate'>
                   {user.username || t('Profile')}

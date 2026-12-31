@@ -18,7 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Plus, Trash2, Save } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { marked } from 'marked'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -28,7 +29,14 @@ import { StaticDataTable } from '@/components/data-table/static/static-data-tabl
 import { StaticRowActions } from '@/components/data-table/static/static-row-actions'
 import { DateTimePicker } from '@/components/datetime-picker'
 import { Dialog } from '@/components/dialog'
-import { ImageCropInput } from '@/components/image-crop-input'
+import {
+  notificationHTMLValidationError,
+  siteNotificationHTMLByteLimit,
+} from '@/components/notifications/notification-document'
+import {
+  getNotificationPreview,
+  type NotificationSite,
+} from '@/components/notifications/notification-feed'
 import { StatusBadge } from '@/components/status-badge'
 import {
   AlertDialog,
@@ -62,11 +70,11 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import dayjs from '@/lib/dayjs'
-import { handleServerError } from '@/lib/handle-server-error'
 
 import { SettingsSwitchField } from '../components/settings-form-layout'
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
+import { NotificationHTMLEditor } from './notification-html-editor'
 
 type Announcement = {
   id: number
@@ -82,14 +90,7 @@ type Announcement = {
 type AnnouncementsSectionProps = {
   enabled: boolean
   data: string
-  optionKey?:
-    | 'console_setting.announcements'
-    | 'console_setting.global_notifications'
-  enabledOptionKey?:
-    | 'console_setting.announcements_enabled'
-    | 'console_setting.global_notifications_enabled'
-  titleKey?: string
-  itemLabelKey?: string
+  site?: NotificationSite
 }
 
 const announcementSchema = z.object({
@@ -107,12 +108,21 @@ const announcementSchema = z.object({
     .string()
     .max(100, 'Extra must be less than 100 characters')
     .optional(),
-  image: z.string().optional(),
 })
 
 type AnnouncementFormValues = z.infer<typeof announcementSchema>
 
-const ANNOUNCEMENT_FORM_ID = 'announcement-form'
+const notificationOptionKeys = {
+  main: 'console_setting.global_notifications',
+  guardian: 'console_setting.guardian_global_notifications',
+}
+
+const globalNotificationSchema = announcementSchema.extend({
+  content: z.string().superRefine((html, ctx) => {
+    const message = notificationHTMLValidationError(html)
+    if (message) ctx.addIssue({ code: 'custom', message })
+  }),
+})
 
 const typeOptions = [
   {
@@ -150,10 +160,7 @@ const typeOptions = [
 export function AnnouncementsSection({
   enabled,
   data,
-  optionKey = 'console_setting.announcements',
-  enabledOptionKey = 'console_setting.announcements_enabled',
-  titleKey = 'Announcements',
-  itemLabelKey = 'Announcement',
+  site,
 }: AnnouncementsSectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
@@ -166,17 +173,22 @@ export function AnnouncementsSection({
   const [editingAnnouncement, setEditingAnnouncement] =
     useState<Announcement | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<'single' | 'batch'>('single')
-  const itemLabel = t(itemLabelKey)
-  const supportsImages = optionKey === 'console_setting.global_notifications'
+  const formId = useId()
+  const isGlobal = site !== undefined
+  const itemLabel = isGlobal ? t('Global notification') : t('Announcement')
+  const optionKey = site
+    ? notificationOptionKeys[site]
+    : 'console_setting.announcements'
 
   const form = useForm<AnnouncementFormValues>({
-    resolver: zodResolver(announcementSchema),
+    resolver: zodResolver(
+      isGlobal ? globalNotificationSchema : announcementSchema
+    ),
     defaultValues: {
       content: '',
       publishDate: new Date().toISOString(),
       type: 'default',
       extra: '',
-      image: '',
     },
   })
 
@@ -185,7 +197,7 @@ export function AnnouncementsSection({
       const parsed = JSON.parse(data || '[]')
       if (Array.isArray(parsed)) {
         setHasChanges(
-          !supportsImages &&
+          !isGlobal &&
             parsed.some(
               (item) => item && typeof item === 'object' && 'image' in item
             )
@@ -193,7 +205,7 @@ export function AnnouncementsSection({
         setAnnouncements(
           parsed.map((item, idx) => ({
             ...item,
-            ...(supportsImages ? {} : { image: undefined }),
+            ...(isGlobal ? {} : { image: undefined }),
             id: item.id || idx + 1,
           }))
         )
@@ -201,23 +213,17 @@ export function AnnouncementsSection({
     } catch {
       setAnnouncements([])
     }
-  }, [data, supportsImages])
+  }, [data, isGlobal])
 
   useEffect(() => {
     setIsEnabled(enabled)
   }, [enabled])
 
-  const handleToggleEnabled = async (checked: boolean) => {
-    try {
-      await updateOption.mutateAsync({
-        key: enabledOptionKey,
-        value: checked,
-      })
-      setIsEnabled(checked)
-      toast.success(t('Setting saved'))
-    } catch (error) {
-      handleServerError(error, t('Failed to update setting'))
-    }
+  const handleToggleEnabled = (checked: boolean) => {
+    updateOption.mutate(
+      { key: `${optionKey}_enabled`, value: checked },
+      { onSuccess: () => setIsEnabled(checked) }
+    )
   }
 
   const handleAdd = () => {
@@ -228,20 +234,34 @@ export function AnnouncementsSection({
       publishDate: new Date().toISOString(),
       type: 'default',
       extra: '',
-      image: '',
     })
     setShowDialog(true)
   }
 
   const handleEdit = (announcement: Announcement) => {
     setEditingAnnouncement(announcement)
+    let content = announcement.content
+    if (isGlobal && announcement.kind !== 'html') {
+      // Convert only the entry being edited. Cancelling or saving a different
+      // notification keeps the old Markdown and image intact.
+      const markdown = { async: false, breaks: true } as const
+      content = marked.parse(announcement.content, markdown)
+      if (announcement.image) {
+        const image = document.createElement('img')
+        image.setAttribute('src', announcement.image)
+        image.alt = ''
+        content = `${image.outerHTML}\n${content}`
+      }
+      if (announcement.extra) {
+        content += `<hr>\n${marked.parse(announcement.extra, markdown)}`
+      }
+    }
     form.reset({
       title: announcement.title || '',
-      content: announcement.content,
+      content,
       publishDate: announcement.publishDate,
-      type: announcement.type,
+      type: announcement.type || 'default',
       extra: announcement.extra || '',
-      image: announcement.image || '',
     })
     setShowDialog(true)
   }
@@ -267,6 +287,9 @@ export function AnnouncementsSection({
         prev.filter((item) => item.id !== editingAnnouncement.id)
       )
       setHasChanges(true)
+      setSelectedIds((prev) =>
+        prev.filter((id) => id !== editingAnnouncement.id)
+      )
       toast.success(t('Announcement deleted. Click "Save Settings" to apply.'))
     } else if (deleteTarget === 'batch') {
       setAnnouncements((prev) =>
@@ -285,42 +308,59 @@ export function AnnouncementsSection({
   }
 
   const handleSubmitForm = (values: AnnouncementFormValues) => {
+    if (isGlobal) {
+      const encoder = new TextEncoder()
+      let total = encoder.encode(values.content).length
+      for (const item of announcements) {
+        if (item.kind === 'html' && item.id !== editingAnnouncement?.id) {
+          total += encoder.encode(item.content).length
+        }
+      }
+      if (total > siteNotificationHTMLByteLimit) {
+        form.setError(
+          'content',
+          {
+            message: t(
+              'The HTML for this site exceeds 4 MiB. Remove older notifications or link to images instead.'
+            ),
+          },
+          { shouldFocus: true }
+        )
+        return
+      }
+    }
+    const entry = isGlobal
+      ? { ...values, kind: 'html', image: undefined, extra: undefined }
+      : values
     if (editingAnnouncement) {
       setAnnouncements((prev) =>
         prev.map((item) =>
-          item.id === editingAnnouncement.id ? { ...item, ...values } : item
+          item.id === editingAnnouncement.id ? { ...item, ...entry } : item
         )
       )
       toast.success(t('Announcement updated. Click "Save Settings" to apply.'))
     } else {
-      const newId = Math.max(...announcements.map((item) => item.id), 0) + 1
-      setAnnouncements((prev) => [...prev, { id: newId, ...values }])
+      const newId =
+        Math.max(...announcements.map((item) => Number(item.id) || 0), 0) + 1
+      setAnnouncements((prev) => [...prev, { id: newId, ...entry }])
       toast.success(t('Announcement added. Click "Save Settings" to apply.'))
     }
     setHasChanges(true)
     setShowDialog(false)
   }
 
-  const handleSaveAll = async () => {
-    try {
-      const value = supportsImages
-        ? announcements
-        : announcements.map(
-            ({ image: _image, ...announcement }) => announcement
-          )
-      await updateOption.mutateAsync({
-        key: optionKey,
-        value: JSON.stringify(value),
-      })
-      setHasChanges(false)
-      toast.success(t('Announcements saved successfully'))
-    } catch (error) {
-      handleServerError(error, t('Failed to save announcements'))
-    }
+  const handleSaveAll = () => {
+    const value = isGlobal
+      ? announcements
+      : announcements.map(({ image: _image, ...announcement }) => announcement)
+    updateOption.mutate(
+      { key: optionKey, value: JSON.stringify(value) },
+      { onSuccess: () => setHasChanges(false) }
+    )
   }
 
   const toggleSelectAll = (checked: boolean) => {
-    setSelectedIds(checked ? announcements.map((item) => item.id) : [])
+    setSelectedIds(checked ? sortedAnnouncements.map((item) => item.id) : [])
   }
 
   const toggleSelectOne = (id: number, checked: boolean) => {
@@ -330,12 +370,15 @@ export function AnnouncementsSection({
   }
 
   const sortedAnnouncements = useMemo(() => {
-    return [...announcements].sort((a, b) => {
+    const visible = isGlobal
+      ? announcements.filter((item) => item.kind !== 'pcc-agent-ticket')
+      : [...announcements]
+    return visible.sort((a, b) => {
       return (
         new Date(b.publishDate).getTime() - new Date(a.publishDate).getTime()
       )
     })
-  }, [announcements])
+  }, [announcements, isGlobal])
 
   const getRelativeTime = (date: string) => {
     const now = new Date()
@@ -351,13 +394,15 @@ export function AnnouncementsSection({
   }
 
   return (
-    <SettingsSection title={t(titleKey)}>
+    <SettingsSection
+      title={isGlobal ? t('Global Notifications') : t('Announcements')}
+    >
       <div className='space-y-4'>
         <div className='flex flex-wrap items-center justify-between gap-2'>
           <div className='flex flex-wrap items-center gap-2'>
             <Button onClick={handleAdd} size='sm'>
               <Plus className='mr-2 h-4 w-4' />
-              {t('Add Announcement')}
+              {isGlobal ? t('Add notification') : t('Add Announcement')}
             </Button>
             <Button
               onClick={handleBatchDelete}
@@ -380,6 +425,8 @@ export function AnnouncementsSection({
             </Button>
           </div>
           <SettingsSwitchField
+            controlId={`${formId}-enabled`}
+            disabled={updateOption.isPending}
             checked={isEnabled}
             onCheckedChange={handleToggleEnabled}
             label={t('Enabled')}
@@ -390,17 +437,21 @@ export function AnnouncementsSection({
         <StaticDataTable
           data={sortedAnnouncements}
           getRowKey={(announcement) => announcement.id}
-          emptyContent={t(
-            'No announcements yet. Click "Add Announcement" to create one.'
-          )}
+          emptyContent={
+            isGlobal
+              ? t('No global notifications')
+              : t(
+                  'No announcements yet. Click "Add Announcement" to create one.'
+                )
+          }
           columns={[
             {
               id: 'select',
               header: (
                 <Checkbox
                   checked={
-                    selectedIds.length === announcements.length &&
-                    announcements.length > 0
+                    selectedIds.length === sortedAnnouncements.length &&
+                    sortedAnnouncements.length > 0
                   }
                   onCheckedChange={toggleSelectAll}
                 />
@@ -419,7 +470,11 @@ export function AnnouncementsSection({
               id: 'content',
               header: t('Content'),
               cellClassName: 'max-w-xs truncate',
-              cell: (announcement) => announcement.content,
+              cell: (announcement) =>
+                isGlobal
+                  ? getNotificationPreview(announcement, 100) ||
+                    t('Global notification')
+                  : announcement.content,
             },
             {
               id: 'publish-date',
@@ -456,27 +511,14 @@ export function AnnouncementsSection({
                 />
               ),
             },
-            {
-              id: 'extra',
-              header: t('Extra'),
-              cellClassName: 'text-muted-foreground max-w-xs truncate',
-              cell: (announcement) => announcement.extra || '-',
-            },
-            ...(supportsImages
+            ...(!isGlobal
               ? [
                   {
-                    id: 'image',
-                    header: t('Image'),
+                    id: 'extra',
+                    header: t('Extra'),
+                    cellClassName: 'text-muted-foreground max-w-xs truncate',
                     cell: (announcement: Announcement) =>
-                      announcement.image ? (
-                        <img
-                          src={announcement.image}
-                          alt={t('Announcement image')}
-                          className='size-10 rounded border object-contain'
-                        />
-                      ) : (
-                        '-'
-                      ),
+                      announcement.extra || '-',
                   },
                 ]
               : []),
@@ -505,10 +547,20 @@ export function AnnouncementsSection({
             ? t('Edit {{item}}', { item: itemLabel })
             : t('Add {{item}}', { item: itemLabel })
         }
-        description={t('Create or update {{item}} for the dashboard', {
-          item: itemLabel,
-        })}
-        contentClassName='max-w-2xl'
+        description={
+          isGlobal
+            ? t('Save settings to publish this notification on {{site}}.', {
+                site: site === 'guardian' ? 'Guardian' : t('Main site'),
+              })
+            : t('Create or update {{item}} for the dashboard', {
+                item: itemLabel,
+              })
+        }
+        contentClassName={
+          isGlobal
+            ? 'data-nested-dialog-open:brightness-90 data-nested-dialog-open:blur-xs sm:max-w-[min(72rem,calc(100vw-2rem))]'
+            : 'max-w-2xl'
+        }
         contentHeight='auto'
         bodyClassName='space-y-4'
         footer={
@@ -520,7 +572,7 @@ export function AnnouncementsSection({
             >
               {t('Cancel')}
             </Button>
-            <Button type='submit' form={ANNOUNCEMENT_FORM_ID}>
+            <Button type='submit' form={formId}>
               {editingAnnouncement ? t('Update') : t('Add')}
             </Button>
           </>
@@ -528,15 +580,23 @@ export function AnnouncementsSection({
       >
         <Form {...form}>
           <form
-            id={ANNOUNCEMENT_FORM_ID}
+            id={formId}
             onSubmit={form.handleSubmit(handleSubmitForm)}
-            className='space-y-4'
+            className={
+              isGlobal
+                ? 'grid min-w-0 items-start gap-4 sm:grid-cols-[minmax(0,1fr)_10rem] lg:grid-cols-[minmax(0,1fr)_20rem_10rem]'
+                : 'space-y-4'
+            }
           >
             <FormField
               control={form.control}
               name='title'
               render={({ field }) => (
-                <FormItem>
+                <FormItem
+                  className={
+                    isGlobal ? 'min-w-0 sm:col-span-2 lg:col-span-1' : undefined
+                  }
+                >
                   <FormLabel>{t('Title (Optional)')}</FormLabel>
                   <FormControl>
                     <Input
@@ -548,28 +608,30 @@ export function AnnouncementsSection({
                 </FormItem>
               )}
             />
-            <FormField
-              control={form.control}
-              name='content'
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t('Content')}</FormLabel>
-                  <FormControl>
-                    <Textarea
-                      placeholder={t(
-                        'Enter announcement content (supports Markdown/HTML)'
-                      )}
-                      rows={4}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormDescription>
-                    {t('Maximum 500 characters. Supports Markdown and HTML.')}
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+            {!isGlobal && (
+              <FormField
+                control={form.control}
+                name='content'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Content')}</FormLabel>
+                    <FormControl>
+                      <Textarea
+                        placeholder={t(
+                          'Enter announcement content (supports Markdown/HTML)'
+                        )}
+                        rows={4}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t('Maximum 500 characters. Supports Markdown and HTML.')}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
             <FormField
               control={form.control}
               name='publishDate'
@@ -578,6 +640,11 @@ export function AnnouncementsSection({
                   <FormLabel>{t('Publish Date')}</FormLabel>
                   <FormControl>
                     <DateTimePicker
+                      className={
+                        isGlobal
+                          ? 'min-w-0 flex-wrap [&_input]:w-24'
+                          : undefined
+                      }
                       value={field.value ? new Date(field.value) : undefined}
                       onChange={(date) =>
                         field.onChange(date ? date.toISOString() : '')
@@ -585,11 +652,13 @@ export function AnnouncementsSection({
                       placeholder={t('Select publish date')}
                     />
                   </FormControl>
-                  <FormDescription>
-                    {t(
-                      'Date and time when this announcement should be displayed'
-                    )}
-                  </FormDescription>
+                  {!isGlobal && (
+                    <FormDescription>
+                      {t(
+                        'Date and time when this announcement should be displayed'
+                      )}
+                    </FormDescription>
+                  )}
                   <FormMessage />
                 </FormItem>
               )}
@@ -616,7 +685,9 @@ export function AnnouncementsSection({
                     value={field.value}
                   >
                     <FormControl>
-                      <SelectTrigger>
+                      <SelectTrigger
+                        className={isGlobal ? 'w-full' : undefined}
+                      >
                         <SelectValue
                           placeholder={t('Select announcement type')}
                         />
@@ -641,44 +712,31 @@ export function AnnouncementsSection({
                 </FormItem>
               )}
             />
-            <FormField
-              control={form.control}
-              name='extra'
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t('Extra Notes (Optional)')}</FormLabel>
-                  <FormControl>
-                    <Input
-                      placeholder={t('Additional information')}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormDescription>
-                    {t(
-                      'Optional supplementary information (max 100 characters)'
-                    )}
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            {supportsImages ? (
+            {isGlobal ? (
+              <NotificationHTMLEditor site={site} />
+            ) : (
               <FormField
                 control={form.control}
-                name='image'
+                name='extra'
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>{t('Announcement image (Optional)')}</FormLabel>
-                    <ImageCropInput
-                      value={field.value}
-                      label={t('Upload announcement image')}
-                      onChange={field.onChange}
-                    />
+                    <FormLabel>{t('Extra Notes (Optional)')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder={t('Additional information')}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Optional supplementary information (max 100 characters)'
+                      )}
+                    </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
               />
-            ) : null}
+            )}
           </form>
         </Form>
       </Dialog>

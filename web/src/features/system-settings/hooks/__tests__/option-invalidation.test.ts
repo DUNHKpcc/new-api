@@ -33,6 +33,19 @@ describe('system option cache invalidation', () => {
     )
   })
 
+  test('refreshes both the visibility flag and cached feed on each site after a save', () => {
+    for (const site of ['', 'guardian_']) {
+      for (const suffix of ['', '_enabled']) {
+        const key = `console_setting.${site}global_notifications${suffix}`
+        assert.deepEqual(getOptionInvalidationQueryKeys(key), [
+          'system-options',
+          'status',
+          'global-notifications',
+        ])
+      }
+    }
+  })
+
   test('refreshes the dedicated notice query after a system notice changes', () => {
     assert.deepEqual(getOptionInvalidationQueryKeys('Notice'), [
       'system-options',

@@ -84,6 +84,10 @@ const CONTENT_SECTIONS = [
       <GlobalNotificationsSection
         enabled={settings['console_setting.global_notifications_enabled']}
         data={settings['console_setting.global_notifications']}
+        guardianEnabled={
+          settings['console_setting.guardian_global_notifications_enabled']
+        }
+        guardianData={settings['console_setting.guardian_global_notifications']}
       />
     ),
   },

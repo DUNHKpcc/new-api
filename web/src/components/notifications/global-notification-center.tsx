@@ -45,14 +45,22 @@ import { useNotifications } from '@/hooks/use-notifications'
 import { getAnnouncementColorClass } from '@/lib/colors'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import { useNotificationStore } from '@/stores/notification-store'
+import {
+  useHiddenNotificationKeys,
+  useNotificationStore,
+} from '@/stores/notification-store'
 
 import { getNotificationImageClass } from './image-layout'
 import { globalNotificationCenterLayout } from './layout'
 import {
+  NotificationContent,
+  NotificationHTMLDialog,
+} from './notification-content'
+import {
   getFloatingNotificationKey,
   getNotificationPreview,
   type NotificationFeedItem,
+  type NotificationSite,
 } from './notification-feed'
 import { useFloatingNotificationPosition } from './use-floating-notification-position'
 
@@ -129,6 +137,21 @@ function GlobalNotificationOverlay({
 
   if (!candidate) return null
 
+  const close = () => setVisibleKey(null)
+  const read = () => {
+    notifications.markAsRead(candidate)
+    close()
+  }
+  if (candidate.kind === 'html') {
+    return (
+      <NotificationHTMLDialog
+        content={candidate.content}
+        title={candidate.title}
+        actions={{ close, read }}
+      />
+    )
+  }
+
   return (
     <Dialog
       open
@@ -143,14 +166,7 @@ function GlobalNotificationOverlay({
       bodyClassName='space-y-3 wrap-anywhere [&_img]:max-h-[45dvh] [&_img]:max-w-full [&_img]:object-contain'
       footerClassName='py-3 sm:py-3'
       footer={
-        <Button
-          type='button'
-          size='sm'
-          onClick={() => {
-            notifications.markAsRead(candidate)
-            setVisibleKey(null)
-          }}
-        >
+        <Button type='button' size='sm' onClick={read}>
           <Check aria-hidden='true' />
           {t('Mark as read')}
         </Button>
@@ -163,7 +179,7 @@ function GlobalNotificationOverlay({
           className='mx-auto block h-auto max-h-[45dvh] max-w-full rounded-md object-contain'
         />
       )}
-      {candidate.content && <RichContent breaks content={candidate.content} />}
+      {candidate.content && <NotificationContent item={candidate} />}
       {candidate.extra && (
         <div className='text-muted-foreground border-t pt-3 text-xs'>
           <RichContent breaks content={candidate.extra} />
@@ -179,9 +195,9 @@ function NotificationItem(props: NotificationItemProps) {
     /[^a-zA-Z0-9_-]/g,
     '-'
   )}`
-  const preview = getNotificationPreview(
-    [props.item.title, props.item.content].filter(Boolean).join(' ')
-  )
+  const preview =
+    useMemo(() => getNotificationPreview(props.item), [props.item]) ||
+    t('Global notification')
   const publishedAt = props.item.publishDate
     ? new Date(props.item.publishDate)
     : null
@@ -317,7 +333,7 @@ function NotificationItem(props: NotificationItemProps) {
             />
           ) : null}
           <div className='break-words'>
-            <RichContent breaks content={props.item.content} />
+            <NotificationContent item={props.item} />
           </div>
           {props.item.extra ? (
             <div className='text-muted-foreground mt-2 text-xs'>
@@ -347,10 +363,9 @@ type CompactNotificationPreviewProps = {
 
 function CompactNotificationPreview(props: CompactNotificationPreviewProps) {
   const { t } = useTranslation()
-  const preview = getNotificationPreview(
-    [props.item.title, props.item.content].filter(Boolean).join(' '),
-    88
-  )
+  const preview =
+    useMemo(() => getNotificationPreview(props.item, 88), [props.item]) ||
+    t('Global notification')
   let label = t('Unread')
   if (props.item.source === 'discount') {
     label = t('Discount')
@@ -402,9 +417,10 @@ function CompactNotificationPreview(props: CompactNotificationPreviewProps) {
   )
 }
 
-export function GlobalNotificationCenter() {
-  const notifications = useNotifications()
-  const hiddenKeys = useNotificationStore((state) => state.hiddenFloatingKeys)
+export function GlobalNotificationCenter(props: { site?: NotificationSite }) {
+  const site = props.site ?? 'main'
+  const notifications = useNotifications(site)
+  const hiddenKeys = useHiddenNotificationKeys(site)
   const setHiddenKeys = useNotificationStore(
     (state) => state.setHiddenFloatingKeys
   )
@@ -415,8 +431,10 @@ export function GlobalNotificationCenter() {
     )
 
   useEffect(() => {
-    if (hasNewMessage) setHiddenKeys(null)
-  }, [hasNewMessage, setHiddenKeys])
+    if (hasNewMessage) setHiddenKeys(null, site)
+  }, [hasNewMessage, setHiddenKeys, site])
+
+  if (site === 'guardian' && notifications.items.length === 0) return null
 
   return (
     <>
@@ -425,7 +443,10 @@ export function GlobalNotificationCenter() {
         <FloatingNotificationCenter
           notifications={notifications}
           onHide={() =>
-            setHiddenKeys(notifications.items.map(getFloatingNotificationKey))
+            setHiddenKeys(
+              notifications.items.map(getFloatingNotificationKey),
+              site
+            )
           }
         />
       )}

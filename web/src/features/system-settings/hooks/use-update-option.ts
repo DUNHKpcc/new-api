@@ -58,6 +58,8 @@ const STATUS_RELATED_KEYS = new Set([
   'console_setting.announcements_enabled',
   'console_setting.global_notifications',
   'console_setting.global_notifications_enabled',
+  'console_setting.guardian_global_notifications',
+  'console_setting.guardian_global_notifications_enabled',
 ])
 
 /** Return all frontend query caches affected by an option update. */
@@ -65,6 +67,13 @@ export function getOptionInvalidationQueryKeys(optionKey: string): string[] {
   const queryKeys = ['system-options']
 
   if (STATUS_RELATED_KEYS.has(optionKey)) queryKeys.push('status')
+  if (
+    /^console_setting\.(guardian_)?global_notifications(_enabled)?$/.test(
+      optionKey
+    )
+  ) {
+    queryKeys.push('global-notifications')
+  }
   if (optionKey === 'Notice') queryKeys.push('notice')
   if (optionKey === 'ResourceDownloadItems') {
     queryKeys.push('resource-downloads')

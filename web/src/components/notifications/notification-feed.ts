@@ -18,6 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { LotteryItem } from '@/features/lottery/types'
 
+import { notificationHTMLSummary } from './notification-document'
+
+export type NotificationSite = 'main' | 'guardian'
+
 export type AnnouncementNotification = {
   id?: number | string
   kind?: string
@@ -45,6 +49,7 @@ export type NotificationFeedItem = {
 }
 
 type BuildNotificationFeedOptions = {
+  site?: NotificationSite
   discountNotice: string
   notice: string
   announcements: AnnouncementNotification[]
@@ -107,6 +112,8 @@ export function getAnnouncementNotificationKey(
 ): string {
   const fingerprint = JSON.stringify({
     kind: announcement.kind ?? '',
+    // Keep existing image/Markdown read keys stable.
+    title: announcement.kind === 'html' ? announcement.title : undefined,
     publishDate: announcement.publishDate ?? '',
     content: announcement.content?.trim() ?? '',
     extra: announcement.extra?.trim() ?? '',
@@ -148,14 +155,21 @@ export function migrateLegacyAnnouncementReadKeys(
 }
 
 export function getNotificationPreview(
-  content: string,
+  item: Pick<NotificationFeedItem, 'title' | 'kind' | 'content'>,
   maxLength: number = 140
 ): string {
-  const plainText = content
-    .replaceAll(/<[^>]*>/g, ' ')
-    .replaceAll(/[`#*_~>[\]()]/g, ' ')
-    .replaceAll(/\s+/g, ' ')
-    .trim()
+  const isHTML = item.kind === 'html'
+  const text = isHTML
+    ? notificationHTMLSummary(item.content, item.title)
+    : item.content
+  const content = [item.title, text].filter(Boolean).join(' ')
+  const plainText = isHTML
+    ? content
+    : content
+        .replaceAll(/<[^>]*>/g, ' ')
+        .replaceAll(/[`#*_~>[\]()]/g, ' ')
+        .replaceAll(/\s+/g, ' ')
+        .trim()
 
   if (plainText.length <= maxLength) return plainText
   return `${plainText.slice(0, maxLength).trimEnd()}...`
@@ -223,7 +237,8 @@ export function buildNotificationFeed(
     // Retired PccAgent 150 gift ticket promo is hidden on the frontend even if
     // legacy backend global_notifications rows still include it.
     if (notification.kind === 'pcc-agent-ticket') continue
-    const key = `global:${getAnnouncementNotificationKey(notification)}`
+    const prefix = options.site === 'guardian' ? 'guardian:global' : 'global'
+    const key = `${prefix}:${getAnnouncementNotificationKey(notification)}`
     items.push({
       key,
       source: 'global',

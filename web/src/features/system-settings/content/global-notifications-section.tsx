@@ -16,24 +16,47 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useTranslation } from 'react-i18next'
+
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+
 import { AnnouncementsSection } from './announcements-section'
 
 type GlobalNotificationsSectionProps = {
   enabled: boolean
   data: string
+  guardianEnabled: boolean
+  guardianData: string
 }
 
 export function GlobalNotificationsSection(
   props: GlobalNotificationsSectionProps
 ) {
+  const { t } = useTranslation()
   return (
-    <AnnouncementsSection
-      enabled={props.enabled}
-      data={props.data}
-      optionKey='console_setting.global_notifications'
-      enabledOptionKey='console_setting.global_notifications_enabled'
-      titleKey='Global Notifications'
-      itemLabelKey='Global notification'
-    />
+    <Tabs defaultValue='main' className='min-w-0 gap-4'>
+      <TabsList aria-label={t('Notification site')} className='w-full sm:w-fit'>
+        <TabsTrigger className='px-4' value='main'>
+          {t('Main site')}
+        </TabsTrigger>
+        <TabsTrigger className='px-4' value='guardian'>
+          Guardian
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value='main' keepMounted>
+        <AnnouncementsSection
+          enabled={props.enabled}
+          data={props.data}
+          site='main'
+        />
+      </TabsContent>
+      <TabsContent value='guardian' keepMounted>
+        <AnnouncementsSection
+          enabled={props.guardianEnabled}
+          data={props.guardianData}
+          site='guardian'
+        />
+      </TabsContent>
+    </Tabs>
   )
 }

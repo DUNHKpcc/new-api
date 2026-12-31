@@ -27,10 +27,11 @@ import {
   migrateLegacyAnnouncementReadKeys,
   type AnnouncementNotification,
   type NotificationFeedItem,
+  type NotificationSite,
 } from '@/components/notifications/notification-feed'
 import { getLotteryItems } from '@/features/lottery/api'
 import { useStatus } from '@/hooks/use-status'
-import { getNotice } from '@/lib/api'
+import { api, getNotice } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useNotificationStore } from '@/stores/notification-store'
 
@@ -41,9 +42,11 @@ const NOTIFICATION_REFRESH_INTERVAL_MS = 60 * 1000
  * center. Keeping the feed assembly here gives each consumer identical read
  * state and ordering semantics.
  */
-export function useNotifications() {
+export function useNotifications(site: NotificationSite = 'main') {
+  const isMain = site === 'main'
   const { data: noticeResponse, isLoading: noticeLoading } = useQuery({
     queryKey: ['notice'],
+    enabled: isMain,
     // Business-error payloads must reject so a failed request cannot be shown
     // as a blank, already-read notice.
     queryFn: async () => requireServerSuccess(await getNotice()),
@@ -52,6 +55,7 @@ export function useNotifications() {
   })
   const { data: lotteryResponse, isLoading: lotteryLoading } = useQuery({
     queryKey: ['lottery-items'],
+    enabled: isMain,
     queryFn: getLotteryItems,
     staleTime: 1000 * 60 * 5,
     refetchInterval: NOTIFICATION_REFRESH_INTERVAL_MS,
@@ -62,9 +66,27 @@ export function useNotifications() {
   const { status, loading: statusLoading } = useStatus({
     refetchInterval: NOTIFICATION_REFRESH_INTERVAL_MS,
   })
-  const announcementsEnabled = status?.announcements_enabled ?? false
-  const globalNotificationsEnabled =
-    status?.global_notifications_enabled ?? false
+  const announcementsEnabled = isMain && status?.announcements_enabled === true
+  const globalNotificationsEnabled = isMain
+    ? status?.global_notifications_enabled === true
+    : status?.guardian_global_notifications_enabled === true
+  const bySite = status?.global_notifications_by_site === true
+  const { data: siteNotifications, isLoading: siteLoading } = useQuery({
+    queryKey: ['global-notifications', site],
+    enabled: bySite && globalNotificationsEnabled,
+    queryFn: async () => {
+      const response = await api.get<{
+        success: boolean
+        message: string
+        data: AnnouncementNotification[]
+      }>(`/api/global-notifications/${site}`, {
+        headers: { 'Cache-Control': null },
+      })
+      return requireServerSuccess(response.data).data
+    },
+    staleTime: NOTIFICATION_REFRESH_INTERVAL_MS,
+    refetchInterval: NOTIFICATION_REFRESH_INTERVAL_MS,
+  })
   const announcements = useMemo(() => {
     if (!announcementsEnabled) return []
     return ((status?.announcements || []) as AnnouncementNotification[]).slice(
@@ -74,13 +96,24 @@ export function useNotifications() {
   }, [announcementsEnabled, status?.announcements])
   const globalNotifications = useMemo(() => {
     if (!globalNotificationsEnabled) return []
-    return (
-      (status?.global_notifications || []) as AnnouncementNotification[]
-    ).slice(0, 20)
-  }, [globalNotificationsEnabled, status?.global_notifications])
+    if (bySite) return siteNotifications ?? []
+    // A cached status from an older server only contains main-site notices.
+    if (!isMain || !Array.isArray(status?.global_notifications)) return []
+    return status.global_notifications.slice(
+      0,
+      20
+    ) as AnnouncementNotification[]
+  }, [
+    bySite,
+    globalNotificationsEnabled,
+    isMain,
+    siteNotifications,
+    status?.global_notifications,
+  ])
   const lotteries = useMemo(
-    () => (lotteryResponse?.success ? lotteryResponse.data || [] : []),
-    [lotteryResponse]
+    () =>
+      isMain && lotteryResponse?.success ? lotteryResponse.data || [] : [],
+    [isMain, lotteryResponse]
   )
 
   const {
@@ -97,10 +130,11 @@ export function useNotifications() {
     markLotteriesRead,
   } = useNotificationStore()
 
-  const noticeContent = noticeResponse?.success
-    ? (noticeResponse.data || '').trim()
+  const noticeContent =
+    isMain && noticeResponse?.success ? (noticeResponse.data || '').trim() : ''
+  const discountNoticeContent = isMain
+    ? (status?.discount_notice?.trim() ?? '')
     : ''
-  const discountNoticeContent = status?.discount_notice?.trim() ?? ''
 
   useEffect(() => {
     if (statusLoading || !announcementsEnabled) return
@@ -123,6 +157,7 @@ export function useNotifications() {
   const items = useMemo(
     () =>
       buildNotificationFeed({
+        site,
         discountNotice: discountNoticeContent,
         notice: noticeContent,
         announcements,
@@ -135,6 +170,7 @@ export function useNotifications() {
         readLotteryKeys,
       }),
     [
+      site,
       announcements,
       globalNotifications,
       discountNoticeContent,
@@ -147,7 +183,10 @@ export function useNotifications() {
       lotteries,
     ]
   )
-  const loading = noticeLoading || lotteryLoading || statusLoading
+  const loading =
+    (isMain && (noticeLoading || lotteryLoading)) ||
+    statusLoading ||
+    siteLoading
   const unreadItems = useMemo(
     () => getUnreadNotificationItems(items, loading),
     [items, loading]
@@ -208,20 +247,18 @@ export function useNotifications() {
         )
       )
     }
-    if (globalNotifications.length > 0) {
-      markGlobalNotificationsRead(
-        globalNotifications.map(
-          (notification) =>
-            `global:${getAnnouncementNotificationKey(notification)}`
-        )
-      )
+    const globals = items.filter(
+      (item) => item.source === 'global' && item.unread
+    )
+    if (globals.length > 0) {
+      markGlobalNotificationsRead(globals.map((item) => item.key))
     }
     if (lotteries.length > 0) {
       markLotteriesRead(lotteries.map(getLotteryNotificationKey))
     }
   }, [
     announcements,
-    globalNotifications,
+    items,
     discountNoticeContent,
     lotteries,
     markAnnouncementsRead,

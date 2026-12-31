@@ -149,3 +149,131 @@ it('allows restoring the hidden entry from the header without marking a notice r
     await screen.findByRole('button', { name: /Unread: Maintenance/ })
   ).toBeVisible()
 })
+
+const scopedMessage = {
+  id: 7,
+  kind: 'html',
+  title: 'Site bulletin',
+  content:
+    '<style>.caption{font-size:18px}</style><p class="caption">New &amp; improved</p><img src="/poster.png" alt="Poster">',
+}
+
+function renderSite(site: 'main' | 'guardian') {
+  return render(
+    <QueryClientProvider client={client}>
+      <GlobalNotificationCenter site={site} />
+    </QueryClientProvider>
+  )
+}
+
+it('shows only Guardian HTML and ignores cached main-site notices, timeline and lottery data', async () => {
+  client.setQueryData(['status'], {
+    ...statusWithGlobal,
+    global_notifications_by_site: true,
+    guardian_global_notifications_enabled: true,
+    announcements_enabled: true,
+    announcements: [{ id: 2, content: 'Main timeline' }],
+    discount_notice: 'Main discount',
+  })
+  client.setQueryData(['notice'], { success: true, data: 'Main notice' })
+  client.setQueryData(['lottery-items'], {
+    success: true,
+    data: [{ id: 3, title: 'Main draw', content: 'Only main', winnerInfo: '' }],
+  })
+  client.setQueryData(['global-notifications', 'guardian'], [scopedMessage])
+  renderSite('guardian')
+  const dialog = await screen.findByRole('dialog', {
+    name: scopedMessage.title,
+  })
+  const body = within(dialog).getByTitle('Notification content')
+  expect(body.getAttribute('srcdoc')).toContain('font-size:18px')
+  expect(body.getAttribute('srcdoc')).toContain('/poster.png')
+  expect(body.getAttribute('sandbox')).not.toContain('allow-scripts')
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(
+    screen.getByRole('button', { name: /Unread: Site bulletin New & improved/ })
+  ).toBeVisible()
+  expect(document.body).not.toHaveTextContent(/Main |font-size|Update Message/)
+})
+
+it('never falls back to main notifications when Guardian is empty or switched off', () => {
+  client.setQueryData(['status'], {
+    ...statusWithGlobal,
+    global_notifications_by_site: true,
+    guardian_global_notifications_enabled: false,
+  })
+  client.setQueryData(['global-notifications', 'guardian'], [scopedMessage])
+  const first = renderSite('guardian')
+  expect(screen.queryByRole('complementary')).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  first.unmount()
+  client.setQueryData(['status'], {
+    ...statusWithGlobal,
+    global_notifications_by_site: true,
+    guardian_global_notifications_enabled: true,
+  })
+  client.setQueryData(['global-notifications', 'guardian'], [])
+  renderSite('guardian')
+  expect(screen.queryByRole('complementary')).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('isolates seen, read and floating visibility even for identical messages on both sites', async () => {
+  client.setQueryData(['status'], {
+    global_notifications_by_site: true,
+    global_notifications_enabled: true,
+    guardian_global_notifications_enabled: true,
+  })
+  client.setQueryData(['global-notifications', 'main'], [scopedMessage])
+  client.setQueryData(['global-notifications', 'guardian'], [scopedMessage])
+  const main = renderSite('main')
+  await userEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', {
+      name: 'Mark as read',
+    })
+  )
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Hide until the next notification' })
+  )
+  main.unmount()
+  const guardian = renderSite('guardian')
+  expect(
+    await screen.findByRole('dialog', { name: scopedMessage.title })
+  ).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(
+    screen.getByRole('button', { name: /Unread: Site bulletin/ })
+  ).toBeVisible()
+  guardian.unmount()
+  renderSite('main')
+  expect(screen.queryByRole('complementary')).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('shows HTML without a surrounding title, border or duplicate controls and keeps missing controls available', async () => {
+  client.setQueryData(['status'], {
+    global_notifications_by_site: true,
+    guardian_global_notifications_enabled: true,
+  })
+  const withClose = {
+    ...scopedMessage,
+    content:
+      '<button type="button" data-notification-action="close">Custom close</button><p>Just the message</p>',
+  }
+  client.setQueryData(['global-notifications', 'guardian'], [withClose])
+  renderSite('guardian')
+  const dialog = within(
+    await screen.findByRole('dialog', { name: scopedMessage.title })
+  )
+  expect(dialog.queryByRole('button', { name: 'Close' })).toBeNull()
+  expect(
+    dialog.getByTitle('Notification content').getAttribute('srcdoc')
+  ).toContain('Custom close')
+  await userEvent.click(dialog.getByRole('button', { name: 'Mark as read' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(
+    useNotificationStore.getState().readGlobalNotificationKeys
+  ).toHaveLength(1)
+})

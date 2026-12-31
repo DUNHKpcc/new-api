@@ -19,9 +19,15 @@ For commercial licensing, please contact support@quantumnous.com
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
+import type { NotificationSite } from '@/components/notifications/notification-feed'
+
 interface NotificationState {
   hiddenFloatingKeys: string[] | null
-  setHiddenFloatingKeys: (keys: string[] | null) => void
+  hiddenGuardianFloatingKeys: string[] | null
+  setHiddenFloatingKeys: (
+    keys: string[] | null,
+    site?: NotificationSite
+  ) => void
   // Last read discount notification content signature (full trimmed message)
   lastReadDiscountNotice: string
   // Last read Notice content signature (full trimmed message)
@@ -54,7 +60,11 @@ export const useNotificationStore = create<NotificationState>()(
   persist(
     (set, get) => ({
       hiddenFloatingKeys: null,
-      setHiddenFloatingKeys: (keys) => set({ hiddenFloatingKeys: keys }),
+      hiddenGuardianFloatingKeys: null,
+      setHiddenFloatingKeys: (keys, site) => {
+        if (site === 'guardian') set({ hiddenGuardianFloatingKeys: keys })
+        else set({ hiddenFloatingKeys: keys })
+      },
       lastReadDiscountNotice: '',
       lastReadNotice: '',
       readAnnouncementKeys: [],
@@ -118,6 +128,7 @@ export const useNotificationStore = create<NotificationState>()(
       name: 'notification-storage',
       partialize: (state) => ({
         hiddenFloatingKeys: state.hiddenFloatingKeys,
+        hiddenGuardianFloatingKeys: state.hiddenGuardianFloatingKeys,
         lastReadDiscountNotice: state.lastReadDiscountNotice,
         lastReadNotice: state.lastReadNotice,
         readAnnouncementKeys: state.readAnnouncementKeys,
@@ -128,3 +139,11 @@ export const useNotificationStore = create<NotificationState>()(
     }
   )
 )
+
+export function useHiddenNotificationKeys(site: NotificationSite) {
+  return useNotificationStore((state) =>
+    site === 'guardian'
+      ? state.hiddenGuardianFloatingKeys
+      : state.hiddenFloatingKeys
+  )
+}

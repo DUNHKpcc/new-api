@@ -49,11 +49,13 @@ import { useAuthStore } from '@/stores/auth-store'
 function RootComponent() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const isGuardianPage = useRouterState({
-    select: (state) =>
-      state.location.pathname === '/guardian' ||
-      state.location.pathname.startsWith('/guardian/'),
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
   })
+  const isGuardianPage =
+    pathname === '/guardian' || pathname.startsWith('/guardian/')
+
+  const notificationSite = isGuardianPage ? 'guardian' : 'main'
 
   // Load system configuration (logo, system name, etc.) from backend
   useSystemConfig({ autoLoad: true })
@@ -103,7 +105,10 @@ function RootComponent() {
     <ThemeCustomizationProvider>
       <NavigationProgress />
       <Outlet />
-      {!isGuardianPage && <GlobalNotificationCenter />}
+      <GlobalNotificationCenter
+        key={notificationSite}
+        site={notificationSite}
+      />
       <Toaster closeButton duration={5000} position='top-center' richColors />
       {import.meta.env.MODE === 'development' && !isGuardianPage && (
         <>
