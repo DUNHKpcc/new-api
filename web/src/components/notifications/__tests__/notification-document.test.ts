@@ -25,6 +25,22 @@ import {
 } from '../notification-document'
 
 describe('custom notification HTML', () => {
+  it.each([true, false])(
+    'hides the frame scrollbar without clipping long content (interactive: %s)',
+    (interactive) => {
+      const { html } = buildNotificationDocument(
+        '<p style="height:1200px">Update</p>',
+        'News',
+        interactive
+      )
+      const doc = new DOMParser().parseFromString(html, 'text/html')
+      const styles = doc.head.textContent
+      expect(styles).toMatch(/scrollbar-width:\s*none/)
+      expect(styles).toContain('::-webkit-scrollbar')
+      expect(styles).not.toMatch(/overflow(?:-y)?:\s*(hidden|clip)/)
+    }
+  )
+
   it('preserves the full document, CSS, fonts and images while keeping previews text-only', () => {
     const source = `<!doctype html><html lang="zh-CN"><head>
       <title>Metadata only</title><link rel="stylesheet" href="/notice.css">

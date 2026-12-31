@@ -79,7 +79,7 @@ it('keeps the close and read controls outside the scrolling body for tall global
   const image = within(dialog).getByRole('img')
   expect(image).toHaveClass('object-contain', 'max-h-[45dvh]')
   const scroll = image.closest('.overflow-y-auto')
-  expect(scroll).toHaveClass('min-h-0')
+  expect(scroll).toHaveClass('min-h-0', 'no-scrollbar')
   expect(scroll).not.toContainElement(
     within(dialog).getByRole('button', { name: 'Close' })
   )
@@ -186,6 +186,8 @@ it('shows only Guardian HTML and ignores cached main-site notices, timeline and 
     name: scopedMessage.title,
   })
   const body = within(dialog).getByTitle('Notification content')
+  expect(dialog).toHaveClass('rounded-[1rem]', 'overflow-hidden')
+  expect(body.closest('.overflow-y-auto')).toHaveClass('no-scrollbar')
   expect(body.getAttribute('srcdoc')).toContain('font-size:18px')
   expect(body.getAttribute('srcdoc')).toContain('/poster.png')
   expect(body.getAttribute('sandbox')).not.toContain('allow-scripts')

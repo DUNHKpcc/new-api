@@ -205,7 +205,7 @@ export function NotificationHTMLEditor({ site }: { site: NotificationSite }) {
             {t('Preview popup')}
           </Button>
         </div>
-        <div className='max-h-[clamp(16rem,48dvh,31rem)] overflow-auto rounded-xl'>
+        <div className='no-scrollbar max-h-[clamp(16rem,48dvh,31rem)] overflow-auto rounded-xl'>
           {preview}
         </div>
         <p className='text-muted-foreground text-sm'>

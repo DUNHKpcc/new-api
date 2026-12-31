@@ -176,6 +176,8 @@ export function buildNotificationDocument(
   base.href = new URL('/', document.baseURI).href
   const style = document.createElement('style')
   style.textContent = `
+    html, body { scrollbar-width: none; }
+    html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
     :where(html) { font: 14px/1.6 system-ui, sans-serif; color: #202020; overflow-wrap: anywhere; }
     :where(body) { margin: 0; display: flow-root; }
     :where(img) { height: auto; }

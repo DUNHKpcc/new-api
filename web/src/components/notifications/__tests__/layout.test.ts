@@ -51,6 +51,18 @@ describe('global notification center layout', () => {
     assert.ok(feedClasses.includes('overflow-y-auto'))
   })
 
+  test('keeps long notification lists scrollable without a visible track or gutter', () => {
+    for (const layout of [
+      globalNotificationCenterLayout.unreadList,
+      globalNotificationCenterLayout.feed,
+    ]) {
+      const classes = layout.split(' ')
+      assert.ok(classes.includes('overflow-y-auto'))
+      assert.ok(classes.includes('no-scrollbar'))
+      assert.ok(!classes.includes('[scrollbar-gutter:stable]'))
+    }
+  })
+
   test('shows three unread previews before scrolling additional items', () => {
     const unreadListClasses =
       globalNotificationCenterLayout.unreadList.split(' ')

@@ -163,6 +163,7 @@ function GlobalNotificationOverlay({
       contentClassName='z-[71] overflow-y-hidden sm:max-w-[34rem]'
       headerClassName='pe-8'
       titleClassName='line-clamp-2 leading-snug wrap-anywhere'
+      scrollAreaClassName='no-scrollbar'
       bodyClassName='space-y-3 wrap-anywhere [&_img]:max-h-[45dvh] [&_img]:max-w-full [&_img]:object-contain'
       footerClassName='py-3 sm:py-3'
       footer={

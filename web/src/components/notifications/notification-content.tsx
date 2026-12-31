@@ -58,8 +58,9 @@ export function NotificationHTMLDialog(
       title={props.title || t('Global notification')}
       showCloseButton={false}
       overlayClassName='z-[70]'
-      contentClassName='z-[71] gap-0 overflow-hidden rounded-none bg-transparent p-0 ring-0 sm:max-w-[34rem] sm:p-0'
+      contentClassName='z-[71] gap-0 overflow-hidden rounded-[1rem] bg-transparent p-0 ring-0 sm:max-w-[34rem] sm:p-0'
       headerClassName='sr-only'
+      scrollAreaClassName='no-scrollbar'
       bodyClassName='py-0'
     >
       <NotificationHTML {...props} />
@@ -86,7 +87,8 @@ export function NotificationHTML({
     const resize = () => {
       const element = frame.defaultView?.frameElement
       if (element instanceof HTMLIFrameElement) {
-        element.style.height = `${Math.min(root.offsetHeight, 8192)}px`
+        const height = Math.ceil(root.getBoundingClientRect().height)
+        element.style.height = `${Math.min(height, 8192)}px`
       }
     }
     resize()
@@ -122,8 +124,8 @@ export function NotificationHTML({
       <iframe
         title={t('Notification content')}
         className={cn(
-          'block min-h-6 w-full rounded-md border-0 dark:bg-white',
-          interactive && 'max-h-[calc(100dvh-6rem)] rounded-xl bg-white'
+          'block min-h-6 w-full border-0 dark:bg-white',
+          interactive ? 'max-h-[calc(100dvh-6rem)] bg-white' : 'rounded-md'
         )}
         referrerPolicy='no-referrer'
         sandbox='allow-same-origin allow-popups allow-popups-to-escape-sandbox'
@@ -131,7 +133,7 @@ export function NotificationHTML({
         onLoad={(event) => setFrame(event.currentTarget.contentDocument)}
       />
       {actions && (!doc.close || !doc.read) && (
-        <div className='mt-2 flex justify-end gap-2'>
+        <div className='bg-popover flex justify-end gap-2 p-3'>
           {!doc.close && (
             <Button
               type='button'

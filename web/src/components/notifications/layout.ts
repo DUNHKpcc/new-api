@@ -21,7 +21,7 @@ export const globalNotificationCenterLayout = {
   panel:
     'bg-popover/95 text-popover-foreground pointer-events-auto w-[min(22rem,calc(100vw-5rem))] overflow-hidden rounded-lg border shadow-xl backdrop-blur-xl',
   unreadList:
-    'pointer-events-auto flex w-[min(18rem,calc(100vw-5rem))] max-h-[min(16rem,calc(100svh-6rem))] flex-col gap-2 overflow-y-auto overscroll-contain pe-1 [scrollbar-gutter:stable] [scrollbar-width:thin]',
+    'no-scrollbar pointer-events-auto flex w-[min(18rem,calc(100vw-5rem))] max-h-[min(16rem,calc(100svh-6rem))] flex-col gap-2 overflow-y-auto overscroll-contain',
   preview:
     'border-destructive/30 bg-popover/95 text-popover-foreground pointer-events-auto h-20 w-full shrink-0 overflow-hidden rounded-lg border px-3 py-2 text-left backdrop-blur-xl transition-colors hover:bg-muted focus-visible:ring-ring/50 focus-visible:ring-2 focus-visible:outline-none',
   previewText:
@@ -29,7 +29,7 @@ export const globalNotificationCenterLayout = {
   trigger:
     'bg-popover/95 pointer-events-auto relative size-16 touch-none flex-col gap-1 rounded-lg p-0 shadow-lg backdrop-blur-xl cursor-grab active:cursor-grabbing',
   triggerIcon: 'size-7',
-  feed: 'max-h-[min(52svh,24rem)] overflow-y-auto overscroll-contain',
+  feed: 'no-scrollbar max-h-[min(52svh,24rem)] overflow-y-auto overscroll-contain',
   presenceMode: 'wait',
   motionOrigin: 'bottom right',
   motion: {
