@@ -509,7 +509,7 @@ func UpdateOption(c *gin.Context) {
 			})
 			return
 		}
-	case "console_setting.global_notifications":
+	case "console_setting.global_notifications", "console_setting.guardian_global_notifications":
 		err = console_setting.ValidateConsoleSettings(option.Value.(string), "GlobalNotifications")
 		if err != nil {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})

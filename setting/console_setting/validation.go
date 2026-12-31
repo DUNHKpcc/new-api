@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -177,7 +178,7 @@ func GetApiInfo() []map[string]interface{} {
 	return getJSONList(GetConsoleSetting().ApiInfo)
 }
 
-func validateAnnouncements(announcementsStr string, allowImages bool) error {
+func validateAnnouncements(announcementsStr string, global bool) error {
 	list, err := parseJSONArray(announcementsStr, "系统公告")
 	if err != nil {
 		return err
@@ -188,6 +189,7 @@ func validateAnnouncements(announcementsStr string, allowImages bool) error {
 	validTypes := map[string]bool{
 		"default": true, "ongoing": true, "success": true, "warning": true, "error": true,
 	}
+	htmlBytes := 0
 	for i, ann := range list {
 		content, ok := ann["content"].(string)
 		if !ok || content == "" {
@@ -211,7 +213,18 @@ func validateAnnouncements(announcementsStr string, allowImages bool) error {
 				}
 			}
 		}
-		if exceedsMaxCharacters(content, 500) {
+		if global && ann["kind"] == "html" {
+			htmlBytes += len(content)
+			if htmlBytes > 4<<20 {
+				return fmt.Errorf("全局通知的 HTML 总大小不能超过 4 MiB")
+			}
+			if err := validateNotificationHTML(content); err != nil {
+				return fmt.Errorf("第%d个全局通知：%w", i+1, err)
+			}
+			if _, hasImage := ann["image"]; hasImage {
+				return fmt.Errorf("第%d个全局通知请在 HTML 内插入图片", i+1)
+			}
+		} else if exceedsMaxCharacters(content, 500) {
 			return fmt.Errorf("第%d个公告的内容长度不能超过500字符", i+1)
 		}
 		if extra, exists := ann["extra"]; exists {
@@ -219,7 +232,7 @@ func validateAnnouncements(announcementsStr string, allowImages bool) error {
 				return fmt.Errorf("第%d个公告的说明长度不能超过100字符", i+1)
 			}
 		}
-		if image, exists := ann["image"]; exists && allowImages {
+		if image, exists := ann["image"]; exists && global {
 			imageStr, ok := image.(string)
 			if !ok || imageStr == "" {
 				return fmt.Errorf("第%d个公告的图片格式不正确", i+1)
@@ -275,8 +288,13 @@ func getPublishTime(item map[string]interface{}) time.Time {
 
 const maxPublicNotificationItems = 20
 
-func getPublicNotifications(settings string) []map[string]interface{} {
+// PublicNotifications sorts and limits a single feed. Settings are passed by
+// value so the caller can release the option lock before parsing large notices.
+func PublicNotifications(settings string) []map[string]any {
 	list := getJSONList(settings)
+	if list == nil {
+		return []map[string]any{}
+	}
 	sort.SliceStable(list, func(i, j int) bool {
 		return getPublishTime(list[i]).After(getPublishTime(list[j]))
 	})
@@ -291,11 +309,14 @@ func GetAnnouncements() []map[string]interface{} {
 	if normalized, err := NormalizeAnnouncements(value); err == nil {
 		value = normalized
 	}
-	return getPublicNotifications(value)
+	return PublicNotifications(value)
 }
 
-func GetGlobalNotifications() []map[string]interface{} {
-	return getPublicNotifications(GetConsoleSetting().GlobalNotifications)
+func GetGlobalNotifications() []map[string]any {
+	// Older clients consume legacy image/Markdown notifications via /status.
+	// Do not send new HTML documents through that renderer or persisted cache.
+	items := PublicNotifications(GetConsoleSetting().GlobalNotifications)
+	return slices.DeleteFunc(items, func(item map[string]any) bool { return item["kind"] == "html" })
 }
 
 func GetFAQ() []map[string]interface{} {

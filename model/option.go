@@ -341,7 +341,7 @@ func validateOptionValue(key string, value string) error {
 	if key == "console_setting.announcements" {
 		return console_setting.ValidateConsoleSettings(value, "Announcements")
 	}
-	if key == "console_setting.global_notifications" {
+	if key == "console_setting.global_notifications" || key == "console_setting.guardian_global_notifications" {
 		return console_setting.ValidateConsoleSettings(value, "GlobalNotifications")
 	}
 	if key == operation_setting.RankingDisplayOptionKey {

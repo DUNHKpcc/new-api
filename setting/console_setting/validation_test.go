@@ -20,6 +20,7 @@ package console_setting
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -74,4 +75,44 @@ func TestAnnouncementImagePolicySeparatesOrdinaryAndGlobalNotifications(t *testi
 	globalNotifications := GetGlobalNotifications()
 	require.Len(t, globalNotifications, 1)
 	assert.Equal(t, "data:image/webp;base64,AAAA", globalNotifications[0]["image"])
+}
+
+func TestGlobalNotificationHTMLValidation(t *testing.T) {
+	encode := func(body string) string {
+		t.Helper()
+		raw, err := common.Marshal([]map[string]any{{
+			"id": 1, "kind": "html", "publishDate": "2026-12-31T08:00:00Z", "content": body,
+		}})
+		require.NoError(t, err)
+		return string(raw)
+	}
+	html := `<!doctype html><html><head><style>@font-face {font-family: Demo;src:url(/fonts/demo.woff2)} p {font-family: Demo}</style></head><body><p style="color:red">` + strings.Repeat("通知", 300) + `</p><img src="data:image/png;base64,AAAA"><a href="/guardian">Guardian</a></body></html>`
+	require.NoError(t, ValidateConsoleSettings(encode(html), "GlobalNotifications"))
+	require.Error(t, ValidateConsoleSettings(encode(html), "Announcements"))
+	require.NoError(t, ValidateConsoleSettings(encode(`<img alt="海报" src="https://example.com/x.webp">`), "GlobalNotifications"))
+
+	template := `<button type="button" data-notification-action="close">×</button><p>通知正文</p><button type="button" data-notification-action="read">已读</button>`
+	require.NoError(t, ValidateConsoleSettings(encode(template), "GlobalNotifications"))
+
+	// The per-site budget is measured in bytes, not character count.
+	oneMiB := strings.Repeat("图", (1<<20)/3) + "x"
+	entry := strings.Trim(encode(oneMiB), "[]")
+	limit := strings.Repeat(entry+",", 3) + entry
+	require.NoError(t, ValidateConsoleSettings("["+limit+"]", "GlobalNotifications"))
+	extra := strings.Trim(encode("x"), "[]")
+	require.Error(t, ValidateConsoleSettings("["+limit+","+extra+"]", "GlobalNotifications"))
+	assert.Error(t, ValidateConsoleSettings(strings.Replace(encode("Hi"), `"kind":`, `"image":"data:image/webp;base64,AAAA","kind":`, 1), "GlobalNotifications"))
+
+	for _, invalid := range []string{
+		`<button type="button" data-notification-action="read">Read</button>`,
+		`Hi<button type="button" data-notification-action="delete">Other</button>`,
+		`Hi<button type="submit" data-notification-action="read">Submit</button>`,
+		`Hi<button type="button" data-notification-action="close" onclick="bad()">Close</button>`,
+		"  ", "<style>p{color:red}</style>", "<p>Hi</p><script>alert(1)</script>",
+		`<img src="x" oNeRrOr = "alert(1)">`, `<a href="javascript&#58;alert(1)">link</a>`,
+		`<meta http-equiv="refresh" content="0;url=/"><p>Hi</p>`, `<p>Hi</p><iframe src="/"></iframe>`,
+		`<form><input></form>Hi`, `<a href="data:text/html,Hello">link</a>`, strings.Repeat("a", (1<<20)+1),
+	} {
+		assert.Error(t, ValidateConsoleSettings(encode(invalid), "GlobalNotifications"), "invalid %.60s", invalid)
+	}
 }

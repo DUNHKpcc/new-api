@@ -110,13 +110,15 @@ func GetStatus(c *gin.Context) {
 		"stripe_unit_price": setting.StripeUnitPrice,
 
 		// 面板启用开关
-		"api_info_enabled":             cs.ApiInfoEnabled,
-		"uptime_kuma_enabled":          cs.UptimeKumaEnabled,
-		"announcements_enabled":        cs.AnnouncementsEnabled,
-		"global_notifications_enabled": cs.GlobalNotificationsEnabled,
-		"faq_enabled":                  cs.FAQEnabled,
-		"discount_notice":              common.OptionMap["DiscountNotice"],
-		"version_update_details":       common.OptionMap["VersionUpdateDetails"],
+		"api_info_enabled":                      cs.ApiInfoEnabled,
+		"uptime_kuma_enabled":                   cs.UptimeKumaEnabled,
+		"announcements_enabled":                 cs.AnnouncementsEnabled,
+		"global_notifications_enabled":          cs.GlobalNotificationsEnabled,
+		"guardian_global_notifications_enabled": cs.GuardianGlobalNotificationsEnabled,
+		"global_notifications_by_site":          true,
+		"faq_enabled":                           cs.FAQEnabled,
+		"discount_notice":                       common.OptionMap["DiscountNotice"],
+		"version_update_details":                common.OptionMap["VersionUpdateDetails"],
 
 		// 模块管理配置
 		"HeaderNavModules":            common.OptionMap["HeaderNavModules"],
@@ -189,6 +191,37 @@ func GetStatus(c *gin.Context) {
 		"data":    data,
 	})
 	return
+}
+
+func GetGlobalNotifications(c *gin.Context) {
+	site := c.Param("site")
+	if site != "main" && site != "guardian" {
+		c.AbortWithStatus(http.StatusNotFound)
+		return
+	}
+
+	common.OptionMapRWMutex.RLock()
+	cs := console_setting.GetConsoleSetting()
+	enabled, raw := cs.GlobalNotificationsEnabled, cs.GlobalNotifications
+	if site == "guardian" {
+		enabled, raw = cs.GuardianGlobalNotificationsEnabled, cs.GuardianGlobalNotifications
+	}
+	common.OptionMapRWMutex.RUnlock()
+	if !enabled {
+		raw = ""
+	}
+
+	// Embedded images can be large. Unchanged polling requests need no JSON
+	// parsing or response body, and disabling a site invalidates its feed.
+	etag := common.ETagFor("global-notifications:v1:"+site, raw)
+	c.Header("Cache-Control", "no-cache")
+	c.Header("ETag", etag)
+	c.Header("Vary", "Accept-Encoding")
+	if common.ETagMatches(c.GetHeader("If-None-Match"), etag) {
+		c.Status(http.StatusNotModified)
+		return
+	}
+	common.ApiSuccess(c, console_setting.PublicNotifications(raw))
 }
 
 func GetNotice(c *gin.Context) {
