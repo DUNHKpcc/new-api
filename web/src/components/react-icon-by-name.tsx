@@ -51,7 +51,9 @@ const ICON_PACK_LOADERS = {
   pi: () => import('react-icons/pi').then((module) => module as IconPackModule),
   ri: () => import('react-icons/ri').then((module) => module as IconPackModule),
   rx: () => import('react-icons/rx').then((module) => module as IconPackModule),
-  si: () => import('react-icons/si').then((module) => module as IconPackModule),
+  // Keep the runtime lookup separate so named imports (Apple, GitHub, etc.)
+  // can be tree-shaken without loading the whole catalog on public pages.
+  si: () => import('react-icons/si?by-name'),
   sl: () => import('react-icons/sl').then((module) => module as IconPackModule),
   tb: () => import('react-icons/tb').then((module) => module as IconPackModule),
   tfi: () =>

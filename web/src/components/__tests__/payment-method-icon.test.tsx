@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { PaymentMethodIcon } from '../payment-method-icon'
@@ -92,6 +92,24 @@ describe('PaymentMethodIcon', () => {
       }
     }
   )
+
+  it('loads a custom Simple Icon on demand and clears it for an invalid name', async () => {
+    const { container, rerender } = render(
+      <PaymentMethodIcon type='custom' icon='SiVisa' color='#1262ab' />
+    )
+
+    await waitFor(() => {
+      expect(container.querySelector('svg')).toHaveStyle({ color: '#1262ab' })
+    })
+    expect(container.querySelector('svg')).toHaveAttribute(
+      'aria-hidden',
+      'true'
+    )
+    expect(container.querySelector('svg path')).toBeInTheDocument()
+
+    rerender(<PaymentMethodIcon type='custom' icon='unknown icon' />)
+    expect(container.querySelector('svg')).not.toBeInTheDocument()
+  })
 
   it('renders a safe https image URL as a decorative icon', () => {
     const { container } = render(

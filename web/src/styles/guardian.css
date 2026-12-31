@@ -45,9 +45,13 @@ For commercial licensing, please contact support@quantumnous.com
   --g-code-bg: #1d1c19;
   --g-code-ink: #ede9df;
   --g-code-soft: #a9a396;
-  --g-font-serif: 'Lora Variable', 'Noto Sans SC Variable', Georgia, serif;
+  /* Prefer installed CJK faces, with the bundled subsets for missing glyphs. */
+  --g-font-cjk:
+    'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC',
+    'Source Han Sans SC', 'Noto Sans SC Variable';
+  --g-font-serif: 'Lora Variable', var(--g-font-cjk), Georgia, serif;
   --g-font-sans:
-    'Public Sans Variable', 'Noto Sans SC Variable', system-ui, sans-serif;
+    'Public Sans Variable', var(--g-font-cjk), system-ui, sans-serif;
   --g-font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', monospace;
 
   --background: var(--g-paper);

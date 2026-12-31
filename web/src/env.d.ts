@@ -18,6 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 /// <reference types="@rsbuild/core/types" />
 
+declare module 'react-icons/si?by-name' {
+  export * from 'react-icons/si'
+}
+
 declare module '@visactor/react-vchart' {
   export const VChart: React.ComponentType<Record<string, unknown>>
 }
