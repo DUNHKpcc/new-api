@@ -24,11 +24,14 @@ import { GuardianSection, SectionHeading } from './section-heading'
 
 export function ServiceProcessSection(
   props: {
+    id?: string
+    className?: string
     title?: string
     steps?: { title: string; body: string }[]
   } = {}
 ) {
   const { t } = useTranslation()
+  const id = props.id ?? 'process'
   const steps = props.steps ?? [
     {
       title: t('Book and pay'),
@@ -57,9 +60,9 @@ export function ServiceProcessSection(
   ]
 
   return (
-    <GuardianSection id='process' tone='sunk'>
+    <GuardianSection id={id} tone='sunk' className={props.className}>
       <SectionHeading
-        id='process'
+        id={id}
         eyebrow={t('How a service works')}
         title={props.title ?? t('From booking to a working setup.')}
       />

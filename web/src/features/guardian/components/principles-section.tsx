@@ -28,7 +28,10 @@ export function PrinciplesSection() {
     {
       title: t('Money and accounts stay with you'),
       body: t(
-        'Payment, sign-up, sign-in, KYC and OAuth are always done by you in person.'
+        'For your own account, you handle payments, sign-up, sign-in, KYC and OAuth authorization.'
+      ),
+      note: t(
+        'We register ready-made accounts and activate the first subscription, including for bundles. You still handle identity checks and authorization yourself.'
       ),
     },
     {
@@ -88,6 +91,11 @@ export function PrinciplesSection() {
             <p className='mt-3 text-[0.9375rem] leading-7 text-[var(--g-ink-soft)]'>
               {principle.body}
             </p>
+            {principle.note && (
+              <p className='mt-2 text-xs leading-5 text-[var(--g-ink-soft)]'>
+                {principle.note}
+              </p>
+            )}
           </AnimateInView>
         ))}
       </ol>

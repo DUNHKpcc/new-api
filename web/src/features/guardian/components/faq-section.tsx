@@ -25,17 +25,19 @@ import {
   AccordionTrigger,
 } from '@/components/ui/accordion'
 
+import { GUARDIAN_SERVICE_CONTAINER } from '../constants'
 import { GuardianSection, SectionHeading } from './section-heading'
 
 type FaqItem = { q: string; a: string }
 
 export function FaqList(props: {
   id: string
+  className?: string
   title: string
   items: FaqItem[]
 }) {
   return (
-    <GuardianSection id={props.id} tone='sunk'>
+    <GuardianSection id={props.id} tone='sunk' className={props.className}>
       <div className='grid gap-12 lg:grid-cols-[0.8fr_1.2fr]'>
         <SectionHeading id={props.id} eyebrow='FAQ' title={props.title} />
         <Accordion className='g-rule border-t'>
@@ -109,6 +111,11 @@ export function ServicesFaqSection() {
     },
   ]
   return (
-    <FaqList id='services-faq' title={t('Before you book')} items={items} />
+    <FaqList
+      id='services-faq'
+      className={GUARDIAN_SERVICE_CONTAINER}
+      title={t('Before you book')}
+      items={items}
+    />
   )
 }

@@ -54,11 +54,23 @@ afterEach(() => {
 
 function renderStatistics(
   data: GuardianAccountStatistics,
-  screenshot?: string
+  screenshot?: string,
+  services: { title: string; tags: string[]; description?: string }[] = []
 ) {
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
     let response: unknown = []
     if (url === '/api/guardian/account-statistics') response = data
+    if (url === '/api/guardian/services') {
+      response = {
+        services: services.map((service, index) => ({
+          id: index + 1,
+          route: 'any',
+          features: [],
+          price_cents: 10000,
+          ...service,
+        })),
+      }
+    }
     if (url === '/api/site-docs/guardian-account-screenshots' && screenshot) {
       response = { content: `![Account screenshot](${screenshot})` }
     }
@@ -75,7 +87,9 @@ function renderStatistics(
     validateSearch: servicesRoute.options.validateSearch,
     component: function ServicesTestRoute(): ReactElement {
       const search = route.useSearch()
-      return <GuardianServices category={search.category} />
+      return (
+        <GuardianServices category={search.category} filter={search.filter} />
+      )
     },
   })
   const legacyRoute = createRoute({
@@ -161,6 +175,9 @@ it.each(['Claude Suite', 'Overseas Mac mini'])(
     renderStatistics(empty)
     await userEvent.click(await screen.findByRole('tab', { name: service }))
 
+    expect(
+      screen.queryByRole('region', { name: 'Where we set up Claude accounts' })
+    ).not.toBeInTheDocument()
     const statusTab = screen.getByRole('tab', { name: 'Real account status' })
     expect(statusTab).toHaveAttribute('title', 'View real user account status')
     expect(
@@ -173,8 +190,201 @@ it.each(['Claude Suite', 'Overseas Mac mini'])(
     expect(
       await screen.findByRole('region', { name: 'Account status matrix' })
     ).toBeVisible()
+    expect(
+      screen.getByRole('region', { name: 'Where we set up Claude accounts' })
+    ).toBeInTheDocument()
   }
 )
+
+it('switches the guide with the selected suite category without duplicating account photos or showing unrelated setup instructions', async () => {
+  renderStatistics(empty, undefined, [
+    { title: 'Setup service', tags: ['guardian:setup'] },
+    { title: 'Account service', tags: ['guardian:account'] },
+    { title: 'Bundle service', tags: ['guardian:bundle'] },
+    {
+      title: 'Custom service',
+      tags: ['guardian:custom'],
+      description: 'A tailored plan for your team.',
+    },
+    { title: 'CVP service', tags: ['guardian:cvp'] },
+  ])
+  await userEvent.click(
+    await screen.findByRole('tab', { name: 'Claude Suite' })
+  )
+  const filters = within(
+    await screen.findByRole('group', { name: 'Claude Suite category' })
+  )
+  const guide = { name: 'Where we set up Claude accounts' }
+  const setup = { name: 'From booking to a working setup.' }
+
+  await userEvent.click(
+    filters.getByRole('button', { name: 'Ready-made accounts 1' })
+  )
+  const photos = await screen.findByRole('region', guide)
+  expect(within(photos).getAllByRole('img')).toHaveLength(6)
+  expect(
+    screen.getByRole('table', { name: 'Which service fits your needs?' })
+  ).toBeVisible()
+  expect(
+    screen.getByRole('region', { name: 'How we prepare your account' })
+  ).toBeVisible()
+  expect(screen.queryByRole('region', setup)).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('region', { name: 'Account status matrix' })
+  ).not.toBeInTheDocument()
+
+  await userEvent.click(
+    filters.getByRole('button', { name: 'Setup + account 1' })
+  )
+  expect(await screen.findByRole('region', setup)).toBeVisible()
+  expect(screen.getAllByRole('region', guide)).toHaveLength(1)
+  await userEvent.click(
+    filters.getByRole('button', { name: 'Premium customization 1' })
+  )
+  expect(
+    await screen.findByText('A tailored plan for your team.')
+  ).toBeVisible()
+  expect(screen.queryByRole('region', guide)).not.toBeInTheDocument()
+  expect(screen.queryByRole('region', setup)).not.toBeInTheDocument()
+  await userEvent.click(
+    filters.getByRole('button', { name: 'CVP assistance 1' })
+  )
+  const cvp = await screen.findByRole('region', {
+    name: 'Claude Mythos for blue teams',
+  })
+  expect(
+    within(cvp).getByRole('link', { name: 'Official documentation' })
+  ).toHaveAttribute(
+    'href',
+    'https://support.claude.com/en/articles/14604842-cyber-verification-program'
+  )
+  expect(within(cvp).getByText('CVP · Defense Access')).toBeVisible()
+  expect(screen.getByText('CVP service')).toBeVisible()
+  expect(
+    screen.queryByText('A tailored plan for your team.')
+  ).not.toBeInTheDocument()
+  expect(screen.queryByRole('region', setup)).not.toBeInTheDocument()
+  await userEvent.click(
+    filters.getByRole('button', { name: 'Environment setup only 1' })
+  )
+  expect(await screen.findByRole('region', setup)).toBeVisible()
+  expect(screen.queryByRole('region', guide)).not.toBeInTheDocument()
+  expect(cvp).not.toBeInTheDocument()
+  await userEvent.click(filters.getByRole('button', { name: 'All 5' }))
+  expect(await screen.findAllByRole('article')).toHaveLength(5)
+  for (const details of [setup, { name: 'Before you book' }]) {
+    expect(screen.getByRole('region', details).firstElementChild).toHaveClass(
+      'max-w-7xl',
+      '2xl:max-w-[88rem]'
+    )
+  }
+})
+
+it('shows the Claude logo and access by plan when viewing CVP Defense Access', async () => {
+  renderStatistics(empty, undefined, [
+    { title: 'CVP service', tags: ['guardian:cvp'] },
+  ])
+  await userEvent.click(
+    await screen.findByRole('tab', { name: 'Claude Suite' })
+  )
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'CVP assistance 1' })
+  )
+  const title = { name: 'Claude Mythos for blue teams' }
+  const heading = await screen.findByRole('heading', title)
+  const icon = within(heading).getByAltText('')
+  expect(icon).toHaveAttribute('src', '/images/guardian/claude-color.png')
+  expect(icon).toHaveAttribute('aria-hidden', 'true')
+  const table = within(screen.getByRole('table', title))
+  expect(table.getAllByRole('columnheader')).toHaveLength(2)
+  expect(table.getAllByRole('rowheader')).toHaveLength(4)
+  for (const name of [
+    /Pro, Max and Ultra.*individual/i,
+    /Team.*member/i,
+    /Enterprise.*role/i,
+    /Claude Console.*workspace/i,
+  ]) {
+    expect(table.getByRole('row', { name })).toBeVisible()
+  }
+})
+
+it('aligns the setup guide with the full width of the account statistics', async () => {
+  renderStatistics(empty)
+  const status = await screen.findByRole('region', {
+    name: 'Purchased user account status',
+  })
+  const contentWidth = ['max-w-7xl', '2xl:max-w-[88rem]', 'px-4', 'sm:px-6']
+  expect(status).toHaveClass(...contentWidth)
+  for (const name of [
+    'Where we set up Claude accounts',
+    'Which service fits your needs?',
+    'How we prepare your account',
+  ]) {
+    const section = screen.getByRole('region', { name })
+    expect(section.firstElementChild).toHaveClass(...contentWidth)
+  }
+})
+
+it('shows every original setup photo inline directly after the status records', async () => {
+  renderStatistics(empty)
+  const matrix = await screen.findByRole('region', {
+    name: 'Account status matrix',
+  })
+  const photos = screen.getByRole('region', {
+    name: 'Where we set up Claude accounts',
+  })
+  expect(
+    matrix.compareDocumentPosition(photos) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
+  expect(
+    screen.queryByRole('region', { name: 'Account screenshots' })
+  ).not.toBeInTheDocument()
+  expect(
+    matrix.closest('section[aria-labelledby="services-title"]')
+  ).not.toHaveClass('lg:min-h-[calc(100svh-4rem)]')
+  const images = within(photos).getAllByRole('img')
+  expect(images).toHaveLength(6)
+  expect(new Set(images.map((image) => image.getAttribute('src'))).size).toBe(6)
+  for (const image of images) {
+    expect(image).toHaveClass('object-contain')
+    expect(image).toHaveAttribute('loading', 'lazy')
+    expect(image).toHaveAttribute('width')
+    expect(image).toHaveAttribute('height')
+    expect(image.getAttribute('src')).toMatch(/\.jpg$/)
+    const source = image.closest('picture')?.querySelector('source')
+    expect(source).toHaveAttribute('type', 'image/webp')
+    expect(source?.getAttribute('srcset')).toMatch(/\.webp \d+w, .+\.webp \d+w/)
+    expect(source?.getAttribute('sizes')).toContain('vw')
+  }
+  expect(
+    within(photos).getByText('Home internet signup at T-Mobile')
+  ).toBeVisible()
+  expect(within(photos).getByText('T-Mobile 5G home gateways')).toBeVisible()
+  expect(within(photos).queryByRole('button')).not.toBeInTheDocument()
+})
+
+it('compares account and device delivery before explaining the handover even without recorded statuses', async () => {
+  renderStatistics(empty)
+  const comparison = await screen.findByRole('table', {
+    name: 'Which service fits your needs?',
+  })
+  const mac = within(comparison).getByRole('row', { name: /Overseas Mac mini/ })
+  expect(mac).toHaveTextContent(/only if the plan includes it/i)
+  expect(
+    within(comparison).getByRole('rowheader', { name: 'Ready-made accounts' })
+  ).toBeInTheDocument()
+  expect(
+    within(comparison).getByRole('rowheader', { name: 'Setup + account' })
+  ).toBeInTheDocument()
+  const process = screen.getByRole('region', {
+    name: 'How we prepare your account',
+  })
+  expect(
+    comparison.compareDocumentPosition(process) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
+  expect(within(process).getByRole('list')).toHaveTextContent(/My orders/)
+})
 
 it('places the screenshots above the heatmap in a matching card', async () => {
   renderStatistics(empty, `/api/site-doc-images/${'a'.repeat(64)}`)

@@ -20,6 +20,9 @@ import type { GuardianOrderStatus } from './types'
 
 export { default as GUARDIAN_QQ_GROUPS } from './qq-groups.json'
 
+export const GUARDIAN_SERVICE_CONTAINER =
+  'mx-auto max-w-7xl px-4 sm:px-6 2xl:max-w-[88rem]'
+
 export const GUARDIAN_LINKS = {
   repo: 'https://github.com/DUNHKpcc/Claude-Guardian',
   wiki: 'https://github.com/DUNHKpcc/Claude-Guardian/wiki',

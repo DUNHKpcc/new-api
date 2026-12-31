@@ -273,6 +273,8 @@ function HeroStats() {
 export function GuardianHero() {
   const { t } = useTranslation()
   const suiteDescriptionId = useId()
+  const serviceAction =
+    'g-pill h-11 gap-1.5 px-1 text-sm max-[370px]:text-[0.8125rem] sm:gap-2 sm:px-4 sm:text-[0.9375rem] lg:px-2 xl:px-5'
 
   return (
     <section className='mx-auto flex max-w-6xl flex-col px-4 sm:px-6 lg:min-h-[calc(100svh-4rem)] 2xl:max-w-7xl'>
@@ -305,9 +307,9 @@ export function GuardianHero() {
               )}
             </span>
           </p>
-          <div className='g-hero-actions mt-9 flex flex-wrap items-center gap-3'>
+          <div className='g-hero-actions mt-9 grid grid-cols-2 items-center gap-x-2 gap-y-16 sm:mt-12 sm:flex sm:flex-wrap sm:gap-x-3 lg:gap-x-2 xl:gap-x-3'>
             <Button
-              className='g-pill h-11 gap-2 px-5 text-[0.9375rem]'
+              className='g-pill col-span-2 h-11 gap-2 px-4 text-[0.9375rem] lg:px-2 xl:px-5'
               render={
                 <a
                   href={GUARDIAN_LINKS.repo}
@@ -319,7 +321,7 @@ export function GuardianHero() {
               <SiGithub aria-hidden='true' />
               {t('Install the Skill for free')}
             </Button>
-            <span className='group/setup relative inline-flex'>
+            <span className='group/setup relative inline-flex min-w-0'>
               <ClaudeMascot />
               <span
                 id={suiteDescriptionId}
@@ -331,7 +333,7 @@ export function GuardianHero() {
               </span>
               <Button
                 variant='outline'
-                className='g-pill h-11 gap-2 px-5 text-[0.9375rem]'
+                className={cn(serviceAction, 'w-full')}
                 aria-describedby={suiteDescriptionId}
                 render={<Link to='/guardian/services' />}
               >
@@ -339,6 +341,26 @@ export function GuardianHero() {
                 <ArrowRight aria-hidden='true' />
               </Button>
             </span>
+            <Button
+              variant='outline'
+              className={serviceAction}
+              render={
+                <Link
+                  to='/guardian/services'
+                  search={{ filter: 'cvp' }}
+                  hash='catalog'
+                />
+              }
+            >
+              <img
+                src='/images/guardian/claude-color.png'
+                alt=''
+                width={18}
+                height={18}
+                className='size-[1.125rem] shrink-0'
+              />
+              {t('Unlock Mythos')}
+            </Button>
           </div>
           <div className='mt-6 flex flex-wrap items-center gap-x-5 gap-y-3'>
             <StarOnGithub />

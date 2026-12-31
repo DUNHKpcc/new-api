@@ -52,6 +52,7 @@ export function useGuardianLabels() {
       'guardian:account': t('Ready-made accounts'),
       'guardian:bundle': t('Setup + account'),
       'guardian:custom': t('Premium customization'),
+      'guardian:cvp': t('CVP assistance'),
     }
     const serviceRoute: Record<GuardianServiceRoute, string> = {
       any: t('Any route'),

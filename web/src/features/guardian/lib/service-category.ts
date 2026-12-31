@@ -20,12 +20,17 @@ import type { GuardianService, GuardianServiceRoute } from '../types'
 
 // Manual category and checkout overrides each use one of the eight catalog tags.
 export const MAX_SERVICE_TAGS = 8
-export const SERVICE_CATEGORIES = [
-  'guardian:setup',
-  'guardian:account',
-  'guardian:bundle',
-  'guardian:custom',
+export const SERVICE_FILTERS = [
+  'setup',
+  'account',
+  'bundle',
+  'custom',
+  'cvp',
 ] as const
+export type ServiceFilter = (typeof SERVICE_FILTERS)[number]
+export const SERVICE_CATEGORIES = SERVICE_FILTERS.map(
+  (filter) => `guardian:${filter}` as const
+)
 export type ServiceCategory = (typeof SERVICE_CATEGORIES)[number]
 
 export const CHECKOUT_FIELD_TAGS = [
@@ -85,6 +90,7 @@ export function categoryByTitle(title: string): ServiceCategory | '' {
   if (/^claude (pro|max|ultra)$/.test(name)) return 'guardian:account'
   if (/^premium ai (pro|max|ultra)$/.test(name)) return 'guardian:bundle'
   if (name === 'apex claude' || name === 'enterprise') return 'guardian:custom'
+  if (name === 'cvp代过' || name === 'cvp 代过') return 'guardian:cvp'
   return ''
 }
 

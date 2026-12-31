@@ -12,8 +12,21 @@ import { I18nextProvider } from 'react-i18next'
 import { afterEach, expect, test } from 'vitest'
 
 import { GuardianHero } from '../components/hero'
+import { PrinciplesSection } from '../components/principles-section'
 
 afterEach(cleanup)
+
+test('distinguishes ready-made account setup from personal identity checks in the homepage rules', () => {
+  render(<PrinciplesSection />)
+
+  const rule = screen
+    .getByRole('heading', { name: 'Money and accounts stay with you' })
+    .closest('li')
+  expect(rule).toHaveTextContent(/For your own account.*KYC and OAuth/)
+  expect(rule).toHaveTextContent(/ready-made accounts.*including for bundles/)
+  expect(rule).toHaveTextContent(/identity checks and authorization yourself/)
+  expect(screen.getByText('KYC done on your behalf')).toBeInTheDocument()
+})
 
 async function renderHero() {
   const client = new QueryClient({
@@ -51,6 +64,24 @@ test('labels the services call to action as Claude Suite and describes the servi
     'Find environment setup, custom-built Claude accounts, and other Claude services here.'
   expect(screen.getByText(description)).toHaveClass('absolute')
   expect(suite).toHaveAccessibleDescription(description)
+})
+
+test('links the Mythos action beside Claude Suite to the CVP catalog without starting checkout', async () => {
+  await renderHero()
+
+  const suite = screen.getByRole('button', { name: 'Claude Suite' })
+  const mythos = screen.getByRole('button', { name: 'Unlock Mythos' })
+  expect(
+    suite.compareDocumentPosition(mythos) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
+  expect(mythos).toHaveAttribute(
+    'href',
+    '/guardian/services?filter=cvp#catalog'
+  )
+  expect(mythos.querySelector('img')).toHaveAttribute(
+    'src',
+    '/images/guardian/claude-color.png'
+  )
 })
 
 test('shows GitHub clone and view totals without the snapshot caption', async () => {

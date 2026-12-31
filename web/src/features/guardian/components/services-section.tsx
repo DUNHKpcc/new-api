@@ -18,11 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { ArrowUpRight, Clock } from 'lucide-react'
+import { ArrowUpRight, Clock, PackageOpen } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
 import { AnimateInView } from '@/components/animate-in-view'
+import { EmptyState } from '@/components/empty-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -43,14 +44,16 @@ import {
 import {
   serviceCategory,
   serviceDisplayTags,
-  SERVICE_CATEGORIES,
+  SERVICE_FILTERS,
   type ServiceCategory,
+  type ServiceFilter,
 } from '../lib/service-category'
 import type { GuardianService, GuardianBillingPeriod } from '../types'
 import { CheckoutDialog } from './checkout-dialog'
 import { ClaudeSubscriptionAddon } from './claude-subscription-addon'
 import { MacChipIcon } from './mac-chip-icon'
 import { GuardianPeriodSelector } from './period-selector'
+import { SectionHeading } from './section-heading'
 import { ServiceOfferPrice, ServiceOfferSticker } from './service-offer'
 
 /**
@@ -684,6 +687,8 @@ function ServicesFallback(props: { title: string; body: string }) {
 
 export function ServicesSection(props: {
   category?: 'setup' | 'mac_mini'
+  filter?: ServiceFilter
+  onFilterChange: (value?: ServiceFilter) => void
   requestedServiceId?: number
   requestedBillingPeriod?: GuardianBillingPeriod
   requestedClaudeMax?: boolean
@@ -694,7 +699,6 @@ export function ServicesSection(props: {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const labels = useGuardianLabels()
-  const [filter, setFilter] = useState<ServiceCategory | 'all'>('all')
   const navigate = useNavigate()
   const user = useAuthStore((state) => state.auth.user)
   const [addClaudeMax, setAddClaudeMax] = useState(false)
@@ -716,15 +720,22 @@ export function ServicesSection(props: {
   const groups: Partial<Record<ServiceCategory | 'all', GuardianService[]>> = {
     all: listings,
   }
+  // Keep an empty deep link scoped to its category instead of offering unrelated services.
+  const filter = isMacMiniCategory ? undefined : props.filter
+  const activeFilter = filter ? (`guardian:${filter}` as const) : 'all'
+  groups[activeFilter] ??= []
   for (const service of listings) {
     const category = serviceCategory(service)
     if (!category) continue
     groups[category] ??= []
     groups[category].push(service)
   }
-  const categories = SERVICE_CATEGORIES.filter((key) => groups[key])
-  const activeFilter = groups[filter] ? filter : 'all'
-  const services = groups[filter] ?? listings
+  const categories = SERVICE_FILTERS.filter((key) => groups[`guardian:${key}`])
+  const services = groups[activeFilter] ?? []
+  const customDetails =
+    filter === 'custom'
+      ? services.filter((service) => service.description?.trim())
+      : []
   const purchaseEnabled = !!catalog.data?.purchase_enabled
   const {
     requestedServiceId,
@@ -860,7 +871,42 @@ export function ServicesSection(props: {
         </div>
       )}
 
-      {(catalog.isError || (catalog.isSuccess && services.length === 0)) && (
+      {catalog.isSuccess && categories.length > 0 && (
+        <div
+          role='group'
+          aria-label={t('Claude Suite category')}
+          className='g-hero-actions mb-6 flex flex-wrap justify-center gap-1.5 sm:gap-2'
+        >
+          {[undefined, ...categories].map((value) => {
+            const key = value ? (`guardian:${value}` as const) : 'all'
+            return (
+              <Button
+                key={key}
+                type='button'
+                variant={filter === value ? 'default' : 'outline'}
+                aria-pressed={filter === value}
+                onClick={() => props.onFilterChange(value)}
+                className='h-9 gap-1.5 px-3 text-[0.8125rem] sm:px-4 sm:text-sm'
+              >
+                {key === 'all' ? t('All') : labels.serviceCategory[key]}{' '}
+                <span className='g-mono text-xs opacity-75'>
+                  {formatNumber(groups[key]?.length, locale)}
+                </span>
+              </Button>
+            )
+          })}
+        </div>
+      )}
+
+      {catalog.isSuccess && filter && services.length === 0 && (
+        <EmptyState
+          icon={PackageOpen}
+          title={t('No services are listed in this category yet.')}
+          className='min-h-32'
+        />
+      )}
+      {(catalog.isError ||
+        (catalog.isSuccess && !filter && services.length === 0)) && (
         <ServicesFallback
           title={t('Services are being prepared')}
           body={t(
@@ -871,29 +917,6 @@ export function ServicesSection(props: {
 
       {catalog.isSuccess && services.length > 0 && (
         <>
-          {categories.length > 0 && (
-            <div
-              role='group'
-              aria-label={t('Claude Suite category')}
-              className='g-hero-actions mb-6 flex flex-wrap justify-center gap-1.5 sm:gap-2'
-            >
-              {(['all', ...categories] as const).map((key) => (
-                <Button
-                  key={key}
-                  type='button'
-                  variant={activeFilter === key ? 'default' : 'outline'}
-                  aria-pressed={activeFilter === key}
-                  onClick={() => setFilter(key)}
-                  className='h-9 gap-1.5 px-3 text-[0.8125rem] sm:px-4 sm:text-sm'
-                >
-                  {key === 'all' ? t('All') : labels.serviceCategory[key]}{' '}
-                  <span className='g-mono text-xs opacity-75'>
-                    {formatNumber(groups[key]?.length, locale)}
-                  </span>
-                </Button>
-              ))}
-            </div>
-          )}
           {!purchaseEnabled && (
             <p
               role='status'
@@ -945,6 +968,33 @@ export function ServicesSection(props: {
             )}
           </p>
         </>
+      )}
+
+      {customDetails.length > 0 && (
+        <section
+          id='custom-details'
+          aria-labelledby='custom-details-title'
+          className='py-12 lg:py-16'
+        >
+          <SectionHeading
+            id='custom-details'
+            eyebrow={t('Premium customization')}
+            title={t('What you get')}
+          />
+          <dl className='mt-8 grid gap-8 md:grid-cols-2'>
+            {customDetails.map((service) => (
+              <div
+                key={service.id}
+                className='g-rule min-w-0 border-t pt-5 wrap-anywhere'
+              >
+                <dt className='g-heading text-xl'>{service.title}</dt>
+                <dd className='mt-3 text-[0.9375rem] leading-7 whitespace-pre-line text-[var(--g-ink-soft)]'>
+                  {service.description}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       )}
 
       {selected && catalog.data && (

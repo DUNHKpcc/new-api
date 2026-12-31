@@ -30,13 +30,18 @@ import {
   TabsContent,
   TabsIndicator,
 } from '@/components/ui/tabs'
+import { cn } from '@/lib/utils'
 
 import { GuardianAccountStatisticsPanel } from './account-statistics'
+import { AccountSetupGuide } from './components/AccountSetupGuide'
+import { CvpDefenseGuide } from './components/CvpDefenseGuide'
 import { ServicesFaqSection } from './components/faq-section'
 import { GuardianShell } from './components/guardian-shell'
 import { MacMiniDelivery } from './components/mac-mini-delivery'
 import { ServiceProcessSection } from './components/service-process-section'
 import { ServicesSection } from './components/services-section'
+import { GUARDIAN_SERVICE_CONTAINER } from './constants'
+import type { ServiceFilter } from './lib/service-category'
 import type { GuardianBillingPeriod } from './types'
 
 function ServicesIntro(props: { macMini: boolean; accountStatus: boolean }) {
@@ -157,6 +162,7 @@ function ServicesIntro(props: { macMini: boolean; accountStatus: boolean }) {
 
 export function GuardianServices(props: {
   openCommunity?: boolean
+  filter?: ServiceFilter
   requestedBillingPeriod?: GuardianBillingPeriod
   requestedClaudeMax?: boolean
   requestedClaudePro?: boolean
@@ -166,20 +172,34 @@ export function GuardianServices(props: {
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const isSuite = !props.category || props.category === 'setup'
+  const filter = isSuite ? props.filter : undefined
+  const showSetup =
+    isSuite && (!filter || filter === 'setup' || filter === 'bundle')
+  const showAccount =
+    props.category === 'account_status' ||
+    filter === 'account' ||
+    filter === 'bundle'
   const clearRequest = useCallback(() => {
     void navigate({
       to: '/guardian/services',
-      search: { category: props.category },
+      search: { category: props.category, filter },
       hash: 'catalog',
       replace: true,
     })
-  }, [navigate, props.category])
+  }, [navigate, props.category, filter])
 
   return (
     <GuardianShell openCommunity={props.openCommunity}>
       <section
         aria-labelledby='services-title'
-        className='mx-auto flex max-w-7xl flex-col gap-10 px-4 py-14 sm:px-6 lg:min-h-[calc(100svh-4rem)] lg:py-10 2xl:max-w-[88rem]'
+        className={cn(
+          GUARDIAN_SERVICE_CONTAINER,
+          'flex flex-col gap-10 pt-14 lg:pt-10',
+          !filter &&
+            props.category !== 'account_status' &&
+            'pb-14 lg:min-h-[calc(100svh-4rem)] lg:pb-10'
+        )}
       >
         <Tabs
           className='gap-10'
@@ -239,6 +259,15 @@ export function GuardianServices(props: {
               )}
               <ServicesSection
                 category={category}
+                filter={category === 'setup' ? filter : undefined}
+                onFilterChange={(value) => {
+                  void navigate({
+                    to: '/guardian/services',
+                    search: (prev) => ({ ...prev, filter: value }),
+                    replace: true,
+                    resetScroll: false,
+                  })
+                }}
                 requestedBillingPeriod={props.requestedBillingPeriod}
                 requestedClaudeMax={props.requestedClaudeMax}
                 requestedClaudePro={props.requestedClaudePro}
@@ -250,10 +279,18 @@ export function GuardianServices(props: {
           ))}
         </Tabs>
       </section>
+      {showAccount && <AccountSetupGuide />}
+      {filter === 'cvp' && <CvpDefenseGuide />}
       {props.category === 'mac_mini' && <MacMiniDelivery />}
-      {(!props.category || props.category === 'setup') && (
+      {showSetup && (
         <>
-          <ServiceProcessSection />
+          <ServiceProcessSection
+            id={filter === 'bundle' ? 'setup-process' : undefined}
+            className={cn(
+              GUARDIAN_SERVICE_CONTAINER,
+              filter && 'py-12 lg:py-16'
+            )}
+          />
           <ServicesFaqSection />
         </>
       )}

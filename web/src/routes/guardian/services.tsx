@@ -19,10 +19,12 @@ For commercial licensing, please contact support@quantumnous.com
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 
+import { SERVICE_FILTERS } from '@/features/guardian/lib/service-category'
 import { GuardianServices } from '@/features/guardian/services'
 
 const searchSchema = z.object({
   community: z.literal('qq').optional().catch(undefined),
+  filter: z.enum(SERVICE_FILTERS).optional().catch(undefined),
   category: z
     .enum(['setup', 'mac_mini', 'account_status'])
     .optional()
@@ -47,6 +49,7 @@ function GuardianServicesRoute() {
   return (
     <GuardianServices
       openCommunity={search.community === 'qq'}
+      filter={search.filter}
       requestedBillingPeriod={search.billing_period}
       requestedClaudeMax={search.claude_max === 'yes'}
       requestedClaudePro={search.claude_pro === 'yes'}

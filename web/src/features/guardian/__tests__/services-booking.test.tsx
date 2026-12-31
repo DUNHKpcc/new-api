@@ -25,6 +25,7 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { type ComponentProps, useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
@@ -70,15 +71,21 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function renderSection(props: {
-  category?: 'setup' | 'mac_mini'
-  requestedBillingPeriod?: 'monthly' | 'quarterly' | 'yearly'
-  requestedClaudeMax?: boolean
-  requestedClaudePro?: boolean
-  requestedClaudeUltra?: boolean
-  requestedServiceId?: number
-  onRequestHandled?: () => void
-}) {
+type CatalogProps = Partial<ComponentProps<typeof ServicesSection>>
+
+function TestCatalog(props: CatalogProps) {
+  const [filter, setFilter] = useState(props.filter)
+  return (
+    <ServicesSection
+      {...props}
+      filter={filter}
+      onFilterChange={setFilter}
+      onRequestHandled={props.onRequestHandled ?? (() => undefined)}
+    />
+  )
+}
+
+function renderSection(props: CatalogProps) {
   vi.spyOn(api, 'get').mockResolvedValue({
     data: { success: true, message: '', data: catalog },
   })
@@ -87,15 +94,7 @@ function renderSection(props: {
   })
   return render(
     <QueryClientProvider client={client}>
-      <ServicesSection
-        category={props.category}
-        requestedServiceId={props.requestedServiceId}
-        requestedBillingPeriod={props.requestedBillingPeriod}
-        requestedClaudeMax={props.requestedClaudeMax}
-        requestedClaudeUltra={props.requestedClaudeUltra}
-        requestedClaudePro={props.requestedClaudePro}
-        onRequestHandled={props.onRequestHandled ?? (() => undefined)}
-      />
+      <TestCatalog {...props} />
     </QueryClientProvider>
   )
 }
@@ -586,7 +585,15 @@ it('filters the suite by category, respects manual choices and keeps unknown ser
       tags: ['guardian:custom', 'Special'],
     },
     { ...base, id: 6, title: 'New listing' },
-    { ...base, id: 7, title: 'Mac Mini M4', route: 'mac_mini' },
+    {
+      ...base,
+      id: 7,
+      title: 'Mac Mini M4',
+      route: 'mac_mini',
+      tags: ['guardian:cvp'],
+    },
+    { ...base, id: 8, title: 'Specialist support', tags: ['guardian:cvp'] },
+    { ...base, id: 9, title: 'CVP代过' },
   ]
   // jsdom does not load the Tailwind stylesheet used by entrance animations.
   const style = document.createElement('style')
@@ -597,23 +604,25 @@ it('filters the suite by category, respects manual choices and keeps unknown ser
     const filters = within(
       await screen.findByRole('group', { name: 'Claude Suite category' })
     )
-    expect(screen.getAllByRole('article')).toHaveLength(6)
+    expect(screen.getAllByRole('article')).toHaveLength(8)
     expect(screen.queryByText('guardian:custom')).not.toBeInTheDocument()
+    expect(screen.queryByText('guardian:cvp')).not.toBeInTheDocument()
     expect(screen.queryByText('Mac Mini M4')).not.toBeInTheDocument()
     for (const [name, titles] of [
       ['Environment setup only 1', ['Premium AI']],
       ['Ready-made accounts 1', ['Claude Ultra']],
       ['Setup + account 1', ['Premium AI Pro']],
       ['Premium customization 2', ['APEX CLAUDE', 'Claude Max']],
+      ['CVP assistance 2', ['Specialist support', 'CVP代过']],
     ] as const) {
       const button = filters.getByRole('button', { name })
       await userEvent.click(button)
       expect(button).toHaveAttribute('aria-pressed', 'true')
       expect(screen.getAllByRole('article')).toHaveLength(titles.length)
       for (const title of titles) expect(screen.getByText(title)).toBeVisible()
-      await userEvent.click(filters.getByRole('button', { name: 'All 6' }))
+      await userEvent.click(filters.getByRole('button', { name: 'All 8' }))
       const cards = screen.getAllByRole('article')
-      expect(cards).toHaveLength(6)
+      expect(cards).toHaveLength(8)
       for (const card of cards) expect(card).toBeVisible()
     }
     expect(screen.getByText('Special')).toBeVisible()
@@ -622,6 +631,49 @@ it('filters the suite by category, respects manual choices and keeps unknown ser
     style.remove()
     catalog.services = original
   }
+})
+
+it('shows only the configured CVP service on the Mythos deep link and honors manual categories', async () => {
+  const original = catalog.services
+  const base = original[0]
+  catalog.services = [
+    { ...base, id: 12, title: 'Specialist support', tags: ['guardian:cvp'] },
+    { ...base, id: 13, title: 'CVP代过', tags: ['guardian:account'] },
+    { ...base, id: 14, title: 'Enterprise' },
+  ]
+  try {
+    renderSection({ filter: 'cvp' })
+    const filters = within(
+      await screen.findByRole('group', { name: 'Claude Suite category' })
+    )
+    expect(
+      filters.getByRole('button', { name: 'CVP assistance 1' })
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      filters.getByRole('button', { name: 'Ready-made accounts 1' })
+    ).toBeVisible()
+    expect(
+      filters.getByRole('button', { name: 'Premium customization 1' })
+    ).toBeVisible()
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('Specialist support')).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  } finally {
+    catalog.services = original
+  }
+})
+
+it('keeps an empty CVP deep link scoped to its category instead of offering unrelated services', async () => {
+  renderSection({ filter: 'cvp' })
+  expect(
+    await screen.findByRole('button', { name: 'CVP assistance 0' })
+  ).toHaveAttribute('aria-pressed', 'true')
+  expect(
+    screen.getByText('No services are listed in this category yet.')
+  ).toBeVisible()
+  expect(screen.queryByRole('article')).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'All 1' })).toBeEnabled()
 })
 
 it('shows only configured display tags without changing the service price', async () => {
@@ -675,6 +727,12 @@ it('edits a manual category separately from display tags and can restore automat
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
   expect(put.mock.calls[1][1]).toMatchObject({ tags: ['Custom network'] })
+  await userEvent.selectOptions(selector, 'CVP assistance')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(3))
+  expect(put.mock.calls[2][1]).toMatchObject({
+    tags: ['Custom network', 'guardian:cvp'],
+  })
 })
 
 it('loads the checkout override separately, saves the selected fields and restores category defaults', async () => {

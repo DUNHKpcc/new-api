@@ -24,7 +24,7 @@ import { cn } from '@/lib/utils'
 export function SectionHeading(props: {
   id: string
   eyebrow: string
-  title: string
+  title: ReactNode
   lede?: ReactNode
   className?: string
 }) {
