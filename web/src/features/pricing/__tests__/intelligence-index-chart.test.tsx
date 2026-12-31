@@ -135,11 +135,12 @@ describe('Artificial Analysis pricing chart', () => {
   })
 
   it('updates the chart while open and retains the last successful scores after a failure', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(snapshot.updated_at * 1000)
     const newer = {
       ...snapshot,
       version: 6,
-      updated_at: snapshot.updated_at + 3600,
+      updated_at: snapshot.updated_at + 86_400,
       models: [
         { ...snapshot.models[0], name: 'Beta', slug: 'beta', score: 75 },
       ],
@@ -152,7 +153,11 @@ describe('Artificial Analysis pricing chart', () => {
     await renderChart()
     await screen.findByRole('link', { name: /View pricing for alpha-1.2/ })
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000)
+      await vi.advanceTimersByTimeAsync(86_400_000 - 1)
+    })
+    expect(get).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
     })
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Refresh failed'

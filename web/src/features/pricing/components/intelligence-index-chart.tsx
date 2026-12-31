@@ -40,6 +40,13 @@ import { getIntelligenceIndex, type IntelligenceIndexModel } from '../api'
 import type { FilterState } from '../hooks/use-filters'
 import type { PricingModel } from '../types'
 
+// The server refreshes the snapshot once a day. A tab may open partway
+// through that day, or come back into focus after missing the refresh.
+function nextIndexRefresh(updatedAt: number, since: number) {
+  const day = 86_400_000
+  return Math.min(day, Math.max(60_000, updatedAt * 1000 + day - since))
+}
+
 const creatorIcons: Record<string, string> = {
   Alibaba: 'Alibaba.Color',
   Amazon: 'Aws.Color',
@@ -215,8 +222,19 @@ export const IntelligenceIndexChart = memo(function IntelligenceIndexChart({
       const response = requireServerSuccess(await getIntelligenceIndex())
       return response?.data?.models?.length ? response.data : null
     },
-    staleTime: 30_000,
-    refetchInterval: 60_000,
+    staleTime: ({ state }) =>
+      state.data && !state.data.stale && !state.error
+        ? nextIndexRefresh(state.data.updated_at, state.dataUpdatedAt)
+        : 60_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: ({ state }) => {
+      if (state.error || !state.data || state.data.stale) {
+        return state.errorUpdateCount > 1 || state.dataUpdateCount > 1
+          ? 15 * 60_000
+          : 60_000
+      }
+      return nextIndexRefresh(state.data.updated_at, Date.now())
+    },
     retry: false,
     meta: { errorToast: false },
   })

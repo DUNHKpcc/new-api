@@ -107,6 +107,40 @@ func TestHeaderNavModuleAuthRequiresLoginForPricing(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, recorder.Code)
 }
 
+func TestIntelligenceIndexFollowsPricingAccess(t *testing.T) {
+	setupDashboardAuthMiddlewareTest(t)
+	user := createMiddlewarePATUser(t, "pricing-reader", "pricing-legacy")
+	valid, _ := createMiddlewareScopedToken(t, user.Id, 0, "profile:read")
+	expired, _ := createMiddlewareScopedToken(t, user.Id, time.Now().Unix()-1, "profile:read")
+	router := gin.New()
+	const path = "/api/pricing/intelligence-index"
+	router.GET(path, HeaderNavModuleAuth("pricing"), func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+
+	for _, tc := range []struct {
+		name, config, token string
+		want                int
+	}{
+		{"public", "", "", http.StatusOK},
+		{"disabled even with token", `{"pricing":false}`, valid, http.StatusForbidden},
+		{"login required", `{"pricing":{"requireAuth":true}}`, "", http.StatusUnauthorized},
+		{"valid scoped token", `{"pricing":{"requireAuth":true}}`, valid, http.StatusOK},
+		{"expired token", `{"pricing":{"requireAuth":true}}`, expired, http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withHeaderNavModules(t, tc.config)
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			resp := httptest.NewRecorder()
+			router.ServeHTTP(resp, req)
+			require.Equal(t, tc.want, resp.Code)
+		})
+	}
+}
+
 func TestHeaderNavModuleAuthRequiresLoginForRankings(t *testing.T) {
 	raw := `{"rankings":{"enabled":true,"requireAuth":true}}`
 	withHeaderNavModules(t, raw)
