@@ -67,19 +67,23 @@ describe('saved authentication language', () => {
     expect(
       getSavedLanguage({
         ...user,
-        language: 'ja',
-        setting: { language: 'fr' },
+        language: 'zhCN',
+        setting: { language: 'en' },
       })
-    ).toBe('ja')
+    ).toBe('zhCN')
   })
 
   test('reads object and JSON string settings', () => {
-    expect(getSavedLanguage({ ...user, setting: { language: 'fr' } })).toBe(
-      'fr'
+    expect(getSavedLanguage({ ...user, setting: { language: 'zh-CN' } })).toBe(
+      'zhCN'
     )
-    expect(getSavedLanguage({ ...user, setting: '{"language":"ru"}' })).toBe(
-      'ru'
+    expect(getSavedLanguage({ ...user, setting: '{"language":"zhCN"}' })).toBe(
+      'zhCN'
     )
+  })
+
+  test('falls back to English for a retired interface language', () => {
+    expect(getSavedLanguage({ ...user, language: 'ja' })).toBe('en')
   })
 
   test('ignores malformed and non-string setting languages', () => {

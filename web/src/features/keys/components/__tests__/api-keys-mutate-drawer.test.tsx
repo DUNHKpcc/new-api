@@ -16,7 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
 
 const { createInstance } = await import('i18next')
@@ -184,13 +190,12 @@ function selectComboboxOption(
   optionDescription: string
 ): void {
   fireEvent.click(trigger)
-  const option = [
-    ...document.querySelectorAll<HTMLElement>('[data-slot="command-item"]'),
-  ].find((candidate) => candidate.textContent?.includes(optionDescription))
-  if (!option) {
-    throw new Error(`Expected option containing "${optionDescription}"`)
-  }
-  fireEvent.click(option)
+  // The previous combobox can still be mounted during its exit transition.
+  const popup = document.getElementById(
+    trigger.getAttribute('aria-controls') ?? ''
+  )
+  if (!popup) throw new Error('Expected the combobox popup to be open')
+  fireEvent.click(within(popup).getByText(optionDescription))
 }
 
 afterEach(() => {
