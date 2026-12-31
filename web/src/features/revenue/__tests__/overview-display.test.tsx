@@ -63,6 +63,17 @@ test('renders unified revenue ledger without card duplication and wraps large am
           },
         ],
         by_payment_method: [],
+        guardian: {
+          gross: '100001000',
+          platform: '100000000',
+          offsite: '1000',
+          purchases: '100000000',
+          renewals: '1000',
+          mac: '0',
+          catalog: '100001000',
+          buyers: 3,
+          renewing_buyers: 1,
+        },
         timeline: [],
       },
     },
@@ -92,11 +103,19 @@ test('renders unified revenue ledger without card duplication and wraps large am
   assert.match(markup, /Profit margin/)
   assert.doesNotMatch(markup, /USD 543\.21/)
 
-  // Summary panel appears before the operating cost editor to avoid top-of-page cost duplication
-  assert.ok(
-    markup.indexOf('data-revenue-summary-panel="true"') <
-      markup.indexOf('data-revenue-cost-editor="true"')
-  )
+  const summary = markup.indexOf('data-revenue-summary-panel="true"')
+  const charts = markup.indexOf('Revenue analysis')
+  const structure = markup.indexOf('Revenue structure')
+  const guardian = markup.indexOf('Guardian gross receipts')
+  const costs = markup.indexOf('data-revenue-cost-editor="true"')
+  assert.ok(summary < charts && charts < structure)
+  assert.ok(charts < guardian && guardian < costs)
+  assert.match(markup, /Guardian gross receipts[\s\S]*?CNY 1,000,010\.00/)
+  assert.match(markup, /Offsite payment[\s\S]*?CNY 10\.00/)
+  assert.match(markup, /1 \/ 3 · 33\.33%/)
+  // Each source gets a dedicated line for share and amount on narrow cards.
+  const narrowAmounts = markup.match(/@max-md\/sources:justify-between/g)
+  assert.equal(narrowAmounts?.length, 4)
 
   const values = [
     ...markup.matchAll(/<p class="([^"]*)">CNY 1,234,567\.89<\/p>/g),

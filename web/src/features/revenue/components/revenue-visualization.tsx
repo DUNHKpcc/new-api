@@ -17,21 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { VChart } from '@visactor/react-vchart'
-import { AreaChart, BarChart3, GitFork } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { AreaChart, BarChart3 } from 'lucide-react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState } from '@/components/empty-state'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
+import { Skeleton } from '@/components/ui/skeleton'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { getDashboardChartColors } from '@/features/dashboard/lib/charts'
 import { buildFlowSankeySpec } from '@/features/dashboard/lib/flow'
 import { toIntlLocale } from '@/i18n/languages'
@@ -51,11 +46,12 @@ import type {
   ExternalRevenueSummary,
   PlatformRevenueSummary,
   RevenueChartMetric,
-  RevenueChartView,
+  RevenueTrendView,
 } from '../types'
 
 type RevenueVisualizationProps = {
   currency: string
+  loading?: boolean
   platform: PlatformRevenueSummary | undefined
   external: ExternalRevenueSummary | undefined
 }
@@ -109,7 +105,10 @@ function formatTrendAxisValue(
 export function RevenueVisualization(props: RevenueVisualizationProps) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const [view, setView] = useState<RevenueChartView>('bar')
+  const analysisId = useId()
+  const trendId = useId()
+  const flowId = useId()
+  const [view, setView] = useState<RevenueTrendView>('bar')
   const [metric, setMetric] = useState<RevenueChartMetric>('amount')
   const { resolvedTheme, themeReady } = useChartTheme()
 
@@ -224,6 +223,8 @@ export function RevenueVisualization(props: RevenueVisualizationProps) {
       },
       {
         orient: 'left' as const,
+        // Keep the currency and minor digits readable when the plot narrows.
+        maxWidth: '45%',
         label: {
           formatMethod: (value: number | string) =>
             formatTrendAxisValue(value, metric, props.currency, locale),
@@ -355,32 +356,59 @@ export function RevenueVisualization(props: RevenueVisualizationProps) {
 
   const hasTrendData = trendData.some((item) => item.value > 0)
   const hasFlowData = flow.links.some((link) => link.value > 0)
-  const hasData = view === 'flow' ? hasFlowData : hasTrendData
-  const chartSpec = view === 'flow' ? flowSpec : trendSpecs[view]
+  const chartTheme = resolvedTheme === 'dark' ? 'dark' : 'light'
+  const chartKey = [metric, props.currency, chartTheme].join('-')
+  const empty = (
+    <EmptyState
+      title={t('No revenue data')}
+      description={t(
+        'Revenue data for the selected time range will appear here.'
+      )}
+      className='min-h-0'
+    />
+  )
 
-  let chartContent: ReactNode = null
-  if (!hasData) {
-    chartContent = (
-      <EmptyState
-        title={t('No revenue data')}
-        description={t(
-          'Revenue data for the selected time range will appear here.'
-        )}
-        className='h-full min-h-0'
-      />
-    )
-  } else if (themeReady) {
-    chartContent = (
-      <VChart
-        key={`${view}-${metric}-${props.currency}-${resolvedTheme}`}
-        spec={{
-          ...chartSpec,
-          theme: resolvedTheme === 'dark' ? 'dark' : 'light',
-          background: 'transparent',
-        }}
-        option={VCHART_OPTION}
-      />
-    )
+  let trendChart = empty
+  let flowChart = empty
+  if (props.loading || !themeReady) {
+    trendChart = <Skeleton className='size-full' />
+    flowChart = <Skeleton className='size-full' />
+  } else {
+    if (hasTrendData) {
+      trendChart = (
+        <VChart
+          key={`${view}-${chartKey}`}
+          spec={{
+            ...trendSpecs[view],
+            theme: chartTheme,
+            background: 'transparent',
+          }}
+          option={VCHART_OPTION}
+        />
+      )
+    }
+    if (hasFlowData) {
+      flowChart = (
+        <VChart
+          key={`flow-${chartKey}`}
+          spec={{
+            ...flowSpec,
+            label: {
+              ...flowSpec.label,
+              limit: 96,
+              style: {
+                ...flowSpec.label.style,
+                // The canvas has its own color defaults, independent of the page.
+                fill: getComputedStyle(document.body).color,
+              },
+            },
+            theme: chartTheme,
+            background: 'transparent',
+          }}
+          option={VCHART_OPTION}
+        />
+      )
+    }
   }
 
   const dailyAverageDisplay =
@@ -404,188 +432,167 @@ export function RevenueVisualization(props: RevenueVisualizationProps) {
   }
 
   return (
-    <Card className='gap-0 overflow-hidden py-0'>
-      <CardHeader className='grid-cols-1 items-start gap-3 border-b py-4 sm:grid-cols-[1fr_auto] sm:items-center'>
-        <div className='space-y-0.5'>
-          <CardTitle>{t('Revenue analysis')}</CardTitle>
-          <CardDescription>
-            {t('Daily trend and channel distribution for the selected period')}
-          </CardDescription>
-        </div>
-        <div className='flex w-full flex-wrap justify-end gap-2 sm:w-auto'>
-          <div
-            className='border-border/60 bg-muted/30 flex gap-0.5 rounded-md border p-1'
-            data-revenue-metric-toggle='true'
+    <Card className='@container gap-0 py-0'>
+      <CardHeader className='flex flex-wrap items-center justify-between gap-x-4 gap-y-3 py-3'>
+        <div className='flex flex-wrap items-center gap-3'>
+          <h3 className='text-base font-semibold' id={analysisId}>
+            {t('Revenue analysis')}
+          </h3>
+          <ToggleGroup
+            size='sm'
+            variant='outline'
+            className='*:aria-pressed:bg-foreground *:aria-pressed:text-background'
+            aria-label={t('Revenue metric')}
+            value={[metric]}
+            onValueChange={([next]) => {
+              if (next === 'amount' || next === 'count') setMetric(next)
+            }}
           >
-            <Button
-              size='sm'
-              variant={metric === 'amount' ? 'secondary' : 'ghost'}
-              onClick={() => setMetric('amount')}
-              aria-pressed={metric === 'amount'}
-            >
-              {t('Amount')}
-            </Button>
-            <Button
-              size='sm'
-              variant={metric === 'count' ? 'secondary' : 'ghost'}
-              onClick={() => setMetric('count')}
-              aria-pressed={metric === 'count'}
-            >
-              {t('Orders')}
-            </Button>
-          </div>
-          <div
-            className='border-border/60 bg-muted/30 flex gap-0.5 rounded-md border p-1'
-            data-revenue-view-toggle='true'
-          >
-            <Button
-              size='sm'
-              variant={view === 'bar' ? 'secondary' : 'ghost'}
-              onClick={() => setView('bar')}
-              aria-pressed={view === 'bar'}
-              title={t('Bar Chart')}
-              aria-label={t('Bar Chart')}
-            >
-              <BarChart3 className='size-4' />
-              <span className='hidden sm:inline'>{t('Bar Chart')}</span>
-            </Button>
-            <Button
-              size='sm'
-              variant={view === 'area' ? 'secondary' : 'ghost'}
-              onClick={() => setView('area')}
-              aria-pressed={view === 'area'}
-              title={t('Area Chart')}
-              aria-label={t('Area Chart')}
-            >
-              <AreaChart className='size-4' />
-              <span className='hidden sm:inline'>{t('Area Chart')}</span>
-            </Button>
-            <Button
-              size='sm'
-              variant={view === 'flow' ? 'secondary' : 'ghost'}
-              onClick={() => setView('flow')}
-              aria-pressed={view === 'flow'}
-              title={t('Flow chart')}
-              aria-label={t('Flow chart')}
-            >
-              <GitFork className='size-4' />
-              <span className='hidden sm:inline'>{t('Flow chart')}</span>
-            </Button>
-          </div>
+            <ToggleGroupItem value='amount'>{t('Amount')}</ToggleGroupItem>
+            <ToggleGroupItem value='count'>{t('Orders')}</ToggleGroupItem>
+          </ToggleGroup>
         </div>
+        {hasTrendData && !props.loading && (
+          <dl className='flex flex-wrap items-center gap-x-5 gap-y-2 text-xs tabular-nums'>
+            {[
+              [t('Daily average'), dailyAverageDisplay],
+              [t('Peak day'), peakDayDisplay],
+              [
+                t('Active days'),
+                `${formatNumber(
+                  timelineSummary.activeDays,
+                  locale
+                )} / ${formatNumber(timelineSummary.totalDays, locale)}`,
+              ],
+            ].map(([label, value]) => (
+              <div
+                key={label}
+                className='flex flex-wrap items-baseline gap-x-2 gap-y-1'
+              >
+                <dt className='text-muted-foreground'>{label}</dt>
+                <dd className='font-medium wrap-anywhere'>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
       </CardHeader>
 
-      {hasTrendData ? (
-        <div
-          data-revenue-insights='true'
-          className='bg-muted/20 grid divide-y border-b sm:grid-cols-3 sm:divide-x sm:divide-y-0'
+      {!props.loading && !hasFlowData && !hasTrendData ? (
+        empty
+      ) : (
+        <CardContent
+          role='group'
+          aria-labelledby={analysisId}
+          aria-busy={props.loading}
+          className='grid grid-cols-1 divide-y border-t px-0 @3xl:grid-cols-2 @3xl:divide-x @3xl:divide-y-0'
         >
-          <div className='px-4 py-2.5 sm:px-5'>
-            <p className='text-muted-foreground text-xs'>
-              {t('Daily average')}
-            </p>
-            <p className='mt-0.5 text-sm font-semibold wrap-anywhere tabular-nums'>
-              {dailyAverageDisplay}
-            </p>
-          </div>
-          <div className='px-4 py-2.5 sm:px-5'>
-            <p className='text-muted-foreground text-xs'>{t('Peak day')}</p>
-            <p className='mt-0.5 text-sm font-semibold wrap-anywhere tabular-nums'>
-              {peakDayDisplay}
-            </p>
-          </div>
-          <div className='px-4 py-2.5 sm:px-5'>
-            <p className='text-muted-foreground text-xs'>{t('Active days')}</p>
-            <p className='mt-0.5 text-sm font-semibold tabular-nums'>
-              {formatNumber(timelineSummary.activeDays, locale)} /{' '}
-              {formatNumber(timelineSummary.totalDays, locale)}
-            </p>
-          </div>
-        </div>
-      ) : null}
-
-      <CardContent className='p-4 sm:p-5'>
-        {view === 'flow' ? (
-          <div className='h-[340px] sm:h-[420px]'>{chartContent}</div>
-        ) : (
-          <div className='grid gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]'>
-            <div className='h-[300px] sm:h-[360px]'>{chartContent}</div>
-
-            <div
-              data-revenue-channel-breakdown='true'
-              className='border-border/70 flex flex-col gap-3 border-t pt-4 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-5'
-            >
-              <div className='flex items-center justify-between gap-2'>
-                <h4 className='text-sm font-semibold'>
-                  {t('Channel breakdown')}
-                </h4>
+          <figure aria-labelledby={trendId} className='min-w-0 px-4 py-3'>
+            <figcaption className='flex min-h-7 items-center justify-between gap-2'>
+              <h4 id={trendId} className='font-medium'>
+                {t('Daily trend')}
+              </h4>
+              <ToggleGroup
+                size='sm'
+                variant='outline'
+                className='*:aria-pressed:bg-foreground *:aria-pressed:text-background'
+                aria-label={t('Trend chart')}
+                value={[view]}
+                onValueChange={([next]) => {
+                  if (next === 'bar' || next === 'area') setView(next)
+                }}
+              >
+                <ToggleGroupItem
+                  value='bar'
+                  title={t('Bar Chart')}
+                  aria-label={t('Bar Chart')}
+                >
+                  <BarChart3 aria-hidden='true' />
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value='area'
+                  title={t('Area Chart')}
+                  aria-label={t('Area Chart')}
+                >
+                  <AreaChart aria-hidden='true' />
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </figcaption>
+            <div className='mt-2 grid h-56 min-w-0 grid-cols-1 grid-rows-1 items-center @xl:h-72'>
+              {trendChart}
+            </div>
+          </figure>
+          <figure aria-labelledby={flowId} className='min-w-0 px-4 py-3'>
+            <figcaption className='flex min-h-7 items-center justify-between gap-2'>
+              <h4 id={flowId} className='font-medium'>
+                {t('Revenue flow')}
+              </h4>
+              {!props.loading && (
                 <span className='text-muted-foreground text-xs tabular-nums'>
                   {t('{{count}} channels', {
                     count: formatNumber(channelBreakdown.length, locale),
                   })}
                 </span>
-              </div>
-
-              {channelBreakdown.length === 0 ? (
-                <p className='text-muted-foreground py-8 text-center text-xs'>
-                  {t('No channel data for the selected range')}
-                </p>
-              ) : (
-                <div className='space-y-3'>
-                  {channelBreakdown.map((item) => (
-                    <div key={item.id} className='space-y-1.5'>
-                      <div className='flex items-start justify-between gap-2 text-xs'>
-                        <div className='flex min-w-0 items-center gap-1.5'>
-                          <span
-                            className='size-2 shrink-0 rounded-full'
-                            style={{ backgroundColor: item.color }}
-                            aria-hidden='true'
-                          />
-                          <span className='truncate font-medium'>
-                            {item.label}
-                          </span>
-                          <Badge
-                            variant='outline'
-                            className='h-4 px-1 text-[10px]'
-                          >
-                            {item.group === 'platform'
-                              ? t('Platform')
-                              : t('External')}
-                          </Badge>
-                        </div>
-                        <div className='shrink-0 text-right tabular-nums'>
-                          <span className='font-semibold'>
-                            {metric === 'count'
-                              ? formatNumber(item.count, locale)
-                              : formatMinorCurrency(
-                                  item.amountMinor,
-                                  props.currency
-                                )}
-                          </span>
-                        </div>
-                      </div>
-                      <Progress value={item.share} className='gap-0' />
-                      <div className='text-muted-foreground flex items-center justify-between text-[11px] tabular-nums'>
-                        <span>
-                          {metric === 'count'
-                            ? formatMinorCurrency(
-                                item.amountMinor,
-                                props.currency
-                              )
-                            : t('{{count}} orders', {
-                                count: formatNumber(item.count, locale),
-                              })}
-                        </span>
-                        <span>{formatPercent(item.share)}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
               )}
+            </figcaption>
+            <div className='mt-2 grid h-56 min-w-0 grid-cols-1 grid-rows-1 items-center @xl:h-72'>
+              {flowChart}
             </div>
-          </div>
-        )}
-      </CardContent>
+          </figure>
+        </CardContent>
+      )}
+
+      {!props.loading && (hasFlowData || hasTrendData) && (
+        <CardContent className='border-t py-4'>
+          <h4 className='font-medium'>{t('Channel breakdown')}</h4>
+          {channelBreakdown.length === 0 ? (
+            <p className='text-muted-foreground mt-2 text-xs'>
+              {t('No channel data for the selected range')}
+            </p>
+          ) : (
+            <ul className='mt-3 grid grid-cols-1 gap-x-6 gap-y-4 @md:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4'>
+              {channelBreakdown.map((item) => (
+                <li
+                  key={item.id}
+                  className='flex min-w-0 flex-col gap-1.5 text-xs'
+                >
+                  <div className='flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1'>
+                    <div className='flex min-w-0 items-center gap-1.5'>
+                      <span className='font-medium wrap-anywhere'>
+                        {item.label}
+                      </span>
+                      <Badge variant='outline' className='h-4 px-1 text-[10px]'>
+                        {item.group === 'platform'
+                          ? t('Platform')
+                          : t('External')}
+                      </Badge>
+                    </div>
+                    <span className='font-semibold wrap-anywhere tabular-nums'>
+                      {metric === 'count'
+                        ? formatNumber(item.count, locale)
+                        : formatMinorCurrency(item.amountMinor, props.currency)}
+                    </span>
+                  </div>
+                  <Progress
+                    value={item.share}
+                    aria-label={item.label}
+                    className='mt-auto gap-0'
+                  />
+                  <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-x-2 tabular-nums'>
+                    <span className='wrap-anywhere'>
+                      {metric === 'count'
+                        ? formatMinorCurrency(item.amountMinor, props.currency)
+                        : t('{{count}} orders', {
+                            count: formatNumber(item.count, locale),
+                          })}
+                    </span>
+                    <span>{formatPercent(item.share)}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      )}
     </Card>
   )
 }

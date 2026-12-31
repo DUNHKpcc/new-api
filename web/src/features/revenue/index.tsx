@@ -60,10 +60,14 @@ export function RevenueManagement() {
               params: { section: value as RevenueSectionId },
             })
           }}
-          className='gap-4'
+          className={
+            section === 'overview'
+              ? 'grid min-w-0 grid-cols-1 items-center gap-3 @5xl/content:grid-cols-[minmax(0,1fr)_auto]'
+              : 'gap-4'
+          }
         >
           <div className='overflow-x-auto pb-1'>
-            <TabsList variant='line'>
+            <TabsList variant='line' aria-label={t('Revenue management')}>
               {SECTIONS.map((item) => (
                 <TabsTrigger key={item.id} value={item.id}>
                   {t(item.label)}

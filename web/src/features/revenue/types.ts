@@ -180,7 +180,7 @@ export interface PlatformOrderPage {
 }
 
 export type RevenueChartMetric = 'amount' | 'count'
-export type RevenueChartView = 'bar' | 'area' | 'flow'
+export type RevenueTrendView = 'bar' | 'area'
 
 export interface RevenueTimelineDatum {
   date: string

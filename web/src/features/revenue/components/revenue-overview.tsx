@@ -17,15 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  BadgeDollarSign,
-  CircleDollarSign,
-  Info,
-  Landmark,
-  ReceiptText,
-  TrendingDown,
-  TrendingUp,
-} from 'lucide-react'
+import { Info } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -34,7 +26,7 @@ import {
   type TimeRangeFilterValue,
 } from '@/components/time-range-filter-dialog'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import {
   Select,
   SelectContent,
@@ -134,16 +126,25 @@ export function RevenueOverview() {
     [external, platform]
   )
   const costItems = costsQuery.data?.data?.items
+  const [currency, setCurrency] = useState('CNY')
+  const currenciesReady = [platformQuery, externalQuery, costsQuery].every(
+    (query) => query.isSuccess && query.fetchStatus === 'idle'
+  )
   const availableCurrencies = useMemo(() => {
     const currencies = new Set([
       ...totals.map((item) => item.currency),
       ...(costItems ?? []).map((item) => item.currency),
     ])
+    if (currencies.size === 0) {
+      // Keep the default available for entering the first cost in an empty month.
+      currencies.add('CNY').add(currency)
+    } else if (!currenciesReady) {
+      // Cached monthly costs alone cannot rule out a currency in the new range.
+      currencies.add(currency)
+    }
     return [...currencies].sort()
-  }, [costItems, totals])
-  const [currency, setCurrency] = useState('CNY')
+  }, [costItems, totals, currenciesReady, currency])
   useEffect(() => {
-    if (availableCurrencies.length === 0) return
     if (!availableCurrencies.includes(currency)) {
       setCurrency(availableCurrencies[0])
     }
@@ -221,41 +222,72 @@ export function RevenueOverview() {
   const hasPlatformBreakdown = Boolean(
     platformQuery.isLoading || platformSources
   )
-  const compositionSegments = hasPlatformBreakdown
+  const showGuardianReceipts = business && currency === 'CNY'
+  const summary = [
+    {
+      label: t('Total revenue'),
+      amount: selected.totalAmountMinor,
+      loading,
+      detail: t('{{count}} revenue entries', {
+        count: formatNumber(totalEntries, locale),
+      }),
+    },
+    {
+      label: t('Total cost'),
+      amount: profit.costAmountMinor,
+      loading: costsQuery.isLoading,
+      detail: `${monthKey} · ${t('{{count}} recorded cost items', {
+        count: formatNumber(costRecords.length, locale),
+      })}`,
+    },
+    {
+      label: t('Net income'),
+      amount: profit.netAmountMinor,
+      loading: loading || costsQuery.isLoading,
+      description: t('Total revenue minus total cost'),
+      detail: `${t('Profit margin')} ${
+        profit.marginPercent === null
+          ? '-'
+          : formatPercent(profit.marginPercent)
+      }`,
+      color: netIsNegative ? 'text-destructive' : 'text-success',
+    },
+  ]
+  const platformDetails = hasPlatformBreakdown
     ? [
         {
-          id: 'recharge',
+          label: t('Recharge and subscription revenue'),
+          amount: rechargeSource?.amount_minor ?? '0',
+          count: rechargeSource?.count ?? 0,
           share: rechargeShare,
-          className: 'bg-blue-600 dark:bg-blue-500',
+          color: 'bg-chart-1',
         },
         {
-          id: 'guardian',
+          label: t('Guardian revenue'),
+          amount: guardianSource?.amount_minor ?? '0',
+          count: guardianSource?.count ?? 0,
           share: guardianShare,
-          className: 'bg-teal-600 dark:bg-teal-500',
-        },
-        {
-          id: 'external',
-          share: externalShare,
-          className: 'bg-amber-500 dark:bg-amber-400',
+          color: 'bg-chart-3',
         },
       ]
-    : [
-        {
-          id: 'platform',
-          share: platformShare,
-          className: 'bg-blue-600 dark:bg-blue-500',
-        },
-        {
-          id: 'external',
-          share: externalShare,
-          className: 'bg-amber-500 dark:bg-amber-400',
-        },
-      ]
+    : []
+  const compositionSegments = [
+    ...(hasPlatformBreakdown
+      ? platformDetails
+      : [
+          {
+            label: t('Platform revenue'),
+            share: platformShare,
+            color: 'bg-chart-1',
+          },
+        ]),
+    { label: t('External revenue'), share: externalShare, color: 'bg-chart-5' },
+  ]
 
   return (
-    <div className='space-y-4'>
-      <div className='flex flex-wrap items-center justify-between gap-2'>
-        <div className='flex flex-wrap items-center gap-2'>
+    <>
+      <div className='flex min-w-0 flex-wrap items-center justify-between gap-2 @5xl/content:gap-4'>
+        <div className='flex min-w-0 flex-1 items-center gap-2'>
           <TimeRangeFilterDialog
             currentFilters={filters}
             defaultTimeRangeDays={chartPreferences.defaultTimeRangeDays}
@@ -283,14 +315,11 @@ export function RevenueOverview() {
           value={currency}
           onValueChange={(value) => value && setCurrency(value)}
         >
-          <SelectTrigger className='w-28' aria-label={t('Currency')}>
+          <SelectTrigger size='sm' className='w-20' aria-label={t('Currency')}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {(availableCurrencies.length > 0
-              ? availableCurrencies
-              : ['CNY']
-            ).map((item) => (
+            {availableCurrencies.map((item) => (
               <SelectItem key={item} value={item}>
                 {item}
               </SelectItem>
@@ -299,384 +328,293 @@ export function RevenueOverview() {
         </Select>
       </div>
 
-      {platformQuery.isError || externalQuery.isError || costsQuery.isError ? (
-        <Alert variant='destructive'>
-          <AlertDescription>
-            {costsQuery.isError
-              ? t('Failed to load cost records')
-              : t('Failed to load revenue data')}
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      <div className='@container/revenue col-span-full flex min-w-0 flex-col gap-4'>
+        {platformQuery.isError ||
+        externalQuery.isError ||
+        costsQuery.isError ? (
+          <Alert variant='destructive'>
+            <AlertDescription>
+              {costsQuery.isError
+                ? t('Failed to load cost records')
+                : t('Failed to load revenue data')}
+            </AlertDescription>
+          </Alert>
+        ) : null}
 
-      <section
-        data-revenue-summary-panel='true'
-        className='bg-card overflow-hidden rounded-xl border'
-      >
-        <div className='grid divide-y md:grid-cols-3 md:divide-x md:divide-y-0'>
-          <div className='space-y-1.5 p-4 sm:p-5'>
-            <div className='flex items-center justify-between gap-2'>
-              <p className='text-muted-foreground text-xs font-medium'>
-                {t('Total revenue')}
-              </p>
-              <CircleDollarSign
-                className='text-muted-foreground size-4 shrink-0'
-                aria-hidden='true'
-              />
-            </div>
-            {loading ? (
-              <Skeleton className='h-8 w-36' />
-            ) : (
-              <p className='text-2xl font-semibold tracking-tight wrap-anywhere tabular-nums'>
-                {formatMinorCurrency(selected.totalAmountMinor, currency)}
-              </p>
-            )}
-            <p className='text-muted-foreground text-xs'>
-              {t('{{count}} revenue entries', {
-                count: formatNumber(totalEntries, locale),
-              })}
-            </p>
-          </div>
-
-          <div className='space-y-1.5 p-4 sm:p-5'>
-            <div className='flex items-center justify-between gap-2'>
-              <div className='flex items-center gap-2'>
-                <p className='text-muted-foreground text-xs font-medium'>
-                  {t('Total cost')}
-                </p>
-                <Badge variant='outline' className='h-5 px-1.5 text-[11px]'>
-                  {monthKey}
-                </Badge>
-              </div>
-              <ReceiptText
-                className='text-muted-foreground size-4 shrink-0'
-                aria-hidden='true'
-              />
-            </div>
-            {costsQuery.isLoading ? (
-              <Skeleton className='h-8 w-32' />
-            ) : (
-              <p className='text-2xl font-semibold tracking-tight wrap-anywhere tabular-nums'>
-                {formatMinorCurrency(profit.costAmountMinor, currency)}
-              </p>
-            )}
-            <p className='text-muted-foreground text-xs'>
-              {t('{{count}} recorded cost items', {
-                count: formatNumber(costRecords.length, locale),
-              })}
-            </p>
-          </div>
-
-          <div className='space-y-1.5 p-4 sm:p-5'>
-            <div className='flex items-center justify-between gap-2'>
-              <div className='flex flex-wrap items-center gap-2'>
-                <p className='text-muted-foreground text-xs font-medium'>
-                  {t('Net income')}
-                </p>
-                <Badge
-                  variant='secondary'
-                  className='h-5 px-1.5 text-[11px] font-medium tabular-nums'
+        <section
+          data-revenue-summary-panel='true'
+          aria-label={t('Revenue overview')}
+          className='bg-card grid min-w-0 grid-cols-2 rounded-xl border @2xl/revenue:grid-cols-3'
+        >
+          {summary.map((item) => (
+            <div
+              key={item.label}
+              className='flex min-w-0 flex-col gap-1.5 px-4 py-3.5 first:col-span-2 first:border-b last:border-s @2xl/revenue:px-5 @2xl/revenue:py-4 @2xl/revenue:first:col-span-1 @2xl/revenue:first:border-e @2xl/revenue:first:border-b-0'
+            >
+              <h3
+                className='text-muted-foreground text-sm font-medium'
+                title={item.description}
+              >
+                {item.label}
+              </h3>
+              {item.loading ? (
+                <Skeleton className='h-7 w-32 max-w-full' />
+              ) : (
+                <p
+                  className={cn(
+                    'text-lg font-semibold tracking-tight wrap-anywhere tabular-nums @sm/revenue:text-xl @3xl/revenue:text-2xl',
+                    item.color
+                  )}
                 >
-                  {t('Profit margin')}{' '}
-                  {profit.marginPercent === null
-                    ? '-'
-                    : formatPercent(profit.marginPercent)}
-                </Badge>
-              </div>
-              {netIsNegative ? (
-                <TrendingDown
-                  className='text-destructive size-4 shrink-0'
-                  aria-hidden='true'
-                />
-              ) : (
-                <TrendingUp
-                  className='size-4 shrink-0 text-emerald-600 dark:text-emerald-400'
-                  aria-hidden='true'
-                />
-              )}
-            </div>
-            {loading ? (
-              <Skeleton className='h-8 w-36' />
-            ) : (
-              <p
-                className={cn(
-                  'text-2xl font-semibold tracking-tight wrap-anywhere tabular-nums',
-                  netIsNegative
-                    ? 'text-destructive'
-                    : 'text-emerald-600 dark:text-emerald-400'
-                )}
-              >
-                {formatMinorCurrency(profit.netAmountMinor, currency)}
-              </p>
-            )}
-            <p className='text-muted-foreground text-xs'>
-              {t('Total revenue minus total cost')}
-            </p>
-          </div>
-        </div>
-
-        <div className='bg-muted/20 border-t px-4 py-3.5 sm:px-5'>
-          <div className='mb-3 flex flex-wrap items-center justify-between gap-2'>
-            <span className='text-muted-foreground text-xs font-medium'>
-              {t('Revenue structure')}
-            </span>
-            <div className='bg-muted flex h-2 w-full max-w-md overflow-hidden rounded-full sm:w-64'>
-              {compositionSegments.map((segment) =>
-                segment.share > 0 ? (
-                  <span
-                    key={segment.id}
-                    className={cn('h-full transition-all', segment.className)}
-                    style={{ width: `${segment.share}%` }}
-                  />
-                ) : null
-              )}
-            </div>
-          </div>
-
-          <div className='grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:divide-x'>
-            <div className='space-y-3 lg:pr-4'>
-              <div className='flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1'>
-                <div className='flex items-center gap-2'>
-                  <Landmark
-                    className='text-muted-foreground size-3.5 shrink-0'
-                    aria-hidden='true'
-                  />
-                  <span className='text-sm font-medium'>
-                    {t('Platform revenue')}
-                  </span>
-                  <span className='text-muted-foreground text-xs tabular-nums'>
-                    {formatPercent(platformShare)}
-                  </span>
-                </div>
-                <div className='text-right'>
-                  {loading ? (
-                    <Skeleton className='h-5 w-24' />
-                  ) : (
-                    <p className='text-base font-semibold wrap-anywhere tabular-nums'>
-                      {formatMinorCurrency(
-                        selected.platformAmountMinor,
-                        currency
-                      )}
-                    </p>
-                  )}
-                  <p className='text-muted-foreground text-xs'>
-                    {t('{{count}} successful orders', {
-                      count: formatNumber(selected.platformCount, locale),
-                    })}
-                  </p>
-                </div>
-              </div>
-
-              {hasPlatformBreakdown ? (
-                <div className='border-border/60 grid gap-3 border-t pt-2.5 sm:grid-cols-2'>
-                  <div className='space-y-0.5'>
-                    <div className='flex items-center gap-1.5'>
-                      <span
-                        className='size-2 shrink-0 rounded-full bg-blue-600 dark:bg-blue-500'
-                        aria-hidden='true'
-                      />
-                      <p className='text-muted-foreground text-xs'>
-                        {t('Recharge and subscription revenue')}
-                      </p>
-                    </div>
-                    {platformQuery.isLoading ? (
-                      <Skeleton className='h-5 w-24' />
-                    ) : (
-                      <p className='text-sm font-semibold wrap-anywhere tabular-nums'>
-                        {formatMinorCurrency(
-                          rechargeSource?.amount_minor ?? '0',
-                          currency
-                        )}
-                      </p>
-                    )}
-                    <p className='text-muted-foreground text-xs tabular-nums'>
-                      {t('{{count}} successful orders', {
-                        count: formatNumber(rechargeSource?.count ?? 0, locale),
-                      })}{' '}
-                      · {formatPercent(rechargeShare)}
-                    </p>
-                  </div>
-
-                  <div className='space-y-0.5'>
-                    <div className='flex items-center gap-1.5'>
-                      <span
-                        className='size-2 shrink-0 rounded-full bg-teal-600 dark:bg-teal-500'
-                        aria-hidden='true'
-                      />
-                      <p className='text-muted-foreground text-xs'>
-                        {t('Guardian revenue')}
-                      </p>
-                    </div>
-                    {platformQuery.isLoading ? (
-                      <Skeleton className='h-5 w-24' />
-                    ) : (
-                      <p className='text-sm font-semibold wrap-anywhere tabular-nums'>
-                        {formatMinorCurrency(
-                          guardianSource?.amount_minor ?? '0',
-                          currency
-                        )}
-                      </p>
-                    )}
-                    <p className='text-muted-foreground text-xs tabular-nums'>
-                      {t('{{count}} successful orders', {
-                        count: formatNumber(guardianSource?.count ?? 0, locale),
-                      })}{' '}
-                      · {formatPercent(guardianShare)}
-                    </p>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-
-            <div className='border-border/60 space-y-3 border-t pt-3 lg:border-t-0 lg:pt-0 lg:pl-4'>
-              <div className='flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1'>
-                <div className='flex items-center gap-2'>
-                  <span
-                    className='size-2 shrink-0 rounded-full bg-amber-500 dark:bg-amber-400'
-                    aria-hidden='true'
-                  />
-                  <BadgeDollarSign
-                    className='text-muted-foreground size-3.5 shrink-0'
-                    aria-hidden='true'
-                  />
-                  <span className='text-sm font-medium'>
-                    {t('External revenue')}
-                  </span>
-                  <span className='text-muted-foreground text-xs tabular-nums'>
-                    {formatPercent(externalShare)}
-                  </span>
-                </div>
-                <div className='text-right'>
-                  {loading ? (
-                    <Skeleton className='h-5 w-24' />
-                  ) : (
-                    <p className='text-base font-semibold wrap-anywhere tabular-nums'>
-                      {formatMinorCurrency(
-                        selected.externalAmountMinor,
-                        currency
-                      )}
-                    </p>
-                  )}
-                  <p className='text-muted-foreground text-xs'>
-                    {t('{{count}} active records', {
-                      count: formatNumber(selected.externalCount, locale),
-                    })}
-                  </p>
-                </div>
-              </div>
-
-              {externalSources.length > 0 ? (
-                <div className='border-border/60 flex flex-wrap gap-x-4 gap-y-1.5 border-t pt-2.5 text-xs'>
-                  {externalSources.slice(0, 4).map((item) => (
-                    <div
-                      key={`${item.source}-${item.source_label}`}
-                      className='flex items-baseline gap-1.5'
-                    >
-                      <span className='text-muted-foreground'>
-                        {formatExternalSourceLabel(item, t)}
-                      </span>
-                      <span className='font-medium wrap-anywhere tabular-nums'>
-                        {formatMinorCurrency(item.amount_minor, currency)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className='text-muted-foreground border-border/60 border-t pt-2.5 text-xs'>
-                  {t('External revenue only affects reports.')}
+                  {formatMinorCurrency(item.amount, currency)}
                 </p>
               )}
+              <p className='text-muted-foreground text-xs tabular-nums'>
+                {item.description && (
+                  <span className='sr-only'>{item.description}. </span>
+                )}
+                {item.detail}
+              </p>
             </div>
-          </div>
-        </div>
-      </section>
-      {business && currency === 'CNY' && (
-        <section className='bg-card rounded-xl border p-5'>
-          <div className='flex flex-wrap items-baseline justify-between gap-2'>
-            <h3 className='text-sm font-medium'>
-              {t('Guardian gross receipts')}
-            </h3>
-            <strong className='tabular-nums'>
-              {formatMinorCurrency(business.gross, currency)}
-            </strong>
-          </div>
-          <div className='mt-3 grid gap-4 sm:grid-cols-3'>
-            {[
-              [
-                [t('Platform payment'), business.platform],
-                [t('Offsite payment'), business.offsite],
-              ],
-              [
-                [t('New purchase'), business.purchases],
-                [t('Renewal'), business.renewals],
-              ],
-              [
-                [t('Overseas Mac mini'), business.mac],
-                [t('Service catalog'), business.catalog],
-              ],
-            ].map((group) => (
-              <dl
-                key={group[0][0]}
-                className='bg-muted/50 space-y-2 rounded-lg p-3 text-sm'
+          ))}
+        </section>
+
+        <RevenueVisualization
+          currency={currency}
+          platform={platform}
+          external={external}
+          loading={loading}
+        />
+
+        <div
+          className={cn(
+            'grid min-w-0 grid-cols-1 gap-4',
+            showGuardianReceipts && '@4xl/revenue:grid-cols-2'
+          )}
+        >
+          <Card className='@container/sources min-w-0'>
+            <CardHeader className='flex flex-wrap items-center justify-between gap-2'>
+              <h3 className='text-base font-semibold'>
+                {t('Revenue structure')}
+              </h3>
+              <div
+                aria-hidden='true'
+                className='bg-muted flex h-1.5 w-32 overflow-hidden rounded-full @sm/sources:w-44'
               >
-                {group.map(([label, value]) => (
+                {compositionSegments.map((segment) =>
+                  segment.share > 0 ? (
+                    <span
+                      key={segment.label}
+                      className={segment.color}
+                      style={{ width: `${segment.share}%` }}
+                    />
+                  ) : null
+                )}
+              </div>
+            </CardHeader>
+            <CardContent className='flex flex-col gap-4'>
+              <div className='flex flex-col gap-2'>
+                <div className='flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1'>
+                  <div className='flex flex-wrap items-center gap-x-2 gap-y-1'>
+                    {!hasPlatformBreakdown && (
+                      <span
+                        className='bg-chart-1 size-2 rounded-full'
+                        aria-hidden='true'
+                      />
+                    )}
+                    <h4 className='font-medium'>{t('Platform revenue')}</h4>
+                    <span className='text-muted-foreground text-xs tabular-nums'>
+                      {t('{{count}} successful orders', {
+                        count: formatNumber(selected.platformCount, locale),
+                      })}
+                    </span>
+                  </div>
+                  {loading ? (
+                    <Skeleton className='h-5 w-24' />
+                  ) : (
+                    <div className='flex flex-wrap items-baseline gap-2 tabular-nums @max-md/sources:w-full @max-md/sources:justify-between'>
+                      <span className='text-muted-foreground text-xs'>
+                        {formatPercent(platformShare)}
+                      </span>
+                      <p className='font-semibold wrap-anywhere tabular-nums'>
+                        {formatMinorCurrency(
+                          selected.platformAmountMinor,
+                          currency
+                        )}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {platformDetails.map((item) => (
                   <div
-                    key={label}
-                    className='flex flex-wrap justify-between gap-1'
+                    key={item.label}
+                    className='text-muted-foreground flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs tabular-nums'
                   >
-                    <dt className='text-muted-foreground'>{label}</dt>
-                    <dd className='tabular-nums'>
-                      {formatMinorCurrency(value, currency)}
-                    </dd>
+                    <div className='flex flex-wrap items-center gap-1.5'>
+                      <span
+                        className={cn(
+                          'size-2 shrink-0 rounded-full',
+                          item.color
+                        )}
+                        aria-hidden='true'
+                      />
+                      {item.label}
+                      <span>
+                        {t('{{count}} successful orders', {
+                          count: formatNumber(item.count, locale),
+                        })}
+                      </span>
+                    </div>
+                    {platformQuery.isLoading ? (
+                      <Skeleton className='h-4 w-20' />
+                    ) : (
+                      <div className='flex flex-wrap gap-2 @max-md/sources:w-full @max-md/sources:justify-between'>
+                        <span>{formatPercent(item.share)}</span>
+                        <p className='text-foreground wrap-anywhere tabular-nums'>
+                          {formatMinorCurrency(item.amount, currency)}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 ))}
-              </dl>
-            ))}
-          </div>
-          <p className='text-muted-foreground mt-3 text-xs'>
-            {t('Share of paying customers who renewed in this period')} ·{' '}
-            {formatNumber(business.renewing_buyers, locale)} /{' '}
-            {formatNumber(business.buyers, locale)} ·{' '}
-            {formatPercent(
-              calculateSharePercent(
-                String(business.renewing_buyers),
-                String(business.buyers)
-              )
-            )}
-          </p>
-        </section>
-      )}
-
-      <RevenueVisualization
-        currency={currency}
-        platform={platform}
-        external={external}
-      />
-
-      <RevenueCostEditor
-        month={monthKey}
-        currency={currency}
-        records={costRecords}
-        totalAmountMinor={costMinor}
-        loading={costsQuery.isLoading}
-        error={costsQuery.isError}
-        onSaved={async (payload, record) => {
-          if (record) {
-            await updateCostMutation.mutateAsync({ id: record.id, payload })
-            return
-          }
-          await createCostMutation.mutateAsync(payload)
-        }}
-      />
-
-      <p className='text-muted-foreground flex items-start gap-2 px-1 text-xs leading-relaxed'>
-        <Info className='mt-0.5 size-3.5 shrink-0' aria-hidden='true' />
-        <span>
-          {t(
-            'Platform revenue includes paid Guardian service orders, including those marked refunded, at the original paid amount and payment date. External revenue only affects reports.'
+              </div>
+              <div className='flex flex-col gap-2 border-t pt-3'>
+                <div className='flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1'>
+                  <div className='flex flex-wrap items-center gap-x-2 gap-y-1'>
+                    <span
+                      className='bg-chart-5 size-2 rounded-full'
+                      aria-hidden='true'
+                    />
+                    <h4 className='font-medium'>{t('External revenue')}</h4>
+                    <span className='text-muted-foreground text-xs tabular-nums'>
+                      {t('{{count}} active records', {
+                        count: formatNumber(selected.externalCount, locale),
+                      })}
+                    </span>
+                  </div>
+                  {loading ? (
+                    <Skeleton className='h-5 w-24' />
+                  ) : (
+                    <div className='flex flex-wrap items-baseline gap-2 tabular-nums @max-md/sources:w-full @max-md/sources:justify-between'>
+                      <span className='text-muted-foreground text-xs'>
+                        {formatPercent(externalShare)}
+                      </span>
+                      <p className='font-semibold wrap-anywhere tabular-nums'>
+                        {formatMinorCurrency(
+                          selected.externalAmountMinor,
+                          currency
+                        )}
+                      </p>
+                    </div>
+                  )}
+                </div>
+                {externalSources.length > 0 ? (
+                  <dl className='flex flex-wrap gap-x-5 gap-y-2 text-xs'>
+                    {externalSources.slice(0, 4).map((item) => (
+                      <div
+                        key={`${item.source}-${item.source_label}`}
+                        className='flex min-w-0 flex-wrap items-baseline gap-1.5'
+                      >
+                        <dt className='text-muted-foreground wrap-anywhere'>
+                          {formatExternalSourceLabel(item, t)}
+                        </dt>
+                        <dd className='wrap-anywhere tabular-nums'>
+                          {formatMinorCurrency(item.amount_minor, currency)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <p className='text-muted-foreground text-xs'>
+                    {t('External revenue only affects reports.')}
+                  </p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+          {showGuardianReceipts && (
+            <Card className='@container/receipts min-w-0'>
+              <CardHeader className='flex flex-wrap items-baseline justify-between gap-2'>
+                <h3 className='text-base font-semibold'>
+                  {t('Guardian gross receipts')}
+                </h3>
+                <strong className='wrap-anywhere tabular-nums'>
+                  {formatMinorCurrency(business.gross, currency)}
+                </strong>
+              </CardHeader>
+              <CardContent className='flex flex-col gap-3'>
+                {[
+                  [
+                    [t('Platform payment'), business.platform],
+                    [t('Offsite payment'), business.offsite],
+                  ],
+                  [
+                    [t('New purchase'), business.purchases],
+                    [t('Renewal'), business.renewals],
+                  ],
+                  [
+                    [t('Overseas Mac mini'), business.mac],
+                    [t('Service catalog'), business.catalog],
+                  ],
+                ].map((group) => (
+                  <dl
+                    key={group[0][0]}
+                    className='grid grid-cols-1 gap-x-6 gap-y-2 @sm/receipts:grid-cols-2'
+                  >
+                    {group.map(([label, value]) => (
+                      <div
+                        key={label}
+                        className='flex flex-wrap justify-between gap-1'
+                      >
+                        <dt className='text-muted-foreground'>{label}</dt>
+                        <dd className='wrap-anywhere tabular-nums'>
+                          {formatMinorCurrency(value, currency)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                ))}
+                <p className='text-muted-foreground border-t pt-3 text-xs tabular-nums'>
+                  {t('Share of paying customers who renewed in this period')} ·{' '}
+                  {formatNumber(business.renewing_buyers, locale)} /{' '}
+                  {formatNumber(business.buyers, locale)} ·{' '}
+                  {formatPercent(
+                    calculateSharePercent(
+                      String(business.renewing_buyers),
+                      String(business.buyers)
+                    )
+                  )}
+                </p>
+              </CardContent>
+            </Card>
           )}
-        </span>
-      </p>
-    </div>
+        </div>
+        <RevenueCostEditor
+          month={monthKey}
+          currency={currency}
+          records={costRecords}
+          totalAmountMinor={costMinor}
+          loading={costsQuery.isLoading}
+          error={costsQuery.isError}
+          onSaved={async (payload, record) => {
+            if (record) {
+              await updateCostMutation.mutateAsync({ id: record.id, payload })
+              return
+            }
+            await createCostMutation.mutateAsync(payload)
+          }}
+        />
+
+        <p className='text-muted-foreground flex items-start gap-2 px-1 text-xs leading-relaxed'>
+          <Info className='mt-0.5 size-3.5 shrink-0' aria-hidden='true' />
+          <span>
+            {t(
+              'Platform revenue includes paid Guardian service orders, including those marked refunded, at the original paid amount and payment date. External revenue only affects reports.'
+            )}
+          </span>
+        </p>
+      </div>
+    </>
   )
 }
