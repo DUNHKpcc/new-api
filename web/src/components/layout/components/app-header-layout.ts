@@ -35,9 +35,9 @@ export const appHeaderLayoutClasses = {
   // `--app-topbar-surface` token), hairline border, and the signature
   // gradient accent line contributed by `app-topbar-accent`.
   root: 'app-topbar-accent border-foreground/12 dark:border-border bg-(--app-topbar-surface) sticky top-0 z-40 h-[var(--app-header-height,3.75rem)] w-full shrink-0 border-b backdrop-blur-xl',
-  bar: 'app-header-bar mx-auto grid h-full max-w-7xl min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-4 md:px-6',
-  left: 'app-header-left col-start-1 row-start-1 flex min-w-0 items-center gap-2 justify-self-start',
-  sidebarTrigger: 'size-10 shrink-0 rounded-sm [&_svg]:size-5',
+  bar: 'app-header-bar mx-auto grid h-full max-w-7xl min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-2 px-4 max-[24rem]:gap-0 max-[24rem]:px-1 md:px-6',
+  left: 'app-header-left col-start-1 row-start-1 flex min-w-0 items-center gap-2 justify-self-start max-[22rem]:gap-0',
+  sidebarTrigger: 'size-10 shrink-0 rounded-sm max-[22rem]:w-8 [&_svg]:size-5',
   actions:
     'app-header-actions col-start-3 row-start-1 flex min-w-0 items-center justify-self-end',
   nav: 'app-header-nav col-start-2 row-start-1 flex h-full shrink-0 items-center justify-self-center',
@@ -51,7 +51,7 @@ export const appHeaderLayoutClasses = {
   },
   topNav: {
     compact: 'flex items-center xl:hidden',
-    compactTrigger: 'size-10 rounded-sm [&_svg]:size-5',
+    compactTrigger: 'size-10 rounded-sm max-[22rem]:w-8 [&_svg]:size-5',
     desktop: 'hidden h-full items-center xl:flex',
     // 13px editorial nav label; the active indicator is a full-bleed
     // hairline bar flush with the header's bottom edge (animated via

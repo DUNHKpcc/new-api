@@ -31,6 +31,7 @@ import {
   appHeaderLayoutClasses,
   getAuthenticatedTopNavLinks,
 } from './app-header-layout'
+import { FullscreenButton } from './fullscreen-button'
 import { Header } from './header'
 import { SystemBrand } from './system-brand'
 import { TopNav } from './top-nav'
@@ -138,6 +139,7 @@ export function AppHeader({
           rightContent
         ) : (
           <div className={appHeaderLayoutClasses.utilities}>
+            <FullscreenButton />
             {showNotifications && <NotificationPopover />}
             <span className='hidden sm:inline-flex'>
               <VersionUpdatePopover />

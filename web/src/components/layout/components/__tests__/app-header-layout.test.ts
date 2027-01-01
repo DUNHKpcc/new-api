@@ -98,7 +98,9 @@ describe('authenticated app header layout', () => {
     const actions = tokens(appHeaderLayoutClasses.actions)
 
     assert.ok(bar.includes('grid'))
-    assert.ok(bar.includes('grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'))
+    assert.ok(
+      bar.includes('grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)]')
+    )
     assert.ok(bar.includes('items-center'))
     assert.ok(left.includes('col-start-1'))
     assert.ok(left.includes('row-start-1'))
