@@ -27,7 +27,7 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { BrandWordmark } from '../BrandWordmark'
-import { isNewYear, useNewYearStage } from '../new-year'
+import { useNewYearStage } from '../new-year'
 import { NewYearTheme } from '../NewYearTheme'
 
 function TestPage() {
@@ -68,7 +68,6 @@ function motionPreference(reduce: boolean) {
 }
 
 beforeEach(() => {
-  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-31T16:00:00Z'))
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   motionPreference(false)
 })
@@ -79,12 +78,16 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it('uses the Beijing calendar for the two festival days, irrespective of browser time zone', () => {
-  expect(isNewYear(Date.parse('2026-12-30T15:59:59.999Z'))).toBe(false)
-  expect(isNewYear(Date.parse('2026-12-30T16:00:00Z'))).toBe(true)
-  expect(isNewYear(Date.parse('2027-01-01T15:59:59.999Z'))).toBe(true)
-  expect(isNewYear(Date.parse('2027-01-01T16:00:00Z'))).toBe(false)
-})
+it.each(['2027-01-02T00:00:00+08:00', '2035-06-15T12:00:00Z'])(
+  'keeps both wordmarks on a fresh load at %s',
+  (date) => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse(date))
+    motionPreference(true)
+    const { container } = render(page('/guardian'))
+    expect(container.querySelector('a canvas')).not.toBeNull()
+    expect(container.querySelector('h1 canvas')).not.toBeNull()
+  }
+)
 
 it('starts automatically on a deep link, plays once per path and leaves the page usable', async () => {
   const frames = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42)
@@ -132,15 +135,22 @@ it('keeps the brand text and existing background without fireworks under reduced
   expect(screen.getByTestId('existing-background')).toBeInTheDocument()
 })
 
-it('restores plain brand text when the holiday ends in an open tab', () => {
-  vi.restoreAllMocks()
+it('keeps both wordmarks across the former cutoff and tab changes', () => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2027-01-01T15:59:59Z'))
   motionPreference(true)
-  const { container } = render(page('/wallet'))
-  expect(container.querySelector('a canvas')).not.toBeNull()
-  act(() => vi.advanceTimersByTime(1000))
-  expect(container.querySelector('canvas')).toBeNull()
-  expect(screen.getByRole('link')).toHaveTextContent('Claude-Guardian')
-  expect(screen.getByRole('heading')).toHaveTextContent('DPCC API for')
+  const { container } = render(page('/'))
+  const guardian = container.querySelector('a canvas')
+  const main = container.querySelector('h1 canvas')
+  expect(guardian).not.toBeNull()
+  expect(main).not.toBeNull()
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  fireEvent(document, new Event('visibilitychange'))
+  act(() => vi.advanceTimersByTime(2000))
+  hidden.mockReturnValue(false)
+  fireEvent(document, new Event('visibilitychange'))
+  fireEvent(window, new Event('pageshow'))
+  expect(container.querySelector('a canvas')).toBe(guardian)
+  expect(container.querySelector('h1 canvas')).toBe(main)
+  expect(container.querySelector('[data-new-year-fireworks]')).toBeNull()
 })

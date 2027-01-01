@@ -18,13 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { createContext, type RefCallback, useContext } from 'react'
 
-// Use the same two calendar days for visitors in every time zone.
-export const startsAt = Date.parse('2026-12-31T00:00:00+08:00')
-export const endsAt = Date.parse('2027-01-02T00:00:00+08:00')
-
-export function isNewYear(now: number) {
-  return now >= startsAt && now < endsAt
-}
+// Keep the seasonal visuals enabled until they are explicitly retired.
+export const NEW_YEAR_THEME_ENABLED = true
 
 export const StageContext = createContext<RefCallback<HTMLElement> | null>(null)
 

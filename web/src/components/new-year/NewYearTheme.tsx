@@ -21,7 +21,7 @@ import { createPortal } from 'react-dom'
 
 import { cn } from '@/lib/utils'
 
-import { endsAt, isNewYear, StageContext, startsAt } from './new-year'
+import { NEW_YEAR_THEME_ENABLED, StageContext } from './new-year'
 
 export function NewYearTheme({
   children,
@@ -30,39 +30,18 @@ export function NewYearTheme({
   children: ReactNode
   pathname: string
 }) {
-  const [active, setActive] = useState(() => isNewYear(Date.now()))
   const [stage, setStage] = useState<HTMLElement | null>(null)
 
-  useEffect(() => {
-    if (Date.now() >= endsAt) return
-    let timer: number
-    const refresh = () => {
-      clearTimeout(timer)
-      const now = Date.now()
-      setActive(isNewYear(now))
-      if (now < endsAt) {
-        const next = now < startsAt ? startsAt : endsAt
-        timer = window.setTimeout(refresh, Math.min(next - now, 2_147_483_647))
-      }
-    }
-    refresh()
-    document.addEventListener('visibilitychange', refresh)
-    window.addEventListener('pageshow', refresh)
-    return () => {
-      clearTimeout(timer)
-      document.removeEventListener('visibilitychange', refresh)
-      window.removeEventListener('pageshow', refresh)
-    }
-  }, [])
+  if (!NEW_YEAR_THEME_ENABLED) return children
 
-  const show = active && (
+  const show = (
     <Fireworks
       key={pathname}
       inConsole={stage?.dataset.slot === 'sidebar-inset'}
     />
   )
   return (
-    <StageContext.Provider value={active ? setStage : null}>
+    <StageContext.Provider value={setStage}>
       {children}
       {stage ? createPortal(show, stage) : show}
     </StageContext.Provider>
