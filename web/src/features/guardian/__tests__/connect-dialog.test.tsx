@@ -113,6 +113,13 @@ it('opens the Connect to us dialog from the header with the environment-setup QR
     within(dialog).getByText('Environment Setup Exclusive Group')
   ).toBeVisible()
 
+  const telegram = within(dialog).getByRole('link', {
+    name: 'Join Telegram group',
+  })
+  expect(telegram).toHaveAttribute('href', 'https://t.me/+q4D4_Qf_FIs5NDk1')
+  expect(telegram).toHaveAttribute('target', '_blank')
+  expect(telegram).toHaveAttribute('rel', 'noopener noreferrer')
+
   const groupList = within(dialog).getByRole('list', {
     name: 'QQ group numbers',
   })

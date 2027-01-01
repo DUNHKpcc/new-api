@@ -24,12 +24,13 @@ import douyinOfficialQr from '@/assets/contact/douyin-official.jpg'
 import environmentSetupQr from '@/assets/contact/qq-environment-setup.png'
 import qqIcon from '@/assets/contact/qq-icon.png'
 import qqSupportQr from '@/assets/contact/qq-support.png'
-import telegramDevelopersQr from '@/assets/contact/telegram-developers.png'
 import telegramIcon from '@/assets/contact/tg-icon.png'
 import { PublicLayout } from '@/components/layout'
 import { BrandWordmark } from '@/components/new-year/BrandWordmark'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+
+import { TelegramGroup } from './telegram-group'
 
 const BILIBILI_ACCOUNT_URL =
   'https://space.bilibili.com/397853169?spm_id_from=333.1007.0.0'
@@ -63,9 +64,7 @@ export function Support() {
       description: t(
         'Scan with Telegram to join the group for technical support and community discussion.'
       ),
-      qrAlt: t('Telegram group QR code'),
       icon: telegramIcon,
-      qrCode: telegramDevelopersQr,
     },
   ]
 
@@ -132,14 +131,18 @@ export function Support() {
                 </p>
               )}
 
-              <div className='mx-auto mt-5 aspect-square w-full max-w-[280px] overflow-hidden rounded-sm bg-white p-2 ring-1 ring-black/10'>
-                <img
-                  src={channel.qrCode}
-                  alt={channel.qrAlt}
-                  className='size-full object-contain'
-                  draggable={false}
-                />
-              </div>
+              {channel.qrCode ? (
+                <div className='mx-auto mt-5 aspect-square w-full max-w-[280px] overflow-hidden rounded-sm bg-white p-2 ring-1 ring-black/10'>
+                  <img
+                    src={channel.qrCode}
+                    alt={channel.qrAlt}
+                    className='size-full object-contain'
+                    draggable={false}
+                  />
+                </div>
+              ) : (
+                <TelegramGroup />
+              )}
 
               {channel.id !== 'environment-setup' && (
                 <figcaption className='text-muted-foreground mx-auto mt-5 max-w-sm text-center text-sm leading-6'>

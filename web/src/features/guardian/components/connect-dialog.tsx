@@ -25,6 +25,7 @@ import qqIcon from '@/assets/contact/qq-icon.png'
 import { CopyButton } from '@/components/copy-button'
 import { Dialog } from '@/components/dialog'
 import { Badge } from '@/components/ui/badge'
+import { TelegramGroup } from '@/features/support/telegram-group'
 
 import { GUARDIAN_QQ_GROUPS } from '../constants'
 
@@ -64,7 +65,7 @@ export function GuardianConnectDialog(props: {
         </span>
       }
       description={t(
-        'Join our QQ group to discuss Claude, Codex, and AI environment setup with the community and team.'
+        'Join our QQ or Telegram group to discuss Claude, Codex, and AI environment setup with the community and team.'
       )}
     >
       <div className='space-y-4'>
@@ -81,6 +82,8 @@ export function GuardianConnectDialog(props: {
             </CopyButton>
           </div>
         )}
+        <TelegramGroup compact />
+
         <figure className='g-rule rounded-xl border bg-[var(--g-paper-raised)] p-4 sm:p-5'>
           <div className='flex items-center gap-2.5'>
             <img

@@ -80,6 +80,11 @@ describe('customer support page', () => {
     assert.match(markup, /Purchasing API services\? Join this group with QQ\./)
     assert.match(markup, /data-support-channel="telegram"/)
     assert.match(markup, /Telegram group QR code/)
+    assert.ok(
+      markup.includes(
+        'href="https://t.me/+q4D4_Qf_FIs5NDk1" target="_blank" rel="noopener noreferrer"'
+      )
+    )
   })
 
   test('shows the official Bilibili link and Douyin account QR code', async () => {
